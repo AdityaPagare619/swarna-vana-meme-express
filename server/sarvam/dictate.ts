@@ -14,10 +14,10 @@
 //     form-only), not an array. Exact spellings beyond this UNVERIFIED (§9).
 //  Odia code trap (§2.4/§2.5): Dictate uses `or-IN`, Bulbul/Mayura `od-IN`
 //     — mapped at this boundary.
-import type { LangCode } from '../../shared/contracts';
-import { PRICING, SarvamValidationError, asString, estimate, guarded, pick, sarvamFetch } from './guard';
-import type { CallMeta } from './guard';
-import { mockTranscript } from './mock';
+import type { LangCode } from '../../shared/contracts.js';
+import { PRICING, SarvamValidationError, asString, estimate, guarded, pick, sarvamFetch } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { mockTranscript } from './mock.js';
 
 export const DICTATE_ENDPOINT = '/v2/dictate';
 export const DICTATE_MAX_CLIP_SEC = 30;

@@ -14,9 +14,9 @@
 //     query: `. Applied on the live wire only; mock embeds raw text so
 //     keyless similarity behaviour is unchanged. Indic retrieval quality
 //     is UNVERIFIED (§9) — smoke-test with our languages.
-import { PRICING, SarvamValidationError, estimate, guarded, pick, sarvamPostJson } from './guard';
-import type { CallMeta } from './guard';
-import { mockEmbedding } from './mock';
+import { PRICING, SarvamValidationError, estimate, guarded, pick, sarvamPostJson } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { mockEmbedding } from './mock.js';
 
 export const EMBEDDING_ENDPOINT = '/v2/embeddings';
 export const EMBEDDING_MODEL = 'embeddinggemma-2';

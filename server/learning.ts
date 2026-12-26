@@ -17,8 +17,8 @@
 //   words; the curriculum tracker keeps all 8 speech acts × 5 coaches in
 //   play and always knows the next-best quest.
 
-import { ACTS, COACHES } from '../shared/contracts';
-import type { CoachId, Phrase, SpeechAct, WordClip } from '../shared/contracts';
+import { ACTS, COACHES } from '../shared/contracts.js';
+import type { CoachId, Phrase, SpeechAct, WordClip } from '../shared/contracts.js';
 
 const MINUTE = 60_000;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));

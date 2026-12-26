@@ -11,10 +11,10 @@
 // comma-joined. REST form encoding of the JSON list is UNVERIFIED (§9.8).
 // Odia stays `od-IN` on this REST path (the `or-IN` spelling is for the
 // realtime WS + Dictate — research §2.4).
-import type { LangCode } from '../../shared/contracts';
-import { PRICING, SarvamValidationError, asNumber, asString, estimate, guarded, pick, sarvamFetch } from './guard';
-import type { CallMeta } from './guard';
-import { mockTranscript } from './mock';
+import type { LangCode } from '../../shared/contracts.js';
+import { PRICING, SarvamValidationError, asNumber, asString, estimate, guarded, pick, sarvamFetch } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { mockTranscript } from './mock.js';
 
 export const SAARAS_ENDPOINT = '/speech-to-text';
 export const SAARAS_MODEL = 'saaras:v4';

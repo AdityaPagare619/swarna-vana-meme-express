@@ -16,11 +16,11 @@
 // defensive (answers/results/questions envelopes, argmax over a
 // probabilities map) until the live smoke pins it. "~44 ms" latency is a
 // brief claim, UNVERIFIED — measure at smoke.
-import type { CoachId, LangCode } from '../../shared/contracts';
-import { PRICING, SarvamValidationError, asNumber, asString, estimate, guarded, sarvamPostJson } from './guard';
-import type { CallMeta } from './guard';
-import { guessIntent } from './mock';
-import type { SeedIntent } from './mock';
+import type { CoachId, LangCode } from '../../shared/contracts.js';
+import { PRICING, SarvamValidationError, asNumber, asString, estimate, guarded, sarvamPostJson } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { guessIntent } from './mock.js';
+import type { SeedIntent } from './mock.js';
 
 export const PRISM_ENDPOINT = '/v2/systemone';
 export const PRISM_MODEL = 'sarvam-prism';

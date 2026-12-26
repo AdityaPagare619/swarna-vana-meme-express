@@ -28,11 +28,11 @@
 //  Speak cap is 1,000 chars/request (not Bulbul's 2,500) — enforced.
 //  Whether pace/pitch are accepted on clone speak is UNVERIFIED (§9);
 //  sent only when the caller sets them, clamped to Bulbul ranges.
-import type { LangCode } from '../../shared/contracts';
-import { PRICING, SarvamApiError, SarvamValidationError, asNumber, asString, estimate, guarded, pick, redact, sarvamMode, sarvamFetch, sarvamPostJson } from './guard';
-import type { CallMeta } from './guard';
-import { hashString, mockAudioBase64 } from './mock';
-import { RomanizedTextError, assertNativeScript } from './bulbul';
+import type { LangCode } from '../../shared/contracts.js';
+import { PRICING, SarvamApiError, SarvamValidationError, asNumber, asString, estimate, guarded, pick, redact, sarvamMode, sarvamFetch, sarvamPostJson } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { hashString, mockAudioBase64 } from './mock.js';
+import { RomanizedTextError, assertNativeScript } from './bulbul.js';
 
 export const IVC_CREATE_ENDPOINT = '/voices/create';
 /** Speak with a saved voice (docs name this "clone" — research B4). */

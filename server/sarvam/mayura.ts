@@ -1,9 +1,9 @@
 // Mayura v1 — translation for fog glosses (₹2/1K chars, 11 languages).
 // Always modern-colloquial for train banter — never stiff formal.
-import type { LangCode } from '../../shared/contracts';
-import { PRICING, SarvamValidationError, asString, estimate, guarded, pick, sarvamPostJson } from './guard';
-import type { CallMeta } from './guard';
-import { SEED_PHRASES, guessIntent, seedReply } from './mock';
+import type { LangCode } from '../../shared/contracts.js';
+import { PRICING, SarvamValidationError, asString, estimate, guarded, pick, sarvamPostJson } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { SEED_PHRASES, guessIntent, seedReply } from './mock.js';
 
 // ENDPOINT (verify path/fields against docs.sarvam.ai before live smoke):
 export const MAYURA_ENDPOINT = '/translate';

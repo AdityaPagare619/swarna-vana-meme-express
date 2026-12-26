@@ -8,31 +8,31 @@
 // The key lives in server env only and never reaches the browser.
 // Live request shapes follow docs/SARVAM_RESEARCH.md blockers B1–B14
 // (26 Dec 2026); each wrapper file carries its receipts in comments.
-import { COACHES } from '../../shared/contracts';
-import type { TurnRequest, TurnResponse } from '../../shared/contracts';
-import { getSpendMeter, liveRequestedWithoutKey, sarvamMode } from './guard';
-import { transcribeCodemix, SAARAS_ENDPOINT } from './saaras';
-import { dictateOrder, DICTATE_ENDPOINT } from './dictate';
-import { prismChoice, prismScore, prismNoul, refereeTurn, PRISM_ENDPOINT } from './prism';
-import { npcReply, LLM_ENDPOINT } from './llm105b';
-import { synthesize, BULBUL_ENDPOINT } from './bulbul';
-import { translate, gloss, MAYURA_ENDPOINT } from './mayura';
+import { COACHES } from '../../shared/contracts.js';
+import type { TurnRequest, TurnResponse } from '../../shared/contracts.js';
+import { getSpendMeter, liveRequestedWithoutKey, sarvamMode } from './guard.js';
+import { transcribeCodemix, SAARAS_ENDPOINT } from './saaras.js';
+import { dictateOrder, DICTATE_ENDPOINT } from './dictate.js';
+import { prismChoice, prismScore, prismNoul, refereeTurn, PRISM_ENDPOINT } from './prism.js';
+import { npcReply, LLM_ENDPOINT } from './llm105b.js';
+import { synthesize, BULBUL_ENDPOINT } from './bulbul.js';
+import { translate, gloss, MAYURA_ENDPOINT } from './mayura.js';
 import { cloneVoice, speakAsTwin, detectWatermark, deleteVoice,
          IVC_CREATE_ENDPOINT, IVC_SPEAK_ENDPOINT, IVC_LIST_ENDPOINT,
-         IVC_WATERMARK_DETECT_ENDPOINT } from './ivc';
+         IVC_WATERMARK_DETECT_ENDPOINT } from './ivc.js';
 import { embed, cosineSimilarity, rankBySimilarity, spacedRepetitionDirector,
-         EMBEDDING_ENDPOINT } from './embedding';
+         EMBEDDING_ENDPOINT } from './embedding.js';
 
-export * from './guard';
-export * from './mock';
-export * from './saaras';
-export * from './dictate';
-export * from './prism';
-export * from './llm105b';
-export * from './bulbul';
-export * from './mayura';
-export * from './ivc';
-export * from './embedding';
+export * from './guard.js';
+export * from './mock.js';
+export * from './saaras.js';
+export * from './dictate.js';
+export * from './prism.js';
+export * from './llm105b.js';
+export * from './bulbul.js';
+export * from './mayura.js';
+export * from './ivc.js';
+export * from './embedding.js';
 
 /** Every live endpoint constant in one place, corrected per
  *  docs/SARVAM_RESEARCH.md B1–B14; the capped smoke run re-verifies. */

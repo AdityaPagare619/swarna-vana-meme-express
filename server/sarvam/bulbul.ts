@@ -22,17 +22,17 @@
 //     AND SARVAM_BULBUL_PRO=1) and the ID is env-overridable via
 //     SARVAM_BULBUL_PRO_MODEL once the real ID is confirmed; default
 //     traffic is always bulbul:v4-flash.
-import type { LangCode } from '../../shared/contracts';
+import type { LangCode } from '../../shared/contracts.js';
 import {
   BULBUL_V4_SPEAKER_COUNT,
   DISCOVERED_VOICE_STATS,
   VERIFIED_NPC_SPEAKER_IDS,
   voiceForNpc,
   type NpcVoiceProfile,
-} from '../../src/content/voices';
-import { PRICING, SarvamValidationError, asString, estimate, guarded, pick, sarvamPostJson } from './guard';
-import type { CallMeta } from './guard';
-import { mockAudioBase64 } from './mock';
+} from '../../src/content/voices.js';
+import { PRICING, SarvamValidationError, asString, estimate, guarded, pick, sarvamPostJson } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { mockAudioBase64 } from './mock.js';
 
 export { BULBUL_V4_SPEAKER_COUNT, DISCOVERED_VOICE_STATS, VERIFIED_NPC_SPEAKER_IDS, voiceForNpc };
 export type { NpcVoiceProfile };

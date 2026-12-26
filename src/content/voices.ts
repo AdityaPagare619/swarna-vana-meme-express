@@ -26,7 +26,7 @@
  * genuine native-language personas and differentiate characters via calibrated
  * pace (0.5–2.0), pitch (−0.5..0.5), and temperature (0.01–1.0).
  */
-import type { LangCode } from '../../shared/contracts';
+import type { LangCode } from '../../shared/contracts.js';
 
 export type VoiceLangCode = LangCode | 'as-IN';
 

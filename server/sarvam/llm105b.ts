@@ -16,12 +16,12 @@
 // Exact response_format support on Conversations is UNVERIFIED (§9.3) —
 // json_object is requested, but parseNpcJson + seed fallback never
 // depend on it.
-import type { CoachId, LangCode } from '../../shared/contracts';
-import { SarvamValidationError, asString, estimate, guarded, pick, sarvamPostJson } from './guard';
-import type { CallMeta } from './guard';
-import { guessIntent, seedReply } from './mock';
-import type { SeedIntent } from './mock';
-import { assertNativeScript } from './bulbul';
+import type { CoachId, LangCode } from '../../shared/contracts.js';
+import { SarvamValidationError, asString, estimate, guarded, pick, sarvamPostJson } from './guard.js';
+import type { CallMeta } from './guard.js';
+import { guessIntent, seedReply } from './mock.js';
+import type { SeedIntent } from './mock.js';
+import { assertNativeScript } from './bulbul.js';
 
 export const LLM_ENDPOINT = '/v2/chat/completions';
 /** NPC-turn default: reasoning-off conversational variant (research B14). */

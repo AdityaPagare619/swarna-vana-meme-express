@@ -24,8 +24,8 @@
 //                           contract: native / phonetic / gloss / reaction
 //                           / questSignals.
 
-import type { ChatTurn, CoachId, LangCode } from '../shared/contracts';
-import { COACHES } from '../shared/contracts';
+import type { ChatTurn, CoachId, LangCode } from '../shared/contracts.js';
+import { COACHES } from '../shared/contracts.js';
 
 /* ============================================================ languages */
 

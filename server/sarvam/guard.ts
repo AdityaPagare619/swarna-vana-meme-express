@@ -17,7 +17,7 @@
 // falls back to the seed/mock shape with source:"seed-fallback", ₹0 —
 // orchestrator treats that as failure in live mode (NO FAKE, docs/LATENCY.md).
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { SarvamProduct } from '../../shared/contracts';
+import type { SarvamProduct } from '../../shared/contracts.js';
 
 const requestApiKeyStore = new AsyncLocalStorage<string | undefined>();
 

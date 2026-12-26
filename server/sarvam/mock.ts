@@ -3,7 +3,7 @@
 // and testable with ZERO credits while Aditya withholds the key.
 // Mock results are always labelled source:"mock" by the guard — never
 // presented as live API output.
-import type { LangCode } from '../../shared/contracts';
+import type { LangCode } from '../../shared/contracts.js';
 
 export interface SeedPhrase { native: string; phonetic: string; gloss: string }
 export type SeedIntent = 'greet' | 'thank' | 'order' | 'ask-where' | 'numbers' | 'polite' | 'negotiate' | 'time' | 'chat';
