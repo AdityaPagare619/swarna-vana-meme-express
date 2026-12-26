@@ -1,0 +1,731 @@
+/**
+ * Khidki Mode — The Interactive Musical Train Window
+ *
+ * Features:
+ *  - Draggable / scrollable brass window shutter (rolling down opens the view & blooms song 0% -> 72%!)
+ *  - 5 bespoke Ghibli-meets-paper-cut painted regional panoramas (`public/khidki/{mr,pa,bn,ta,kn}.jpg`)
+ *    + `opening_seq/hero.jpg` for Hindi, gliding smoothly in parallax!
+ *  - 60fps `<canvas>` live weather atmosphere (monsoon raindrops, mustard pollen, golden twilight motes,
+ *    sea-breeze palm sparkles, dawn silver mist)
+ *  - 3 interactive Sarvam-powered learning modes inside the window bezel:
+ *      1. Lyrics      — Tap any dew-tinted word mid-song: ducks audio, Bulbul speaks it,
+ *                       Sarvi (क→A) opens it syllable-by-syllable, sarvam-105b explains its cultural soul!
+ *      2. Sing-Along  — Complete the Verse cloze quiz (click pill OR hold/tap mic for Saaras STT!)
+ *      3. Ask & Verse — Chat with the regional companion & compose a custom 2-line couplet with your words!
+ *  - 3-Tier Vinyl Mastery (Fogged -> Mist -> Crystal Glass -> permanent FM Radio stamp & gossip!)
+ */
+
+import type { LangCode } from '../../shared/contracts';
+import type { RadioStationId } from '../audio/radio';
+import {
+  computeKhidkiTier, getSongProgress, KHIDKI_ORDER, KHIDKI_SONGS,
+  loadKhidkiProgress, saveKhidkiProgress,
+  type KhidkiClozePrompt, type KhidkiProgressMap, type KhidkiSongPack, type KhidkiWordToken,
+} from '../content/khidkiSongs';
+import { sarvamAuthHeaders } from './byok';
+
+export interface KhidkiWindowOptions {
+  initialSongId: RadioStationId;
+  sessionId?: string;
+  onSpeak: (text: string, npcName: string, lang: LangCode) => void;
+  onOpenAkshara: (word: string, lang: LangCode) => void;
+  onAwardXp: (xp: number, message: string) => void;
+  onSongUnlocked?: (songId: RadioStationId, title: string) => void;
+  onClose: () => void;
+}
+
+export interface KhidkiWindowHandle {
+  destroy: () => void;
+}
+
+type KhidkiTab = 'lyrics' | 'cloze' | 'companion';
+
+interface WeatherParticle {
+  x: number; y: number; vx: number; vy: number; len: number; r: number; a: number;
+}
+
+function esc(s: string): string {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function tierBadge(tier: ReturnType<typeof computeKhidkiTier>): { label: string; cls: string } {
+  if (tier === 'crystal') return { label: '★ Crystal Glass', cls: 'is-crystal' };
+  if (tier === 'mist') return { label: '◐ Mist Cleared', cls: 'is-mist' };
+  return { label: '○ Fogged Glass', cls: 'is-fogged' };
+}
+
+export function renderKhidkiWindow(
+  host: HTMLElement,
+  opts: KhidkiWindowOptions,
+): KhidkiWindowHandle {
+  let destroyed = false;
+  let songId: RadioStationId = opts.initialSongId;
+  let tab: KhidkiTab = 'lyrics';
+  let shutterOpen = 0.0; // 0 = fogged shutter closed, 1 = wide open scenic view!
+  let targetShutter = 0.88; // gently open on arrival only after user drags or clicks (starts at 0.18 peek!)
+  let duckedForSpeech = false;
+  let isPlaying = false;
+  let clozeIdx = 0;
+  let clozeFeedback: { ok: boolean; text: string } | null = null;
+  let explainState: { word: KhidkiWordToken; note: string; exNative: string; exRom: string; exGloss: string; loading: boolean; source?: string } | null = null;
+  let verseState: { reply: string; native: string; rom: string; gloss: string; loading: boolean; source?: string } | null = null;
+  let micRecording = false;
+  let mediaRec: MediaRecorder | null = null;
+  let mediaStream: MediaStream | null = null;
+  let rafId = 0;
+  let lastFrame = performance.now();
+
+  const progress: KhidkiProgressMap = loadKhidkiProgress();
+  const audio = new Audio();
+  audio.loop = true;
+  audio.preload = 'metadata';
+  audio.volume = 0;
+
+  // Start peeked closed at 0.16 so the user gets the tactile joy of scrolling/dragging it open!
+  shutterOpen = 0.16;
+  targetShutter = 0.16;
+
+  host.innerHTML = `
+    <div class="sve-khidki-backdrop" id="khd-backdrop">
+      <section class="sve-khidki-shell" role="dialog" aria-modal="true" aria-label="Khidki Mode — Musical Train Window">
+        <header class="sve-khidki-top">
+          <div class="sve-khidki-title">
+            <span class="sve-khidki-eyebrow">🪟 KHIDKI MODE · MUSICAL WINDOW</span>
+            <h2 id="khd-heading"></h2>
+          </div>
+          <div class="sve-khidki-songs" id="khd-songs">
+            ${KHIDKI_ORDER.map((id) => {
+              const s = KHIDKI_SONGS[id];
+              return `<button type="button" class="sve-khd-chip" data-khd-song="${id}" style="--kc:${s.accent};">${id.toUpperCase()} · ${s.nativeLanguage}</button>`;
+            }).join('')}
+          </div>
+          <button type="button" class="sve-khd-close" id="khd-close" aria-label="Close window">✕</button>
+        </header>
+
+        <div class="sve-khidki-body">
+          <!-- Left: Interactive Train Window Frame with draggable brass shutter & painted panorama! -->
+          <div class="sve-khd-window-col">
+            <div class="sve-khd-frame" id="khd-frame" title="Scroll wheel or drag brass shutter down to open the view & music!">
+              <div class="sve-khd-scenery" id="khd-scenery"></div>
+              <canvas class="sve-khd-weather" id="khd-weather" aria-hidden="true"></canvas>
+              <div class="sve-khd-fog" id="khd-fog"></div>
+              <div class="sve-khd-shutter" id="khd-shutter">
+                <div class="sve-khd-slats" aria-hidden="true"></div>
+                <div class="sve-khd-handle" id="khd-handle">
+                  <span></span>
+                  <small id="khd-handle-hint">⬇ Drag or scroll to open window</small>
+                  <span></span>
+                </div>
+              </div>
+              <div class="sve-khd-caption-pill" id="khd-caption-pill"></div>
+              <div class="sve-khd-tier-badge" id="khd-tier-badge"></div>
+            </div>
+
+            <div class="sve-khd-controls">
+              <button type="button" class="sve-btn sve-btn--sm" id="khd-open-toggle">Open Window &amp; Play</button>
+              <button type="button" class="sve-btn sve-btn--sm" id="khd-pause-btn">⏸</button>
+              <span class="sve-khd-song-meta" id="khd-song-meta"></span>
+            </div>
+          </div>
+
+          <!-- Right: Sarvam-powered Learning Panel (Lyrics / Cloze / Companion & Shayari) -->
+          <aside class="sve-khd-panel">
+            <nav class="sve-khd-tabs" role="tablist">
+              <button type="button" class="sve-khd-tab is-active" data-khd-tab="lyrics">🎵 Lyrics</button>
+              <button type="button" class="sve-khd-tab" data-khd-tab="cloze">🧩 Sing-Along</button>
+              <button type="button" class="sve-khd-tab" data-khd-tab="companion">✨ Ask &amp; Verse</button>
+            </nav>
+            <div class="sve-khd-tab-body" id="khd-tab-body"></div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  `;
+
+  const frame = host.querySelector<HTMLElement>('#khd-frame')!;
+  const scenery = host.querySelector<HTMLElement>('#khd-scenery')!;
+  const weatherCanvas = host.querySelector<HTMLCanvasElement>('#khd-weather')!;
+  const weatherCtx = weatherCanvas.getContext('2d');
+  const fogEl = host.querySelector<HTMLElement>('#khd-fog')!;
+  const shutterEl = host.querySelector<HTMLElement>('#khd-shutter')!;
+  const handleHint = host.querySelector<HTMLElement>('#khd-handle-hint')!;
+  const captionPill = host.querySelector<HTMLElement>('#khd-caption-pill')!;
+  const tierBadgeEl = host.querySelector<HTMLElement>('#khd-tier-badge')!;
+  const heading = host.querySelector<HTMLElement>('#khd-heading')!;
+  const openToggle = host.querySelector<HTMLButtonElement>('#khd-open-toggle')!;
+  const pauseBtn = host.querySelector<HTMLButtonElement>('#khd-pause-btn')!;
+  const songMeta = host.querySelector<HTMLElement>('#khd-song-meta')!;
+  const tabBody = host.querySelector<HTMLElement>('#khd-tab-body')!;
+
+  const particles: WeatherParticle[] = [];
+  function resizeWeather(): void {
+    const rect = frame.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    weatherCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    weatherCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    if (weatherCtx) weatherCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function seedWeather(kind: KhidkiSongPack['sceneryKind']): void {
+    particles.length = 0;
+    const count = kind === 'rain' ? 68 : kind === 'mist' ? 22 : 30;
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        x: Math.random() * 800,
+        y: Math.random() * 480,
+        vx: kind === 'rain' ? -130 - Math.random() * 60 : kind === 'mustard' ? 40 + Math.random() * 35 : 22 + Math.random() * 25,
+        vy: kind === 'rain' ? 390 + Math.random() * 140 : kind === 'mist' ? -6 + Math.random() * 12 : -14 + Math.random() * 32,
+        len: 12 + Math.random() * 14,
+        r: kind === 'mist' ? 28 + Math.random() * 44 : 2 + Math.random() * 4,
+        a: kind === 'mist' ? 0.08 + Math.random() * 0.08 : 0.25 + Math.random() * 0.45,
+      });
+    }
+  }
+
+  function pack(): KhidkiSongPack {
+    return KHIDKI_SONGS[songId];
+  }
+
+  function applyShutterVisual(): void {
+    // shutterHeight shrinks as shutterOpen rises 0 -> 1 (glass clears & song blooms!)
+    const closedPct = Math.round((1 - shutterOpen) * 76);
+    shutterEl.style.height = `${Math.max(9, closedPct)}%`;
+    fogEl.style.opacity = String(Math.max(0, 0.85 - shutterOpen * 0.92).toFixed(2));
+    handleHint.textContent = shutterOpen > 0.65 ? '⬆ Drag up to close shutter' : '⬇ Drag or scroll to open view & song';
+    openToggle.textContent = shutterOpen > 0.55 ? 'Close Shutter' : 'Open Window & Play';
+
+    const desiredVol = duckedForSpeech ? 0.16 : Math.max(0, Math.min(0.72, (shutterOpen - 0.18) * 0.92));
+    audio.volume = desiredVol;
+  }
+
+  function loadSong(nextId: RadioStationId, autoOpenIfPlaying = false): void {
+    songId = nextId;
+    explainState = null;
+    verseState = null;
+    clozeIdx = 0;
+    clozeFeedback = null;
+    const s = pack();
+
+    heading.innerHTML = `${esc(s.titleNative)} <small>${esc(s.languageName)} · ${esc(s.titleEnglish)}</small>`;
+    songMeta.textContent = `${s.titleRom}`;
+    scenery.style.backgroundImage = `url("${s.sceneryImage}")`;
+    scenery.style.setProperty('--fog-tint', s.glassTint);
+    seedWeather(s.sceneryKind);
+
+    if (audio.src.indexOf(s.audioUrl) === -1) {
+      audio.src = s.audioUrl;
+      audio.load();
+    }
+    if (autoOpenIfPlaying || shutterOpen > 0.38) {
+      if (shutterOpen < 0.85) targetShutter = 0.92;
+      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* wait gesture */ });
+    }
+
+    host.querySelectorAll<HTMLButtonElement>('[data-khd-song]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.khdSong === songId);
+    });
+    refreshTierBadge();
+    renderTab();
+  }
+
+  function refreshTierBadge(): void {
+    const prog = getSongProgress(progress, songId);
+    const tier = computeKhidkiTier(prog);
+    const meta = tierBadge(tier);
+    tierBadgeEl.className = `sve-khd-tier-badge ${meta.cls}`;
+    tierBadgeEl.textContent = `${meta.label} · ${prog.tappedWords.length}w · ${prog.solvedClozeIds.length}/3`;
+  }
+
+  function syncPlayBtn(): void {
+    pauseBtn.textContent = isPlaying ? '⏸' : '▶';
+  }
+
+  async function tapWord(tok: KhidkiWordToken): Promise<void> {
+    const s = pack();
+    // Record word in persistent 3-tier Vinyl Mastery
+    const prog = getSongProgress(progress, songId);
+    if (!prog.tappedWords.includes(tok.word)) {
+      prog.tappedWords.push(tok.word);
+      progress.songs[songId] = prog;
+      saveKhidkiProgress(progress);
+      opts.onAwardXp(8, `🪟 Caught "${tok.rom}" (${tok.gloss})`);
+      if (prog.tappedWords.length === 2 && prog.solvedClozeIds.length >= 1) {
+        opts.onSongUnlocked?.(songId, s.titleRom);
+      }
+      refreshTierBadge();
+    }
+
+    // Duck song gently & speak word slowly via Bulbul!
+    duckedForSpeech = true;
+    applyShutterVisual();
+    opts.onSpeak(tok.word, s.companionName, s.lang);
+    window.setTimeout(() => { duckedForSpeech = false; applyShutterVisual(); }, 2200);
+
+    explainState = {
+      word: tok,
+      note: tok.cultureHint,
+      exNative: tok.word,
+      exRom: tok.rom,
+      exGloss: tok.gloss,
+      loading: true,
+    };
+    renderTab();
+
+    try {
+      const res = await fetch('/api/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sarvamAuthHeaders() },
+        body: JSON.stringify({
+          kind: 'khidki_explain',
+          lang: s.lang,
+          word: tok.word,
+          rom: tok.rom,
+          gloss: tok.gloss,
+          songTitle: s.titleEnglish,
+          sessionId: opts.sessionId,
+        }),
+      });
+      if (res.ok && !destroyed && explainState?.word.word === tok.word) {
+        const data = await res.json() as {
+          culturalNote?: string; exampleNative?: string; exampleRom?: string; exampleGloss?: string; source?: string;
+        };
+        explainState = {
+          word: tok,
+          note: data.culturalNote || tok.cultureHint,
+          exNative: data.exampleNative || tok.word,
+          exRom: data.exampleRom || tok.rom,
+          exGloss: data.exampleGloss || tok.gloss,
+          loading: false,
+          source: data.source,
+        };
+        renderTab();
+        return;
+      }
+    } catch { /* keep built-in cultural insight */ }
+
+    if (!destroyed && explainState?.word.word === tok.word) {
+      explainState = { ...explainState, loading: false };
+      renderTab();
+    }
+  }
+
+  function handleClozeAnswer(prompt: KhidkiClozePrompt, candidate: string, isSpeech = false): void {
+    const norm = candidate.toLowerCase().trim();
+    const ok = isSpeech
+      ? prompt.acceptedSpeech.some((a) => norm.includes(a.toLowerCase())) || norm.includes(prompt.answerNative.toLowerCase()) || norm.includes(prompt.answerRom.toLowerCase())
+      : candidate === prompt.answerNative;
+
+    const s = pack();
+    if (ok) {
+      const prog = getSongProgress(progress, songId);
+      if (!prog.solvedClozeIds.includes(prompt.id)) {
+        prog.solvedClozeIds.push(prompt.id);
+        progress.songs[songId] = prog;
+        saveKhidkiProgress(progress);
+        opts.onAwardXp(isSpeech ? 25 : 18, `🎶 Nailed "${prompt.answerRom}"!`);
+        if (computeKhidkiTier(prog) === 'mist') {
+          opts.onSongUnlocked?.(songId, s.titleRom);
+        }
+      }
+      clozeFeedback = { ok: true, text: `✓ Wah! "${prompt.answerNative}" (${prompt.answerRom}) — ${prompt.answerGloss}!` };
+      opts.onSpeak(prompt.answerNative, s.companionName, s.lang);
+      refreshTierBadge();
+    } else {
+      clozeFeedback = { ok: false, text: `${s.companionName}: ${prompt.teaseIfWrong}` };
+    }
+    renderTab();
+  }
+
+  async function toggleMicForCloze(prompt: KhidkiClozePrompt): Promise<void> {
+    if (micRecording && mediaRec) {
+      mediaRec.stop();
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      clozeFeedback = { ok: false, text: 'Microphone unavailable in this browser — tap one of the 3 word pills!' };
+      renderTab();
+      return;
+    }
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks: Blob[] = [];
+      mediaRec = new MediaRecorder(mediaStream);
+      micRecording = true;
+      renderTab();
+
+      mediaRec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      mediaRec.onstop = async () => {
+        micRecording = false;
+        mediaStream?.getTracks().forEach((tr) => tr.stop());
+        mediaStream = null;
+        const blob = new Blob(chunks, { type: 'audio/webm' });
+        const b64 = await new Promise<string>((resolve) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+          fr.readAsDataURL(blob);
+        });
+        const s = pack();
+        try {
+          const res = await fetch('/api/turn', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...sarvamAuthHeaders() },
+            body: JSON.stringify({
+              kind: 'transcribe',
+              audioBase64: b64,
+              mimeType: 'audio/webm',
+              lang: s.lang,
+              vocabulary: prompt.acceptedSpeech,
+              sessionId: opts.sessionId,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json() as { text?: string; transcript?: string };
+            const heard = data.text || data.transcript || '';
+            if (heard.trim()) {
+              handleClozeAnswer(prompt, heard, true);
+              return;
+            }
+          }
+        } catch { /* graceful hint */ }
+        clozeFeedback = { ok: false, text: 'Didn’t catch that over train wind — try speaking closer or tap a pill!' };
+        renderTab();
+      };
+
+      mediaRec.start();
+      window.setTimeout(() => { if (micRecording && mediaRec?.state === 'recording') mediaRec.stop(); }, 4200);
+    } catch {
+      micRecording = false;
+      clozeFeedback = { ok: false, text: 'Mic permission denied — tap any word pill to sing along!' };
+      renderTab();
+    }
+  }
+
+  async function askOrCompose(question?: string): Promise<void> {
+    const s = pack();
+    const prog = getSongProgress(progress, songId);
+    verseState = { reply: '', native: '', rom: '', gloss: '', loading: true };
+    renderTab();
+    try {
+      const res = await fetch('/api/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sarvamAuthHeaders() },
+        body: JSON.stringify({
+          kind: 'khidki_verse',
+          lang: s.lang,
+          songTitle: s.titleEnglish,
+          learnedWords: prog.tappedWords.length ? prog.tappedWords : s.applyKeywords.slice(0, 2),
+          companionName: s.companionName,
+          question,
+          sessionId: opts.sessionId,
+        }),
+      });
+      if (res.ok && !destroyed) {
+        const data = await res.json() as {
+          replyText?: string; verseNative?: string; verseRom?: string; verseGloss?: string; source?: string;
+        };
+        verseState = {
+          reply: data.replyText || `${s.companionName} smiles by the window.`,
+          native: data.verseNative || '',
+          rom: data.verseRom || '',
+          gloss: data.verseGloss || '',
+          loading: false,
+          source: data.source,
+        };
+        if (data.verseNative) {
+          duckedForSpeech = true;
+          applyShutterVisual();
+          opts.onSpeak(data.verseNative, s.companionName, s.lang);
+          window.setTimeout(() => { duckedForSpeech = false; applyShutterVisual(); }, 3200);
+          opts.onAwardXp(15, `✨ Custom ${s.languageName} window verse!`);
+        }
+        renderTab();
+        return;
+      }
+    } catch { /* fallback message */ }
+    if (!destroyed) {
+      verseState = {
+        reply: `${s.companionName} smiles warmly — connect your Sarvam API key for live 105B cultural answers & original verses!`,
+        native: '', rom: '', gloss: '', loading: false,
+      };
+      renderTab();
+    }
+  }
+
+  function renderTab(): void {
+    const s = pack();
+    const prog = getSongProgress(progress, songId);
+
+    host.querySelectorAll<HTMLButtonElement>('[data-khd-tab]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.khdTab === tab);
+    });
+
+    if (tab === 'lyrics') {
+      tabBody.innerHTML = `
+        <p class="sve-khd-hint">${esc(s.moodLine)}</p>
+        <div class="sve-khd-lyric-list">
+          ${s.lyrics.map((line) => `
+            <article class="sve-khd-lyric-card">
+              <div class="sve-khd-native">${esc(line.native)}</div>
+              <div class="sve-khd-rom">${esc(line.rom)}</div>
+              <div class="sve-khd-gloss">${esc(line.gloss)}</div>
+              ${line.tokens?.length ? `
+                <div class="sve-khd-tokens">
+                  ${line.tokens.map((tok, ti) => {
+                    const caught = prog.tappedWords.includes(tok.word);
+                    return `<button type="button" class="sve-khd-tok${caught ? ' is-caught' : ''}" data-tok-t="${line.t}" data-tok-i="${ti}">${esc(tok.word)} <small>${esc(tok.rom)}</small>${caught ? ' ✓' : ''}</button>`;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </article>
+          `).join('')}
+        </div>
+        ${explainState ? `
+          <div class="sve-khd-explain">
+            <div class="sve-khd-explain-head">
+              <strong>${esc(explainState.word.word)} · <em>${esc(explainState.word.rom)}</em></strong>
+              <button type="button" class="sve-btn sve-btn--sm" id="khd-crack-sarvi">✨ Crack in Sarvi</button>
+            </div>
+            <p>${explainState.loading ? 'Sarvi is listening to the cultural soul of this word…' : esc(explainState.note)}</p>
+            ${!explainState.loading ? `<small class="sve-khd-ex">${esc(explainState.exNative)} — ${esc(explainState.exGloss)} ${explainState.source === 'live' ? '· Live 105B' : ''}</small>` : ''}
+          </div>
+        ` : ''}
+      `;
+      tabBody.querySelectorAll<HTMLButtonElement>('[data-tok-t]').forEach((b) => {
+        b.onclick = () => {
+          const line = s.lyrics.find((l) => l.t === Number(b.dataset.tokT));
+          const tok = line?.tokens?.[Number(b.dataset.tokI)];
+          if (tok) void tapWord(tok);
+        };
+      });
+      tabBody.querySelector('#khd-crack-sarvi')?.addEventListener('click', () => {
+        if (explainState) opts.onOpenAkshara(explainState.word.word, s.lang);
+      });
+      return;
+    }
+
+    if (tab === 'cloze') {
+      const p = s.cloze[clozeIdx % s.cloze.length];
+      const solved = prog.solvedClozeIds.includes(p.id);
+      tabBody.innerHTML = `
+        <div class="sve-khd-cloze-head">
+          <span>Verse ${clozeIdx + 1} / ${s.cloze.length}</span>
+          <small>${prog.solvedClozeIds.length} / ${s.cloze.length} mastered</small>
+        </div>
+        <div class="sve-khd-cloze-box">
+          <div class="sve-khd-cloze-line">${esc(p.before)}<mark>${solved ? esc(p.answerNative) : '________'}</mark>${esc(p.after)}</div>
+          <div class="sve-khd-cloze-opts">
+            ${p.options.map((o) => `
+              <button type="button" class="sve-khd-opt" data-ans="${esc(o.native)}">
+                <strong>${esc(o.native)}</strong>
+                <small>${esc(o.rom)} · ${esc(o.gloss)}</small>
+              </button>
+            `).join('')}
+          </div>
+          <div class="sve-khd-cloze-actions">
+            <button type="button" class="sve-btn sve-btn--sm${micRecording ? ' sve-btn--vermilion' : ''}" id="khd-mic-btn">${micRecording ? '● Listening… (Tap to stop)' : '🎤 Speak Answer (Saaras)'}</button>
+            <button type="button" class="sve-btn sve-btn--sm" id="khd-cloze-next">Next Verse →</button>
+          </div>
+          ${clozeFeedback ? `<p class="sve-khd-fb ${clozeFeedback.ok ? 'is-ok' : 'is-no'}">${esc(clozeFeedback.text)}</p>` : ''}
+        </div>
+        <p class="sve-khd-goal"><strong>Tier 3 (Crystal Glass ★):</strong> Use any song word (<em>${s.applyKeywords.slice(0, 3).join(', ')}</em>) in a live chat with a traveler to permanently crown this track!</p>
+      `;
+      tabBody.querySelectorAll<HTMLButtonElement>('[data-ans]').forEach((b) => {
+        b.onclick = () => handleClozeAnswer(p, b.dataset.ans || '', false);
+      });
+      tabBody.querySelector('#khd-mic-btn')?.addEventListener('click', () => void toggleMicForCloze(p));
+      tabBody.querySelector('#khd-cloze-next')?.addEventListener('click', () => {
+        clozeIdx = (clozeIdx + 1) % s.cloze.length;
+        clozeFeedback = null;
+        renderTab();
+      });
+      return;
+    }
+
+    // Companion & Custom Shayari Verse tab
+    tabBody.innerHTML = `
+      <div class="sve-khd-comp">
+        <img src="${esc(s.companionSprite)}" alt="${esc(s.companionName)}" />
+        <div>
+          <strong>${esc(s.companionName)}</strong>
+          <small>${esc(s.companionRole)}</small>
+        </div>
+      </div>
+      <div class="sve-khd-ask-row">
+        <input type="text" id="khd-q" placeholder="${esc(s.sampleQuestion)}" />
+        <button type="button" class="sve-btn sve-btn--sm" id="khd-ask-btn">Ask 105B</button>
+      </div>
+      <div class="sve-khd-quick-row">
+        <button type="button" class="sve-btn sve-btn--sm sve-btn--brass" id="khd-verse-btn">✍️ Compose My ${esc(s.languageName)} Verse</button>
+      </div>
+      ${verseState ? `
+        <div class="sve-khd-verse">
+          ${verseState.loading ? '<p>Composing right beside the rolling track…</p>' : `
+            <p class="sve-khd-reply">${esc(verseState.reply)}</p>
+            ${verseState.native ? `<blockquote><strong>${esc(verseState.native)}</strong><span>${esc(verseState.rom)}</span><small>${esc(verseState.gloss)}</small></blockquote>` : ''}
+            ${verseState.native ? `<button type="button" class="sve-btn sve-btn--sm" id="khd-hear-verse">🔊 Hear Bulbul Recite</button>` : ''}
+          `}
+        </div>
+      ` : `<p class="sve-khd-hint">Ask about the culture, rain snacks, slang, or tap <strong>Compose My Verse</strong> to turn your tapped words into a live 2-line couplet!</p>`}
+    `;
+    tabBody.querySelector('#khd-ask-btn')?.addEventListener('click', () => {
+      const inp = tabBody.querySelector<HTMLInputElement>('#khd-q');
+      const q = (inp?.value || s.sampleQuestion).trim();
+      void askOrCompose(q);
+    });
+    tabBody.querySelector('#khd-verse-btn')?.addEventListener('click', () => void askOrCompose());
+    tabBody.querySelector('#khd-hear-verse')?.addEventListener('click', () => {
+      if (verseState?.native) opts.onSpeak(verseState.native, s.companionName, s.lang);
+    });
+  }
+
+  // Interactive Shutter Drag + Scroll Wheel + Click!
+  let dragging = false;
+  let dragStartY = 0;
+  let dragStartOpen = 0;
+  const onPointerDown = (e: PointerEvent) => {
+    if ((e.target as HTMLElement)?.closest('button')) return;
+    dragging = true;
+    dragStartY = e.clientY;
+    dragStartOpen = targetShutter;
+    frame.setPointerCapture?.(e.pointerId);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!dragging) return;
+    const h = Math.max(160, frame.getBoundingClientRect().height);
+    const delta = (e.clientY - dragStartY) / (h * 0.72);
+    // Dragging DOWN rolls the brass shutter open! Wait: user expects dragging handle UP or scrolling DOWN to unveil glass -> support both smoothly (pull DOWN on window opens view like sliding a windowpane down!)
+    targetShutter = Math.max(0.08, Math.min(1, dragStartOpen + delta));
+    if (targetShutter > 0.35 && !isPlaying) {
+      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
+    }
+  };
+  const onPointerUp = () => { dragging = false; };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    targetShutter = Math.max(0.08, Math.min(1, targetShutter + (e.deltaY > 0 ? 0.14 : -0.14)));
+    if (targetShutter > 0.32 && !isPlaying) {
+      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
+    }
+  };
+  frame.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  frame.addEventListener('wheel', onWheel, { passive: false });
+
+  openToggle.onclick = () => {
+    if (targetShutter > 0.55) {
+      targetShutter = 0.12;
+      audio.pause();
+      isPlaying = false;
+    } else {
+      targetShutter = 0.96;
+      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
+    }
+    syncPlayBtn();
+  };
+  pauseBtn.onclick = () => {
+    if (isPlaying) {
+      audio.pause();
+      isPlaying = false;
+    } else {
+      if (targetShutter < 0.45) targetShutter = 0.92;
+      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
+    }
+    syncPlayBtn();
+  };
+
+  host.querySelectorAll<HTMLButtonElement>('[data-khd-song]').forEach((b) => {
+    b.onclick = () => loadSong(b.dataset.khdSong as RadioStationId, isPlaying || shutterOpen > 0.45);
+  });
+  host.querySelectorAll<HTMLButtonElement>('[data-khd-tab]').forEach((b) => {
+    b.onclick = () => { tab = b.dataset.khdTab as KhidkiTab; renderTab(); };
+  });
+  host.querySelector('#khd-close')?.addEventListener('click', () => { destroy(); opts.onClose(); });
+  host.querySelector('#khd-backdrop')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) { destroy(); opts.onClose(); }
+  });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') { destroy(); opts.onClose(); }
+  };
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('resize', resizeWeather);
+
+  function tick(now: number): void {
+    if (destroyed) return;
+    const dt = Math.min(0.08, (now - lastFrame) / 1000);
+    lastFrame = now;
+
+    // Silky damped shutter slide
+    shutterOpen += (targetShutter - shutterOpen) * Math.min(1, dt * 8.5);
+    applyShutterVisual();
+
+    // Update live window lyric caption
+    const s = pack();
+    const t = audio.currentTime || 0;
+    let curLine = s.lyrics[0];
+    for (let i = s.lyrics.length - 1; i >= 0; i--) {
+      if (t >= s.lyrics[i].t) { curLine = s.lyrics[i]; break; }
+    }
+    if (shutterOpen > 0.48 && curLine) {
+      captionPill.style.opacity = '1';
+      captionPill.innerHTML = `<strong>${esc(curLine.native)}</strong><small>${esc(curLine.gloss)}</small>`;
+    } else {
+      captionPill.style.opacity = '0';
+    }
+
+    // 60fps regional weather particles
+    if (weatherCtx) {
+      const rw = frame.clientWidth || 640;
+      const rh = frame.clientHeight || 380;
+      weatherCtx.clearRect(0, 0, rw, rh);
+      for (const p of particles) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.y > rh + 40) { p.y = -20; p.x = Math.random() * rw; }
+        if (p.x < -50) p.x = rw + 30;
+        if (p.x > rw + 50) p.x = -30;
+        if (s.sceneryKind === 'rain') {
+          weatherCtx.strokeStyle = `rgba(224,242,248,${(p.a * shutterOpen).toFixed(2)})`;
+          weatherCtx.lineWidth = 1.4;
+          weatherCtx.beginPath();
+          weatherCtx.moveTo(p.x, p.y);
+          weatherCtx.lineTo(p.x - 5, p.y + p.len);
+          weatherCtx.stroke();
+        } else if (s.sceneryKind === 'mist') {
+          weatherCtx.fillStyle = `rgba(246,248,244,${(p.a * shutterOpen).toFixed(2)})`;
+          weatherCtx.beginPath();
+          weatherCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          weatherCtx.fill();
+        } else {
+          const col = s.sceneryKind === 'mustard' ? '255,222,86' : s.sceneryKind === 'golden' ? '255,204,148' : '255,244,198';
+          weatherCtx.fillStyle = `rgba(${col},${(p.a * shutterOpen).toFixed(2)})`;
+          weatherCtx.beginPath();
+          weatherCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          weatherCtx.fill();
+        }
+      }
+    }
+
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function destroy(): void {
+    if (destroyed) return;
+    destroyed = true;
+    cancelAnimationFrame(rafId);
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', resizeWeather);
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    frame.removeEventListener('pointerdown', onPointerDown);
+    frame.removeEventListener('wheel', onWheel);
+    mediaStream?.getTracks().forEach((tr) => tr.stop());
+    audio.pause();
+    audio.src = '';
+    host.innerHTML = '';
+  }
+
+  resizeWeather();
+  loadSong(songId, false);
+  rafId = requestAnimationFrame(tick);
+  return { destroy };
+}

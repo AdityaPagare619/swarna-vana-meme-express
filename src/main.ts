@@ -37,6 +37,13 @@ import { renderAddaArcade, type AddaArcadeHandle, type AddaTab } from './ui/adda
 import { renderByokModal, getStoredApiKey, sarvamAuthHeaders } from './ui/byok';
 import { renderOpeningCutscene } from './ui/openingCutscene';
 import { RADIO_STATIONS, stationIdForRoute, TrainRadio } from './audio/radio';
+import { renderKhidkiWindow, type KhidkiWindowHandle } from './ui/khidkiWindow';
+import {
+  checkDialogueAppliesKhidkiWord, KHIDKI_SONGS, khidkiSongForRouteOrCoach, loadKhidkiProgress,
+} from './content/khidkiSongs';
+import {
+  mainQuestProgressCount, renderQuestNotebook, type NotebookTab, type QuestNotebookHandle,
+} from './ui/questNotebook';
 import type { ScriptLangCode } from './content/aksharaData';
 import { BOGIE_MYSTERIES } from './content/mysteries';
 import {
@@ -148,6 +155,9 @@ let activeLogbook: LogbookHandle | null = null;
 let activeRhymeClash: RhymeClashHandle | null = null;
 let activeAkshara: AksharaCompanionHandle | null = null;
 let activeAdda: AddaArcadeHandle | null = null;
+let activeKhidki: KhidkiWindowHandle | null = null;
+let activeNotebook: QuestNotebookHandle | null = null;
+let docMenuClickHandler: ((ev: MouseEvent) => void) | null = null;
 const completedObjectivesByRoute = new Map<string, Set<string>>();
 let isRecording = false;
 let micMessage = '';
@@ -574,6 +584,17 @@ function closeActiveOverlays(): void {
     const handle = activeAdda;
     activeAdda = null;
     handle.close();
+  }
+  if (activeKhidki) {
+    const handle = activeKhidki;
+    activeKhidki = null;
+    handle.destroy();
+    trainRadio?.duck(false);
+  }
+  if (activeNotebook) {
+    const handle = activeNotebook;
+    activeNotebook = null;
+    handle.destroy();
   }
   if (activeMiniGameCleanup) {
     activeMiniGameCleanup();
@@ -1006,6 +1027,85 @@ function openAddaArcade(initialTab: AddaTab = 'meme-battle', initialMemeId?: str
   });
 }
 
+function openKhidkiWindow(): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  if (skillsOpen) {
+    const sd = document.getElementById('skills-drawer');
+    if (sd) sd.innerHTML = '';
+    skillsOpen = false;
+  }
+  modalOpen = true;
+  syncPauseState();
+  trainRadio?.duck(true);
+  const host = document.getElementById('modal')!;
+  const initialSongId = khidkiSongForRouteOrCoach(route.id, activeCoachZone);
+  activeKhidki = renderKhidkiWindow(host, {
+    initialSongId,
+    sessionId,
+    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName, lang),
+    onOpenAkshara: (word, lang) => {
+      activeKhidki = null;
+      trainRadio?.duck(false);
+      openAksharaLab(word, lang, 'decoder');
+    },
+    onAwardXp: (xp, msg) => {
+      state.xp = (state.xp ?? 0) + xp;
+      saveState(state);
+      updateSkillsBtn();
+      sound?.epiphanySnap();
+      toast(msg);
+    },
+    onSongUnlocked: (id, title) => {
+      void trainRadio?.setStation(id, false);
+      addRumor(apnaState, `Amit hummed "${title}" by the window — the whole coach is smiling!`);
+      saveApnaState(route.id, apnaState);
+      toast(`📻 Vinyl unlocked! "${title}" added to Train FM!`);
+    },
+    onClose: () => {
+      activeKhidki = null;
+      modalOpen = false;
+      trainRadio?.duck(false);
+      syncPauseState();
+    },
+  });
+}
+
+function openQuestNotebook(initialTab: NotebookTab = 'quests'): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  if (skillsOpen) {
+    const sd = document.getElementById('skills-drawer');
+    if (sd) sd.innerHTML = '';
+    skillsOpen = false;
+  }
+  modalOpen = true;
+  syncPauseState();
+  const host = document.getElementById('modal')!;
+  activeNotebook = renderQuestNotebook(host, {
+    state,
+    apnaState,
+    route,
+    activeCoach: activeCoachZone,
+    initialTab,
+    onJumpCoach: (zone) => {
+      game?.jumpToCoach(zone);
+      toast(`Jumped to ${zone === 'PLATFORM' ? 'Platform Halt' : `Coach ${zone}`}`);
+    },
+    onOpenKhidki: () => openKhidkiWindow(),
+    onOpenSarvi: () => openAksharaLab(),
+    onOpenAdda: () => openAddaArcade(),
+    onOpenHalt: () => openJourneyHub(),
+    onClose: () => {
+      activeNotebook = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
 function handleNpcInteract(npc: NearestNpcInfo): void {
   if (npc.memeId) {
     openAddaArcade('meme-battle', npc.memeId);
@@ -1046,9 +1146,15 @@ function updateModePill(): void {
 
 function updateSkillsBtn(): void {
   const btn = document.getElementById('btn-skills');
-  if (!btn || !state) return;
-  const stats = computeSpeechActStats(state, route, state.masteredActs);
-  btn.textContent = `Skills (${stats.completed}/${stats.total})`;
+  if (btn && state) {
+    const stats = computeSpeechActStats(state, route, state.masteredActs);
+    btn.textContent = `Skills (${stats.completed}/${stats.total})`;
+  }
+  const qbtn = document.getElementById('btn-quests');
+  if (qbtn && state) {
+    const qp = mainQuestProgressCount(state, apnaState);
+    qbtn.textContent = `📓 Quests (${qp.done}/${qp.total})`;
+  }
 }
 
 function normalizeBiome(kind: string): BiomeKind {
@@ -1222,7 +1328,7 @@ function showDeparture(): void {
   if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
   destroyGame();
 
-  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:12px;right:14px;z-index:80;display:flex;gap:8px;"><button type="button" id="dep-story-btn" style="appearance:none;padding:7px 13px;border-radius:999px;border:1.5px solid #c89a3d;background:#fcf5e3;color:#16283c;font-weight:800;font-size:0.78rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.22);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;padding:7px 14px;border-radius:999px;border:1.5px solid #c89a3d;background:#16283c;color:#f6df94;font-weight:800;font-size:0.78rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🔑 API Key</button></div>`;
+  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;"><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
   document.getElementById('dep-story-btn')!.onclick = () => showOpeningStory();
   document.getElementById('dep-key-btn')!.onclick = () => {
     openByokGate(requireKeyMode && !serverKeyAvailable && !getStoredApiKey());
@@ -1296,21 +1402,28 @@ function startGame(): void {
       </nav>
 
       <div class="sve-topbtns">
-        <span id="mode-pill" class="sve-mode-pill">Mock Rehearsal (₹0)</span>
-        <button type="button" id="btn-zoom" class="sve-rail-btn">Fit</button>
-        <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box</button>
-        <button type="button" id="btn-sound" class="sve-rail-btn">🔇 Sound</button>
-        <button type="button" id="btn-radio" class="sve-rail-btn sve-rail-btn--radio is-on" title="In-Train 6-Language FM Radio">📻 HI</button>
-        <button type="button" id="btn-voice" class="sve-rail-btn sve-rail-btn--voice is-on" aria-pressed="true" title="Toggle spatial NPC voices & bogie chatter">🔊 Voices</button>
-        <button type="button" id="btn-logbook" class="sve-rail-btn sve-rail-btn--logbook">📓 Log</button>
-        <button type="button" id="btn-rhyme" class="sve-rail-btn sve-rail-btn--rhyme">⚡ Rhyme</button>
+        <button type="button" id="btn-quests" class="sve-rail-btn sve-rail-btn--quests" title="Main Quests, Achievements & Live Mini-Map [M]">📓 Quests (0/6)</button>
+        <button type="button" id="btn-khidki" class="sve-rail-btn sve-rail-btn--khidki" title="Khidki Mode — Musical Train Window">🪟 Khidki</button>
         <button type="button" id="btn-akshara" class="sve-rail-btn sve-rail-btn--akshara" title="Sarvi Akshara-Mitra (क→A) [K]">✨ Sarvi</button>
         <button type="button" id="btn-adda" class="sve-rail-btn sve-rail-btn--adda" title="Antakshari, Meme Dub, Sanskari & Music">🎪 Adda</button>
-        <button type="button" id="btn-skills" class="sve-rail-btn sve-rail-btn--accent">Skills (0/8)</button>
-        <button type="button" id="btn-journey" class="sve-rail-btn sve-rail-btn--accent" title="Heritage Halts & Mysteries" aria-label="Heritage Halts and Mysteries">🧭 Halt</button>
-        <button type="button" id="btn-twin" class="sve-rail-btn">Twin</button>
-        <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑</button>
-        <button type="button" id="btn-switch" class="sve-rail-btn" title="Switch Express" aria-label="Switch Express">⇄</button>
+        <button type="button" id="btn-radio" class="sve-rail-btn sve-rail-btn--radio is-on" title="In-Train 6-Language FM Radio">📻 HI</button>
+        <div class="sve-more-wrap">
+          <button type="button" id="btn-more" class="sve-rail-btn" aria-haspopup="true" aria-expanded="false" title="More tools & settings">☰ Tools</button>
+          <div id="more-tools-pop" class="sve-more-pop" role="menu">
+            <span id="mode-pill" class="sve-mode-pill">Mock Rehearsal (₹0)</span>
+            <button type="button" id="btn-logbook" class="sve-rail-btn sve-rail-btn--logbook">📓 Phrase Logbook</button>
+            <button type="button" id="btn-rhyme" class="sve-rail-btn sve-rail-btn--rhyme">⚡ Rhyme Clash</button>
+            <button type="button" id="btn-skills" class="sve-rail-btn sve-rail-btn--accent">Skills (0/8)</button>
+            <button type="button" id="btn-journey" class="sve-rail-btn sve-rail-btn--accent" title="Heritage Halts & Mysteries" aria-label="Heritage Halts and Mysteries">🧭 Halts &amp; Mysteries</button>
+            <button type="button" id="btn-voice" class="sve-rail-btn sve-rail-btn--voice is-on" aria-pressed="true" title="Toggle spatial NPC voices & bogie chatter">🔊 Voices</button>
+            <button type="button" id="btn-sound" class="sve-rail-btn">🔇 Sound</button>
+            <button type="button" id="btn-twin" class="sve-rail-btn">🎙 Native Twin (IVC)</button>
+            <button type="button" id="btn-zoom" class="sve-rail-btn">Fit View</button>
+            <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box (Debug)</button>
+            <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑 Sarvam API Key</button>
+            <button type="button" id="btn-switch" class="sve-rail-btn" title="Switch Express" aria-label="Switch Express">⇄ Switch Express</button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -1508,7 +1621,33 @@ function startGame(): void {
     }
   };
 
+  document.getElementById('btn-quests')!.onclick = () => openQuestNotebook('quests');
+  const moreBtn = document.getElementById('btn-more')!;
+  const morePop = document.getElementById('more-tools-pop')!;
+  moreBtn.onclick = (ev) => {
+    ev.stopPropagation();
+    const open = morePop.classList.toggle('is-open');
+    moreBtn.setAttribute('aria-expanded', String(open));
+  };
+  morePop.querySelectorAll('button').forEach((b) => {
+    b.addEventListener('click', () => {
+      morePop.classList.remove('is-open');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    });
+  });
+  if (docMenuClickHandler) {
+    document.removeEventListener('click', docMenuClickHandler);
+    docMenuClickHandler = null;
+  }
+  docMenuClickHandler = (ev: MouseEvent) => {
+    if (morePop.classList.contains('is-open') && !morePop.contains(ev.target as Node) && ev.target !== moreBtn) {
+      morePop.classList.remove('is-open');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+  };
+  document.addEventListener('click', docMenuClickHandler);
   document.getElementById('btn-logbook')!.onclick = () => openLogbook();
+  document.getElementById('btn-khidki')!.onclick = () => openKhidkiWindow();
   document.getElementById('btn-rhyme')!.onclick = () => openRhymeClash();
   document.getElementById('btn-akshara')!.onclick = () => openAksharaLab();
   document.getElementById('btn-adda')!.onclick = () => openAddaArcade();
@@ -1785,6 +1924,20 @@ async function runNpcTurn(
 ): Promise<TurnResponse | null> {
   const h = hist(npc.name);
   h.push({ role: 'player', text: playerText, viaVoice: mode === 'voice' });
+
+  // Tier 3 Vinyl Mastery: did Amit actually APPLY a word learned from a Khidki song?
+  const masteredSongId = checkDialogueAppliesKhidkiWord(loadKhidkiProgress(), playerText);
+  if (masteredSongId) {
+    const song = KHIDKI_SONGS[masteredSongId];
+    state.xp = (state.xp ?? 0) + 50;
+    saveState(state);
+    updateSkillsBtn();
+    addRumor(apnaState, `Amit used "${song.titleRom}" lyrics right inside coach ${activeCoachZone}!`);
+    saveApnaState(route.id, apnaState);
+    sound?.epiphanySnap();
+    proximityVoices?.playChorus('cheer');
+    toast(`★ Crystal Glass! Used "${song.titleRom}" in real chat (+50 XP)!`);
+  }
 
   const coach = normalizeCoach(npc.coach);
   const phrase = phraseForNpc(npc);
@@ -2288,6 +2441,11 @@ window.addEventListener('keydown', (e) => {
 
   if (k === 'k' && !dialogueOpen && !skillsOpen && !modalOpen) {
     openAksharaLab();
+    return;
+  }
+
+  if (k === 'm' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    openQuestNotebook('map');
     return;
   }
 

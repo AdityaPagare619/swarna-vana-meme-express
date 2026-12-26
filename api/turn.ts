@@ -25,6 +25,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CoachId, LangCode, RhymeClashRequest, RhymeClashSlipPair, TurnRequest } from '../shared/contracts.js';
 import {
+  explainKhidkiWord, generateKhidkiVerse,
   generateLiveEvent, getAmbientGossip, getAmbientVoices, getApnaSnapshot, getHealth, handleRhymeClash,
   handleTurn, LiveCallFailedError, speakText, transcribe,
   type AmbientRequest, type TranscribeRequest,
@@ -132,7 +133,7 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-SVE-AB, X-Sarvam-Api-Key');
   const t0 = Date.now();
-  let logKind: 'turn' | 'ambient' | 'ambient_voices' | 'transcribe' | 'models' | 'ivc_clone' | 'ivc_speak' | 'ivc_delete' | 'speak' | 'rhyme_clash' | 'generate_event' | 'apna_state' = 'turn';
+  let logKind: 'turn' | 'ambient' | 'ambient_voices' | 'transcribe' | 'models' | 'ivc_clone' | 'ivc_speak' | 'ivc_delete' | 'speak' | 'rhyme_clash' | 'generate_event' | 'apna_state' | 'khidki_explain' | 'khidki_verse' = 'turn';
   let logSession = 'local-player';
   let logAb = assignAbVariant(logSession, typeof req.headers?.['x-sve-ab'] === 'string' ? req.headers['x-sve-ab'] : undefined);
   let logMeta: Record<string, string | undefined> = {};
@@ -221,6 +222,43 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         abVariant: logAb.variant, abArmLabel: logAb.label,
         ...logMeta, status: 200, totalMs: Date.now() - t0,
         source: out.source, modelUsed: out.modelUsed, creditsSpent: out.creditsSpent,
+      });
+      send(res, 200, out);
+      return;
+    }
+
+    if (body.kind === 'khidki_explain') {
+      logKind = 'khidki_explain';
+      const lang = body.lang as LangCode;
+      const word = str(body.word);
+      if (!LANGS.includes(lang) || !word) {
+        send(res, 400, { error: 'khidki_explain requires valid lang and word' }); return;
+      }
+      const out = await explainKhidkiWord({
+        lang,
+        word: word.slice(0, 64),
+        rom: str(body.rom)?.slice(0, 64),
+        gloss: str(body.gloss)?.slice(0, 120),
+        songTitle: str(body.songTitle)?.slice(0, 80),
+        sessionId: logSession,
+      });
+      send(res, 200, out);
+      return;
+    }
+
+    if (body.kind === 'khidki_verse') {
+      logKind = 'khidki_verse';
+      const lang = body.lang as LangCode;
+      if (!LANGS.includes(lang)) {
+        send(res, 400, { error: 'khidki_verse requires valid lang' }); return;
+      }
+      const out = await generateKhidkiVerse({
+        lang,
+        songTitle: str(body.songTitle)?.slice(0, 80),
+        learnedWords: strArray(body.learnedWords).slice(0, 6),
+        companionName: str(body.companionName)?.slice(0, 48),
+        question: str(body.question)?.slice(0, 220),
+        sessionId: logSession,
       });
       send(res, 200, out);
       return;

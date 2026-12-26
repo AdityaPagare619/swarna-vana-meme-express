@@ -1800,17 +1800,22 @@ export class BogieChatterBed {
   private applyBusGains(timeConstant: number): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    if (this.bedBus) {
-      this.bedBus.gain.cancelScheduledValues(t);
-      this.bedBus.gain.setTargetAtTime(this.computeBedGain(), t, timeConstant);
-    }
-    if (this.paBus) {
-      const targetPa = this._enabled && !this._paused
-        ? (this.foregroundSpeaking ? 0.14 : 0.42) * clamp(this.density, 0.2, 1.3)
-        : 0;
-      this.paBus.gain.cancelScheduledValues(t);
-      this.paBus.gain.setTargetAtTime(targetPa, t, timeConstant);
-    }
+    const setGainSafe = (node: GainNode | null, target: number) => {
+      if (!node?.gain) return;
+      if (typeof node.gain.cancelScheduledValues === 'function') {
+        node.gain.cancelScheduledValues(t);
+      }
+      if (typeof node.gain.setTargetAtTime === 'function') {
+        node.gain.setTargetAtTime(target, t, timeConstant);
+      } else {
+        node.gain.value = target;
+      }
+    };
+    setGainSafe(this.bedBus, this.computeBedGain());
+    const targetPa = this._enabled && !this._paused
+      ? (this.foregroundSpeaking ? 0.14 : 0.42) * clamp(this.density, 0.2, 1.3)
+      : 0;
+    setGainSafe(this.paBus, targetPa);
   }
 
   private seedPoolForRoute(lang: LangCode): void {

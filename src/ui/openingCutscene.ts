@@ -1,15 +1,14 @@
 /**
- * Spider-Verse Paper-Cut Sketchbook Opening Cutscene
- * Synced beat-by-beat to `/audio/radio/hi.mp3` ("Har Dibbe Mein", 00:00 → 02:58).
+ * "Har Dibbe Mein" — 53s Trailer-Cut Living Sketchbook Opening
  *
- * Craft highlights:
- * - Physical cream kraft sketchbook spread with brass spiral spine & 3D page-turn flips
- * - Torn-paper comic cutouts, masking-tape strips, Ben-Day halftone dots, riso ink grain
- * - 12fps "animated on twos" stepped wobble on character cutouts (`sve-sp-boil`)
- * - Auto-probes optional `/images/opening-hero.png` & `/video/opening.mp4` seamlessly
- * - Reuses `/audio/radio/hi.mp3` directly (zero duplicate 4.3 MB audio bloat)
- * - Full lyric-synced caption ribbon + interactive scrubber + click-to-jump page ticks
- * - Graceful autoplay handling: tactile "▶ OPEN & PLAY SONG" cover stamp unlocks audio cleanly
+ * Synced frame-for-frame to `/opening_seq/opening_remix.mp3` (53.09s studio trailer remix,
+ * 90 BPM beat-matched, equal-power crossfaded, normalized to -14.5 LUFS) with:
+ *  - Real 3D physical sketchbook page-turn transitions + synthesized paper-rustle foley
+ *  - Live Web Audio SFX bed (soft dawn horn, Raag Yaman syllable chimes, tape-snap stamps, arrival bell)
+ *  - Interactive `<canvas>` marigold petals & origami diamond particle physics (gusts on chorus drop!)
+ *  - Kinetic whip-pans, 12fps Spider-Verse halftone burst stamps & live Indic syllable reveals on sarvi.jpg
+ *  - 3 animated H.264 morph clips (souls_alive, morph_souls_chorus, morph_hero_outro)
+ *  - Full 2:59 `Har_Dibbe_Mein.mp3` remains untouched in `/audio/radio/hi.mp3` for the in-train FM Radio!
  */
 
 export interface OpeningCutsceneOptions {
@@ -18,314 +17,261 @@ export interface OpeningCutsceneOptions {
 }
 
 interface LyricCue {
-  t: number; // seconds
+  t: number;
   line: string;
   gloss?: string;
 }
 
-interface StickerItem {
-  src: string;
-  alt: string;
-  stamp?: string;
-  rot: number;
-  h: number;
-  delay: number;
-  accent?: string;
-}
-
-type PageKind =
-  | 'cover'
-  | 'door'
-  | 'souls'
-  | 'chorus'
-  | 'coaches'
-  | 'sarvi'
-  | 'memes'
-  | 'celebrate'
-  | 'goals'
-  | 'outro';
-
-interface StoryPage {
-  id: PageKind;
+interface BeatScene {
+  id: string;
+  label: string;
   startSec: number;
   endSec: number;
-  folio: string;
-  chapter: string;
-  kicker: string;
-  title: string;
-  subtitle: string;
-  accent: string;
-  paperTint: string;
-  stamp: string;
-  marginNote: string;
-  stickers: StickerItem[];
-  burstText?: string;
+  image: string;
+  video?: { src: string; duration: number };
+  enterAnim: 'whip' | 'turn' | 'burst' | 'rise';
+  kbClass: string;
+  burst?: { text: string; color: string; delayMs: number };
+  marginStamp?: { kicker: string; text: string };
+  showIndicStamps?: boolean;
+  showSarviTiles?: boolean;
+  showMemeWhips?: boolean;
+  showFinalCta?: boolean;
+  gustMode: 'calm' | 'warm' | 'gust' | 'twinkle' | 'party' | 'finale';
 }
 
-const SONG_URL = '/audio/radio/hi.mp3';
-const SONG_DURATION_FALLBACK = 178; // 02:58
+const REMIX_URL = '/opening_seq/opening_remix.mp3';
+const ENERGY_URL = '/opening_seq/remix_energy.json';
+const DURATION_FALLBACK = 53.09;
 
-const LYRIC_CUES: readonly LyricCue[] = [
-  { t: 0, line: '♪ Acoustic guitar, bansuri flute & distant rail chug…', gloss: 'Har Dibbe Mein · Original Soundtrack' },
-  { t: 18, line: 'Amit slides the door as the stations fly by' },
-  { t: 25, line: 'Bogie after bogie under the wide blue sky' },
-  { t: 29, line: 'Har dibbe mein ek nayi hi bahaar hai', gloss: 'In every coach, there is a brand-new spring' },
-  { t: 34, line: 'Zabaanein alag par dil wahi dildaar hai', gloss: 'Different tongues, yet the same warm-hearted soul' },
-  { t: 41, line: 'He picks up a word and he lets it just ring' },
-  { t: 45, line: 'To the tune that the iron and the steel tracks sing' },
-  { t: 49, line: 'Suno ye kahaani, to the click and the clack!', gloss: 'Listen to this story…' },
-  { t: 54, line: 'We are learning the worlds on this endless track' },
-  { t: 58, line: 'Aisi hi haseen har ek mulaqaat hai', gloss: 'Every single meeting is just this lovely' },
-  { t: 62, line: 'Zindagi ek train hai aur yehi uski baat hai', gloss: 'Life is a train, and that is its magic' },
-  { t: 68, line: 'Yeah this is the way that we learn and we flow' },
-  { t: 74, line: 'In the heart of the journey we continue to grow' },
-  { t: 82, line: 'Passing the fields of gold in the sun' },
-  { t: 86, line: 'A new dialect and the game has begun' },
-  { t: 91, line: 'Bengali ki mithaas ya Punjabi ka josh!', gloss: 'Sweetness of Bengali or energy of Punjabi!' },
-  { t: 98, line: 'Har ek lafz mein Amit kho gaya behosh', gloss: 'Lost in wonder in every single word' },
-  { t: 106, line: 'He makes a connection, a nod and a smile' },
-  { t: 110, line: 'Walking down the corridor for many a mile' },
-  { t: 113, line: 'Suno ye kahaani, to the click and the clack!' },
-  { t: 119, line: 'We are learning the worlds on this endless track' },
-  { t: 123, line: 'Aisi hi haseen har ek mulaqaat hai' },
-  { t: 128, line: 'Zindagi ek train hai aur yehi uski baat hai' },
-  { t: 133, line: 'This is the way that we learn and we flow — whoa-oh-oh!' },
-  { t: 144, line: '♪ Bansuri flute & guitar bridge · Explore every coach ♪', gloss: 'Crack scripts · Battle Legends · Become Apna' },
-  { t: 162, line: 'Amit gets ready to step off the train' },
-  { t: 166, line: 'With a whole new world inside his brain' },
-  { t: 169, line: 'Suno ye kahaani, let it echo and ring…' },
-  { t: 173, line: 'To the tune that the iron tracks always sing. ♪' },
-];
-
-const PAGES: readonly StoryPage[] = [
+// Exact timestamps matching `opening_remix.mp3` v2 splice timeline!
+const SCENES: readonly BeatScene[] = [
   {
-    id: 'cover',
+    id: 'dawn',
+    label: 'Dawn',
     startSec: 0,
-    endSec: 18,
-    folio: 'COVER',
-    chapter: '12904 · SWARNA VANA EXPRESS',
-    kicker: 'SARVAM HACKATHON · TRACK 04 · #NEWLEARNER',
-    title: 'Har Dibbe Mein',
-    subtitle: 'A living paper-cut comic journey where Amit learns eleven Indian languages — one coach, one meme, one cup of chai at a time.',
-    accent: '#c93e16',
-    paperTint: '#f5ebd3',
-    stamp: 'PLATFORM 1 · 06:15 AM',
-    marginNote: 'Volume I · Turn up your speakers!',
-    stickers: [
-      { src: '/sprites/amit_right_a.png', alt: 'Amit', rot: -3, h: 205, delay: 0.05 },
-      { src: '/sprites/chai_right_a.png', alt: 'Chai Wallah', rot: 4, h: 175, delay: 0.18 },
-    ],
-  },
-  {
-    id: 'door',
-    startSec: 18,
-    endSec: 34,
-    folio: '01 / 09',
-    chapter: 'VERSE 1 · THE OPEN DOOR',
-    kicker: '00:18 · AMIT SLIDES THE DOOR',
-    title: 'Every Coach Is a Brand-New Spring',
-    subtitle: 'No flashcard drills. No silent streak guilt. Slide open the steel bogie door and step straight into India’s loudest, warmest classroom.',
-    accent: '#1a6b65',
-    paperTint: '#f4e9cf',
-    stamp: 'HAR DIBBE MEIN',
-    marginNote: '“Har dibbe mein ek nayi hi bahaar hai!”',
-    burstText: 'WHOOSH!',
-    stickers: [
-      { src: '/sprites/amit_right_b.png', alt: 'Amit stepping in', stamp: 'TICKETLESS', rot: -4, h: 215, delay: 0.05, accent: '#e05a2b' },
-      { src: '/sprites/kids_window_duo.png', alt: 'Kids by the window', stamp: 'WINDOW SEAT', rot: 3, h: 170, delay: 0.22, accent: '#1a6b65' },
-    ],
+    endSec: 9.48,
+    image: '/opening_seq/hero.jpg',
+    enterAnim: 'whip',
+    kbClass: 'kb-dawn',
+    marginStamp: {
+      kicker: '12904 · 06:15 AM',
+      text: 'Amit · 0 local words.\n11 tongues ahead.',
+    },
+    gustMode: 'calm',
   },
   {
     id: 'souls',
-    startSec: 34,
-    endSec: 49,
-    folio: '02 / 09',
-    chapter: 'VERSE 1 · ONE WARM HEART',
-    kicker: '00:34 · ZABAANEIN ALAG',
-    title: 'Different Tongues. Same Dildaar Soul.',
-    subtitle: 'Grandmother Ajji waves her tiffin. Families share lunch. Chai Wallah sings across the aisle. Overheard words float behind foggy glass waiting to be decoded.',
-    accent: '#c87d1a',
-    paperTint: '#f7edd5',
-    stamp: '11 SCRIPTS ALIVE',
-    marginNote: 'Tap any word to hear real Bulbul voices!',
-    stickers: [
-      { src: '/sprites/ajji_seated.png', alt: 'Grandmother Ajji', stamp: 'TIFFIN PRO', rot: -5, h: 180, delay: 0.05, accent: '#2b7a3d' },
-      { src: '/sprites/family_parents_kid.png', alt: 'Family traveling', stamp: 'BAY 24', rot: 2, h: 172, delay: 0.16, accent: '#c93e16' },
-      { src: '/sprites/chai_right_b.png', alt: 'Chai Wallah', stamp: '₹15 CHAI', rot: 5, h: 178, delay: 0.28, accent: '#b86e0c' },
-    ],
+    label: 'Warmth',
+    startSec: 9.48,
+    endSec: 19.93,
+    image: '/opening_seq/souls.jpg',
+    video: { src: '/opening_seq/souls_alive.mp4', duration: 3.0 },
+    enterAnim: 'turn',
+    kbClass: 'kb-souls',
+    showIndicStamps: true,
+    marginStamp: {
+      kicker: 'EVERY COACH',
+      text: 'Different tongues.\nOne warm heart.',
+    },
+    gustMode: 'warm',
   },
   {
     id: 'chorus',
-    startSec: 49,
-    endSec: 58,
-    folio: '03 / 09',
-    chapter: 'CHORUS DROP · CLICK & CLACK',
-    kicker: '00:49 · SUNO YE KAHAANI',
-    title: 'Learn to the Click & the Clack!',
-    subtitle: 'Card squads challenge your rhythm. Backpackers strum chords. Vendors tease your pronunciation. Every single conversation is live AI — zero scripts repeating.',
-    accent: '#d63317',
-    paperTint: '#fae8c8',
-    stamp: 'CHORUS DROP!',
-    marginNote: '♫ Animated on twos — feel the beat!',
-    burstText: 'CLICK! CLACK!',
-    stickers: [
-      { src: '/sprites/card_squad.png', alt: 'Card squad', stamp: 'ADDA', rot: -3, h: 165, delay: 0.04, accent: '#d63317' },
-      { src: '/sprites/guitar_backpacker.png', alt: 'Guitar backpacker', stamp: 'ANTAKSHARI', rot: 4, h: 180, delay: 0.15, accent: '#1a6b65' },
-      { src: '/sprites/jhalmuri_seller.png', alt: 'Jhalmuri seller', stamp: 'TEEKHA!', rot: -5, h: 175, delay: 0.26, accent: '#c87d1a' },
-    ],
-  },
-  {
-    id: 'coaches',
-    startSec: 58,
-    endSec: 68,
-    folio: '04 / 09',
-    chapter: 'CHORUS · ZINDAGI EK TRAIN HAI',
-    kicker: '00:58 · 5760 PX · 5 COACHES',
-    title: 'One Rolling Express Across India',
-    subtitle: 'Walk freely from AC First Class to the roaring Pantry Car. Every compartment has its own regional vibe, ambient chatter, and gossipy regulars.',
-    accent: '#183a59',
-    paperTint: '#efe6cf',
-    stamp: '40 TRAVELERS',
-    marginNote: 'Hold Space anywhere to talk in voice!',
-    stickers: [
-      { src: '/sprites/sardarji_seated.png', alt: 'Sardarji', rot: -2, h: 138, delay: 0.05 },
-      { src: '/sprites/tolly_buff.png', alt: 'Tollywood buff', rot: 2, h: 138, delay: 0.12 },
-      { src: '/sprites/bengali_didi.png', alt: 'Bengali Didi', rot: -3, h: 138, delay: 0.19 },
-      { src: '/sprites/head_cook.png', alt: 'Head Cook', rot: 3, h: 138, delay: 0.26 },
-    ],
+    label: 'Chorus',
+    startSec: 19.93,
+    endSec: 28.78,
+    image: '/opening_seq/chorus.jpg',
+    video: { src: '/opening_seq/morph_souls_chorus.mp4', duration: 3.0 },
+    enterAnim: 'burst',
+    kbClass: 'kb-chorus',
+    burst: { text: 'CLICK! CLACK!', color: '#c93e16', delayMs: 2200 },
+    gustMode: 'gust',
   },
   {
     id: 'sarvi',
-    startSec: 68,
-    endSec: 82,
-    folio: '05 / 09',
-    chapter: 'CHORUS · LEARN & FLOW',
-    kicker: '01:08 · MEET SARVI (क → A)',
-    title: 'Crack Every Word Letter-by-Letter',
-    subtitle: 'Hovering above Amit sits Sarvi — your pocket script spirit. Explode syllables like school क-ख-ग, rebuild words in Shabd Forge, and bridge all 11 Indic scripts.',
-    accent: '#7a33a3',
-    paperTint: '#f4ecdb',
-    stamp: 'AKSHARA-MITRA',
-    marginNote: 'क + ा + फ + ी = काफी (kāphī)',
-    burstText: 'AHA! क→A',
-    stickers: [
-      { src: '/sprites/school_boys_duo.png', alt: 'School boys', stamp: 'SHABD FORGE', rot: -3, h: 165, delay: 0.05, accent: '#7a33a3' },
-      { src: '/sprites/sleepy_techie.png', alt: 'Techie', stamp: '11-LANG BRIDGE', rot: 4, h: 170, delay: 0.18, accent: '#1a6b65' },
-    ],
+    label: 'Sarvi',
+    startSec: 28.78,
+    endSec: 37.70,
+    image: '/opening_seq/sarvi.jpg',
+    enterAnim: 'turn',
+    kbClass: 'kb-sarvi',
+    showSarviTiles: true,
+    burst: { text: 'क → A!', color: '#6c3a8a', delayMs: 700 },
+    marginStamp: {
+      kicker: 'SARVI · AKSHARA',
+      text: 'Crack every word\nletter by letter.',
+    },
+    gustMode: 'twinkle',
   },
   {
     id: 'memes',
-    startSec: 82,
-    endSec: 113,
-    folio: '06 / 09',
-    chapter: 'VERSE 2 · D1 MEME EXPRESS',
-    kicker: '01:22 · BENGALI KI MITHAAS · PUNJABI KA JOSH!',
-    title: 'Out-Banter 12 Regional Meme Legends',
-    subtitle: 'Step into Coach D1 where culture meets comedy — zero politics, 100% iconic train banter! Slip up on a line and the whole bogie gossips about it.',
-    accent: '#b8251a',
-    paperTint: '#f8e6c6',
-    stamp: 'ZERO POLITICS',
-    marginNote: 'Sticker wall of Coach D1 · Collect all 12 badges!',
-    burstText: 'DEKH RAHA HAI?',
-    stickers: [
-      { src: '/sprites/meme_addadada.png', alt: 'Adda Dada', stamp: 'MITHAAS!', rot: -6, h: 148, delay: 0.03, accent: '#1a6b65' },
-      { src: '/sprites/meme_landkarade.png', alt: 'Land Kara De', stamp: 'JOSH!', rot: 5, h: 150, delay: 0.09, accent: '#d63317' },
-      { src: '/sprites/meme_binod.png', alt: 'Binod', stamp: 'BINOD!', rot: -4, h: 132, delay: 0.15, accent: '#c87d1a' },
-      { src: '/sprites/meme_babubhaiya.png', alt: 'Babu Bhaiya', stamp: 'JHAKAAS!', rot: 4, h: 132, delay: 0.21, accent: '#183a59' },
-      { src: '/sprites/meme_jalebifafda.png', alt: 'Jalebi Fafda', stamp: 'GARMA GARAM', rot: -3, h: 126, delay: 0.27, accent: '#b86e0c' },
-      { src: '/sprites/meme_systumm.png', alt: 'Systumm', stamp: 'SYSTUMM!', rot: 6, h: 126, delay: 0.33, accent: '#242424' },
-      { src: '/sprites/meme_nesamani.png', alt: 'Nesamani', stamp: 'AYYO!', rot: -5, h: 128, delay: 0.39, accent: '#b8251a' },
-      { src: '/sprites/meme_brahmi.png', alt: 'Brahmi', stamp: 'SIDE-EYE', rot: 3, h: 126, delay: 0.45, accent: '#7a33a3' },
-      { src: '/sprites/meme_munduhero.png', alt: 'Mundu Hero', stamp: 'MASS!', rot: -4, h: 126, delay: 0.51, accent: '#1a6b65' },
-      { src: '/sprites/meme_peakblr.png', alt: 'Peak Bengaluru', stamp: 'KALIRI', rot: 5, h: 128, delay: 0.57, accent: '#183a59' },
-      { src: '/sprites/meme_bihu.png', alt: 'Bihu Buddy', stamp: 'BIHU', rot: -3, h: 126, delay: 0.63, accent: '#c93e16' },
-      { src: '/sprites/meme_chicha.png', alt: 'Chicha', stamp: 'LITE LELO', rot: 4, h: 126, delay: 0.69, accent: '#2b7a3d' },
-    ],
-  },
-  {
-    id: 'celebrate',
-    startSec: 113,
-    endSec: 144,
-    folio: '07 / 09',
-    chapter: 'CHORUS 2 · STRANGER → APNA',
-    kicker: '01:53 · CONTINUE TO GROW',
-    title: 'From Tourist to One of the Coach',
-    subtitle: 'Every chuckle, rhyme clash, and nailed greeting moves your ticket stamp forward. Tune the 6-language FM Radio and ride India in full color.',
-    accent: '#c95c0f',
-    paperTint: '#f9ebd0',
-    stamp: 'WAH-WAH CHORUS!',
-    marginNote: 'FM Radio: HI · MR · PA · KN · TA · BN',
-    stickers: [
-      { src: '/sprites/newlywed_couple.png', alt: 'Newlywed couple', rot: -4, h: 162, delay: 0.05 },
-      { src: '/sprites/classical_musician.png', alt: 'Classical musician', rot: 3, h: 166, delay: 0.14 },
-      { src: '/sprites/rajasthani_dadi.png', alt: 'Rajasthani Dadi', rot: -3, h: 164, delay: 0.23 },
-      { src: '/sprites/kashmiri_shawl_uncle.png', alt: 'Kashmiri uncle', rot: 4, h: 164, delay: 0.32 },
-      { src: '/sprites/cricketer_kid.png', alt: 'Cricketer kid', rot: -5, h: 152, delay: 0.41 },
-    ],
-  },
-  {
-    id: 'goals',
-    startSec: 144,
-    endSec: 162,
-    folio: '08 / 09',
-    chapter: 'BANSURI BRIDGE · FIELD GUIDE',
-    kicker: '02:24 · HOW TO PLAY',
-    title: 'Three Stamps Before the Final Halt',
-    subtitle: 'A quick pocket-guide pasted on the last spread so you can dive straight in with confidence.',
-    accent: '#183a59',
-    paperTint: '#f3ebd8',
-    stamp: 'LIVE SARVAM AI',
-    marginNote: 'Bring Your Own Sarvam Key · Zero server secrets',
-    stickers: [
-      { src: '/sprites/uncle_negotiator.png', alt: 'Negotiator uncle', rot: -3, h: 138, delay: 0.06 },
-      { src: '/sprites/snack_aunty.png', alt: 'Snack aunty', rot: 3, h: 138, delay: 0.18 },
-    ],
+    label: 'Coach D1',
+    startSec: 37.70,
+    endSec: 44.80,
+    image: '/opening_seq/memes.jpg',
+    enterAnim: 'whip',
+    kbClass: 'kb-memes-wide',
+    showMemeWhips: true,
+    gustMode: 'party',
   },
   {
     id: 'outro',
-    startSec: 162,
-    endSec: 178,
-    folio: '09 / 09',
-    chapter: 'OUTRO · STEP ONTO THE PLATFORM',
-    kicker: '02:42 · A WHOLE NEW WORLD',
-    title: 'Your Seat Is Waiting, Amit.',
-    subtitle: 'The whistle just blew. Enter your Sarvam API key, slide open the door, and let 40 unforgettable travelers teach you their mother tongue live.',
-    accent: '#c93e16',
-    paperTint: '#f8e9ca',
-    stamp: 'VERIFIED · APNA',
-    marginNote: 'Next stop: everywhere.',
-    stickers: [
-      { src: '/sprites/amit_right_pass.png', alt: 'Amit holding stamped ticket', stamp: 'APNA!', rot: -3, h: 205, delay: 0.05, accent: '#2b7a3d' },
-      { src: '/sprites/tte_stand.png', alt: 'TTE', stamp: 'ALL ABOARD', rot: 4, h: 196, delay: 0.18, accent: '#183a59' },
-    ],
+    label: 'Arrival',
+    startSec: 44.80,
+    endSec: 54.0,
+    image: '/opening_seq/outro.jpg',
+    video: { src: '/opening_seq/morph_hero_outro.mp4', duration: 3.0 },
+    enterAnim: 'turn',
+    kbClass: 'kb-outro',
+    showFinalCta: true,
+    gustMode: 'finale',
   },
 ];
 
-const INDIC_CUTOUTS = [
-  { txt: 'नमस्कार', lang: 'HI / MR', col: '#c93e16', top: '12%', left: '6%', rot: -9 },
-  { txt: 'ನಮಸ್ಕಾರ', lang: 'KN', col: '#1a6b65', top: '14%', left: '78%', rot: 8 },
-  { txt: 'வணக்கம்', lang: 'TA', col: '#7a33a3', top: '72%', left: '7%', rot: 6 },
-  { txt: 'নমস্কার', lang: 'BN', col: '#b86e0c', top: '70%', left: '80%', rot: -7 },
-  { txt: 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ', lang: 'PA', col: '#183a59', top: '42%', left: '3%', rot: -5 },
-  { txt: 'നമസ്കാരം', lang: 'ML', col: '#2b7a3d', top: '40%', left: '82%', rot: 5 },
+// Beat-exact lyrics for the 53.09s remixed cut
+const LYRIC_CUES: readonly LyricCue[] = [
+  { t: 0, line: '' },
+  { t: 0.4, line: '♪ Dawn flute, guitar & distant rails…', gloss: 'Har Dibbe Mein · Trailer Cut' },
+  { t: 3.6, line: 'Amit slides the door as the stations fly by' },
+  { t: 9.6, line: 'Har dibbe mein ek nayi hi bahaar hai', gloss: 'In every coach, a brand-new spring' },
+  { t: 14.5, line: 'Zabaanein alag par dil wahi dildaar hai', gloss: 'Different tongues, the same warm heart' },
+  { t: 20.1, line: 'Suno ye kahaani, to the click and the clack!', gloss: 'Listen to this story…' },
+  { t: 24.4, line: 'We are learning the worlds on this endless track' },
+  { t: 28.9, line: 'Yeah this is the way that we learn and we flow' },
+  { t: 33.4, line: 'In the heart of the journey we continue to grow' },
+  { t: 37.8, line: 'Bengali ki mithaas ya Punjabi ka josh!', gloss: 'Sweetness of Bengali or energy of Punjabi!' },
+  { t: 44.9, line: 'Suno ye kahaani, let it echo and ring…' },
+  { t: 48.2, line: 'To the tune that the iron tracks always sing. ♪' },
 ];
 
-const COACH_STRIP = [
-  { code: 'A1', name: 'AC First', note: 'Diplomacy' },
-  { code: 'B2', name: '3-Tier AC', note: 'Families' },
-  { code: 'S2', name: 'Sleeper', note: 'Chai & Cards' },
-  { code: 'D1', name: 'Meme Express', note: '12 Legends' },
-  { code: 'PC', name: 'Pantry Car', note: 'Songs & Banter' },
+// Exact positions of the painted pastel squares floating out of Sarvi in `sarvi.jpg`
+const SARVI_TILES = [
+  { char: 'क', rom: 'ka', x: 46.8, y: 31.8, d: 0.25 },
+  { char: 'ा', rom: 'ā', x: 50.6, y: 34.0, d: 0.55 },
+  { char: 'न', rom: 'na', x: 56.2, y: 29.8, d: 0.85 },
+  { char: 'వ', rom: 'va', x: 61.8, y: 34.2, d: 1.15 },
+  { char: 'ন', rom: 'no', x: 68.0, y: 32.8, d: 1.45 },
+  { char: 'ਨ', rom: 'na', x: 73.7, y: 28.0, d: 1.75 },
+  { char: 'മ', rom: 'ma', x: 80.2, y: 27.2, d: 2.05 },
+  { char: 'ગ', rom: 'ga', x: 53.3, y: 45.2, d: 1.05 },
+  { char: 'ଅ', rom: 'a', x: 57.5, y: 55.6, d: 1.35 },
+  { char: 'ৰ', rom: 'ra', x: 64.5, y: 52.8, d: 1.65 },
+  { char: 'ಕ', rom: 'ka', x: 71.0, y: 50.8, d: 1.95 },
+  { char: 'ல', rom: 'la', x: 77.2, y: 47.0, d: 2.25 },
 ];
+
+const INDIC_STAMPS = [
+  { text: 'नमस्कार', sub: 'HI / MR', x: 5.5, y: 18, rot: -7, col: '#b83b14', d: 0.4 },
+  { text: 'ನಮಸ್ಕಾರ', sub: 'KN', x: 82.5, y: 19, rot: 7, col: '#1b6e68', d: 1.2 },
+  { text: 'வணக்கம்', sub: 'TA', x: 4.5, y: 76, rot: 6, col: '#6c3a8a', d: 2.0 },
+  { text: 'নমস্কার', sub: 'BN', x: 83.5, y: 74, rot: -6, col: '#9e5d0c', d: 2.8 },
+];
+
+// Gentle synthesized Indian-inspired foley engine (zero external files!)
+class SketchbookFoley {
+  private ctx: AudioContext | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  enabled = true;
+
+  init(ctx: AudioContext): void {
+    if (this.ctx === ctx) return;
+    this.ctx = ctx;
+    const len = Math.floor(ctx.sampleRate * 0.6);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this.noiseBuf = buf;
+  }
+
+  /** Crisp physical sketchbook page-turn rustle */
+  pageTurn(): void {
+    if (!this.enabled || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 1.6;
+    filt.frequency.setValueAtTime(2400, now);
+    filt.frequency.exponentialRampToValueAtTime(620, now + 0.28);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.30);
+    src.connect(filt).connect(g).connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.32);
+  }
+
+  /** Soft sticker / masking-tape snap */
+  tapeSnap(): void {
+    if (!this.enabled || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'highpass';
+    filt.frequency.value = 1800;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.065, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    src.connect(filt).connect(g).connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.08);
+  }
+
+  /** Delicate Raag Yaman sparkle chime as Sarvi reveals Indic syllables */
+  chime(step: number): void {
+    if (!this.enabled || !this.ctx) return;
+    const scale = [523.25, 587.33, 659.25, 739.99, 783.99, 880.0, 987.77, 1046.5];
+    const freq = scale[step % scale.length];
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.032, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    osc.connect(g).connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  /** Warm muted railway brass departure chord at dawn or arrival bell at outro */
+  trainBell(): void {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [523.25, 783.99, 1046.5].forEach((f, i) => {
+      const osc = this.ctx!.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.05);
+      const g = this.ctx!.createGain();
+      g.gain.setValueAtTime(0.0001, now + i * 0.05);
+      g.gain.linearRampToValueAtTime(0.036 / (i + 1), now + i * 0.05 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+      osc.connect(g).connect(this.ctx!.destination);
+      osc.start(now + i * 0.05);
+      osc.stop(now + 1.2);
+    });
+  }
+}
+
+interface Petal {
+  x: number; y: number; vx: number; vy: number;
+  size: number; rot: number; vrot: number; kind: 'petal' | 'star' | 'spark';
+  alpha: number; color: string;
+}
 
 function fmtTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-function pageIndexAt(sec: number): number {
-  for (let i = PAGES.length - 1; i >= 0; i--) {
-    if (sec >= PAGES[i].startSec) return i;
+function sceneIndexAt(sec: number): number {
+  for (let i = SCENES.length - 1; i >= 0; i--) {
+    if (sec >= SCENES[i].startSec) return i;
   }
   return 0;
 }
@@ -337,561 +283,622 @@ function lyricAt(sec: number): LyricCue {
   return LYRIC_CUES[0];
 }
 
-function escapeAttr(str: string): string {
-  return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-}
-
-function renderSticker(st: StickerItem, extraClass = ''): string {
-  return `
-    <figure class="sve-sp-sticker ${extraClass}" style="--st-rot:${st.rot}deg;--st-h:${st.h}px;--st-delay:${st.delay}s;--st-acc:${st.accent ?? '#c93e16'};">
-      <span class="sve-sp-tape" aria-hidden="true"></span>
-      <img src="${st.src}" alt="${escapeAttr(st.alt)}" decoding="async" />
-      ${st.stamp ? `<figcaption class="sve-sp-tag">${st.stamp}</figcaption>` : ''}
-    </figure>
-  `;
-}
-
-function renderPageBody(page: StoryPage, heroImageUrl: string | null): string {
-  const isMemes = page.id === 'memes';
-  const isCover = page.id === 'cover';
-  const isDoor = page.id === 'door';
-  const isCoaches = page.id === 'coaches';
-  const isSarvi = page.id === 'sarvi';
-  const isGoals = page.id === 'goals';
-  const isOutro = page.id === 'outro';
-  const isSouls = page.id === 'souls';
-  const isCelebrate = page.id === 'celebrate';
-
-  let stageHtml = '';
-
-  if (isCover) {
-    stageHtml = `
-      <div class="sve-sp-cover-art">
-        ${heroImageUrl
-          ? `<div class="sve-sp-hero-cut"><span class="sve-sp-tape sve-sp-tape--lg" aria-hidden="true"></span><img src="${heroImageUrl}" alt="Swarna Vana Express paper-cut sketchbook art" /></div>`
-          : `<div class="sve-sp-ticket-stub" aria-hidden="true">
-               <span>IR · 12904</span>
-               <strong>PNQ → BLR → HWH</strong>
-               <small>COACH S2 · SEAT 24 · APNA PASS</small>
-             </div>
-             <div class="sve-sp-cast">${page.stickers.map((s) => renderSticker(s, 'is-cover')).join('')}</div>`}
-      </div>
-      <div class="sve-sp-cover-cta-row">
-        <button type="button" class="sve-sp-stamp-btn" id="cs-play-open">
-          <span class="sve-sp-stamp-ring" id="cs-cover-ring">▶</span>
-          <span id="cs-cover-label">OPEN SKETCHBOOK &amp; PLAY SONG</span>
-          <small>Har Dibbe Mein · 02:58</small>
-        </button>
-        <button type="button" class="sve-sp-ghost-btn" id="cs-skip-cover">Board Immediately ›</button>
-      </div>
-    `;
-  } else if (isDoor) {
-    stageHtml = `
-      <div class="sve-sp-door-panel">
-        <div class="sve-sp-speedlines" aria-hidden="true"></div>
-        <div class="sve-sp-cast is-row">${page.stickers.map((s) => renderSticker(s)).join('')}</div>
-      </div>
-    `;
-  } else if (isSouls) {
-    stageHtml = `
-      <div class="sve-sp-souls-stage">
-        <div class="sve-sp-indic-float" aria-hidden="true">
-          ${INDIC_CUTOUTS.map((ic) => `<span style="top:${ic.top};left:${ic.left};color:${ic.col};transform:rotate(${ic.rot}deg);"><b>${ic.txt}</b><small>${ic.lang}</small></span>`).join('')}
-        </div>
-        <div class="sve-sp-cast is-row">${page.stickers.map((s) => renderSticker(s)).join('')}</div>
-      </div>
-    `;
-  } else if (isCoaches) {
-    stageHtml = `
-      <div class="sve-sp-coach-blueprint">
-        <div class="sve-sp-coach-rail">
-          ${COACH_STRIP.map((c, i) => `
-            <div class="sve-sp-coach-card${c.code === 'D1' ? ' is-meme' : ''}" style="animation-delay:${(i * 0.1).toFixed(2)}s;">
-              <strong>${c.code}</strong>
-              <span>${c.name}</span>
-              <small>${c.note}</small>
-            </div>
-          `).join('')}
-        </div>
-        <div class="sve-sp-cast is-tight">${page.stickers.map((s) => renderSticker(s, 'is-mini')).join('')}</div>
-      </div>
-    `;
-  } else if (isSarvi) {
-    stageHtml = `
-      <div class="sve-sp-sarvi-spread">
-        <div class="sve-sp-akshara-demo">
-          <span class="sve-sp-tile">क</span>
-          <span class="sve-sp-op">+</span>
-          <span class="sve-sp-tile is-matra">ा</span>
-          <span class="sve-sp-op">+</span>
-          <span class="sve-sp-tile">फ</span>
-          <span class="sve-sp-op">+</span>
-          <span class="sve-sp-tile is-matra">ी</span>
-          <span class="sve-sp-op">＝</span>
-          <span class="sve-sp-tile is-result">काफी<small>kāphī · coffee</small></span>
-        </div>
-        <div class="sve-sp-cast is-row">${page.stickers.map((s) => renderSticker(s, 'is-compact')).join('')}</div>
-      </div>
-    `;
-  } else if (isMemes) {
-    stageHtml = `
-      <div class="sve-sp-meme-wall">
-        ${page.stickers.map((s, i) => renderSticker(s, i < 2 ? 'is-meme-hero' : 'is-meme-chip')).join('')}
-      </div>
-    `;
-  } else if (isGoals) {
-    stageHtml = `
-      <div class="sve-sp-goals-grid">
-        <article class="sve-sp-goal-card">
-          <span class="sve-sp-tape" aria-hidden="true"></span>
-          <b>01</b>
-          <h3>Crack Scripts with Sarvi</h3>
-          <p>Wipe fogged train chatter &amp; rebuild syllables inside <strong>Akshara-Shala (क→A)</strong>.</p>
-        </article>
-        <article class="sve-sp-goal-card">
-          <span class="sve-sp-tape" aria-hidden="true"></span>
-          <b>02</b>
-          <h3>Out-Banter 12 Legends</h3>
-          <p>Walk into <strong>D1 · Meme Express</strong> for banter battles, Antakshari &amp; zero-politics comedy.</p>
-        </article>
-        <article class="sve-sp-goal-card">
-          <span class="sve-sp-tape" aria-hidden="true"></span>
-          <b>03</b>
-          <h3>Speak Live · Become Apna</h3>
-          <p>Hold <strong>Space</strong> to speak via Saaras AI, hear real Bulbul voices &amp; earn all <strong>3 Stamps</strong>.</p>
-        </article>
-      </div>
-      <div class="sve-sp-cast is-tight is-goals-cast">${page.stickers.map((s) => renderSticker(s, 'is-mini')).join('')}</div>
-    `;
-  } else if (isOutro) {
-    stageHtml = `
-      <div class="sve-sp-outro-stage">
-        <div class="sve-sp-cast is-row">${page.stickers.map((s) => renderSticker(s)).join('')}</div>
-        <div class="sve-sp-outro-cta">
-          <button type="button" class="sve-sp-stamp-btn is-final" id="cs-go">
-            <span>🚂 BOARD THE EXPRESS →</span>
-            <small>Enter your Sarvam key &amp; ride live</small>
-          </button>
-          <button type="button" class="sve-sp-ghost-btn" id="cs-replay">↺ Replay Story</button>
-        </div>
-      </div>
-    `;
-  } else if (isCelebrate) {
-    stageHtml = `
-      <div class="sve-sp-journey-bar" aria-label="Journey progression">
-        <span>STRANGER</span><i>➜</i><span>FRIEND</span><i>➜</i><span class="is-apna">APNA ★</span>
-      </div>
-      <div class="sve-sp-cast is-tight">${page.stickers.map((s) => renderSticker(s, 'is-compact')).join('')}</div>
-    `;
-  } else {
-    stageHtml = `<div class="sve-sp-cast is-row">${page.stickers.map((s) => renderSticker(s)).join('')}</div>`;
-  }
-
-  return `
-    <div class="sve-sp-page-inner is-${page.id}" style="--pg-acc:${page.accent};--pg-tint:${page.paperTint};">
-      <div class="sve-sp-halftone" aria-hidden="true"></div>
-      <div class="sve-sp-page-head">
-        <span class="sve-sp-folio">${page.folio} · ${page.chapter}</span>
-        <span class="sve-sp-rubber-stamp">${page.stamp}</span>
-      </div>
-
-      ${page.burstText ? `<div class="sve-sp-burst" aria-hidden="true"><span>${page.burstText}</span></div>` : ''}
-
-      <div class="sve-sp-copy">
-        <div class="sve-sp-kicker">${page.kicker}</div>
-        <h1 class="sve-sp-title">${page.title}</h1>
-        <p class="sve-sp-sub">${page.subtitle}</p>
-      </div>
-
-      ${stageHtml}
-
-      <div class="sve-sp-margin-note" aria-hidden="true">✎ ${page.marginNote}</div>
-    </div>
-  `;
-}
-
 export function renderOpeningCutscene(
   container: HTMLElement,
   opts: OpeningCutsceneOptions,
 ): () => void {
-  let idx = 0;
   let destroyed = false;
-  let hasVideo = false;
-  let heroImageUrl: string | null = '/images/opening_hero.jpg';
   let started = false;
   let isPlaying = false;
   let showLyrics = true;
-  let flipDir: 'next' | 'prev' | 'none' = 'none';
+  let activeSceneIdx = 0;
+  let duration = DURATION_FALLBACK;
   let virtualTime = 0;
-  let lastFrameTs = performance.now();
-  let duration = SONG_DURATION_FALLBACK;
-  let audioFailed = false;
-  let lastLyricText = '';
+  let lastFrame = performance.now();
+  let lastLyric = '';
+  let lastMemeBeat = '';
   let rafId = 0;
+  let energyStep = 0.1;
+  let energyVals: number[] = [];
+  let firedTileChimes = new Set<number>();
+  let burstTimers: number[] = [];
 
-  // Shared single audio stream (never duplicated on disk!)
-  const audio = new Audio(SONG_URL);
-  audio.preload = 'metadata';
-  audio.volume = 0.72;
+  const foley = new SketchbookFoley();
+  let audioCtx: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  let freqBuf: Uint8Array<ArrayBuffer> | null = null;
+
+  const audio = new Audio(REMIX_URL);
+  audio.preload = 'auto';
+  audio.volume = 0.84;
+
+  SCENES.forEach((s) => { const im = new Image(); im.src = s.image; });
+  void fetch(ENERGY_URL)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data: { step?: number; duration?: number; values?: number[] } | null) => {
+      if (!destroyed && data && Array.isArray(data.values)) {
+        energyStep = data.step || 0.1;
+        energyVals = data.values;
+        if (data.duration && data.duration > 10) duration = data.duration;
+      }
+    })
+    .catch(() => { /* graceful fallback */ });
+
+  container.innerHTML = `
+    <section class="sve-film" id="sve-film" aria-label="Har Dibbe Mein — Trailer Opening Film">
+      <div class="sve-film-stage" id="film-stage">
+        <div class="sve-film-canvas" id="film-canvas">
+          <div class="sve-film-layer is-shown" id="film-layer-a"></div>
+          <div class="sve-film-layer" id="film-layer-b"></div>
+          <div class="sve-film-turn-sheet" id="film-turn-sheet" aria-hidden="true"></div>
+          <div class="sve-film-sunbeams" id="film-sunbeams" aria-hidden="true"></div>
+          <div class="sve-film-overlays" id="film-overlays"></div>
+        </div>
+        <canvas class="sve-film-fx-canvas" id="film-fx" aria-hidden="true"></canvas>
+        <div class="sve-film-paper-vignette" aria-hidden="true"></div>
+      </div>
+
+      <div class="sve-film-cover" id="film-cover">
+        <span class="sve-film-eyebrow">12904 · SWARNA VANA EXPRESS</span>
+        <h1 class="sve-film-title">Har Dibbe<br />Mein</h1>
+        <p class="sve-film-tagline">A 53-second sketchbook film<br />of India’s eleven tongues.</p>
+        <button type="button" class="sve-film-play-stamp" id="film-start-btn">
+          <span class="sve-film-play-icon">▶</span>
+          <span>Play Opening Film</span>
+        </button>
+        <small class="sve-film-sound-hint">♪ 0:53 remixed cut · sound + foley on</small>
+      </div>
+
+      <header class="sve-film-corner-bar">
+        ${opts.onOpenByok ? `<button type="button" class="sve-film-whisper" id="film-key">🔑 API Key</button>` : ''}
+        <button type="button" class="sve-film-whisper is-skip" id="film-skip">Skip ›</button>
+      </header>
+
+      <div class="sve-film-subtitle" id="film-sub">
+        <span id="film-sub-main"></span>
+        <small id="film-sub-gloss"></small>
+      </div>
+
+      <footer class="sve-film-hud" id="film-hud">
+        <div class="sve-film-hud-inner">
+          <button type="button" class="sve-film-hud-btn" id="film-toggle" title="Play / Pause (Space)">⏸</button>
+          <span class="sve-film-hud-time" id="film-time">0:00</span>
+          <div class="sve-film-scrub">
+            <div class="sve-film-scrub-fill" id="film-scrub-fill"></div>
+            <input type="range" id="film-scrub-input" min="0" max="${DURATION_FALLBACK}" step="0.1" value="0" aria-label="Film timeline" />
+            <div class="sve-film-markers">
+              ${SCENES.map((s) => `<button type="button" class="sve-film-dot" data-jump="${s.startSec}" style="left:${((s.startSec / DURATION_FALLBACK) * 100).toFixed(2)}%;" title="${s.label} (${fmtTime(s.startSec)})"></button>`).join('')}
+            </div>
+          </div>
+          <span class="sve-film-hud-time" id="film-dur">${fmtTime(DURATION_FALLBACK)}</span>
+          <button type="button" class="sve-film-hud-btn is-active" id="film-fx-btn" title="Toggle paper-turn & chime foley">FX</button>
+          <button type="button" class="sve-film-hud-btn is-active" id="film-cc" title="Toggle lyric captions">CC</button>
+          <button type="button" class="sve-film-hud-btn" id="film-restart" title="Replay">↺</button>
+        </div>
+      </footer>
+
+      <div class="sve-film-exit-veil" id="film-exit-veil" aria-hidden="true"></div>
+    </section>
+  `;
+
+  const root = container.querySelector<HTMLElement>('#sve-film')!;
+  const canvasEl = container.querySelector<HTMLElement>('#film-canvas')!;
+  const layerA = container.querySelector<HTMLElement>('#film-layer-a')!;
+  const layerB = container.querySelector<HTMLElement>('#film-layer-b')!;
+  const turnSheet = container.querySelector<HTMLElement>('#film-turn-sheet')!;
+  const overlays = container.querySelector<HTMLElement>('#film-overlays')!;
+  const cover = container.querySelector<HTMLElement>('#film-cover')!;
+  const sub = container.querySelector<HTMLElement>('#film-sub')!;
+  const subMain = container.querySelector<HTMLElement>('#film-sub-main')!;
+  const subGloss = container.querySelector<HTMLElement>('#film-sub-gloss')!;
+  const toggleBtn = container.querySelector<HTMLButtonElement>('#film-toggle')!;
+  const fxBtn = container.querySelector<HTMLButtonElement>('#film-fx-btn')!;
+  const ccBtn = container.querySelector<HTMLButtonElement>('#film-cc')!;
+  const timeEl = container.querySelector<HTMLElement>('#film-time')!;
+  const durEl = container.querySelector<HTMLElement>('#film-dur')!;
+  const scrubFill = container.querySelector<HTMLElement>('#film-scrub-fill')!;
+  const scrubInput = container.querySelector<HTMLInputElement>('#film-scrub-input')!;
+  const exitVeil = container.querySelector<HTMLElement>('#film-exit-veil')!;
+  const fxCanvas = container.querySelector<HTMLCanvasElement>('#film-fx')!;
+  const fxCtx = fxCanvas.getContext('2d');
+
+  // Dynamic marigold petal & origami sparkle particle physics
+  const petals: Petal[] = [];
+  const palette = ['#ff9e24', '#e85d1a', '#ffd45e', '#d64526', '#f2be42'];
+  function resizeFx(): void {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    fxCanvas.width = Math.floor(window.innerWidth * dpr);
+    fxCanvas.height = Math.floor(window.innerHeight * dpr);
+    if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeFx();
+  window.addEventListener('resize', resizeFx);
+
+  function seedPetals(n: number): void {
+    petals.length = 0;
+    for (let i = 0; i < n; i++) {
+      petals.push({
+        x: Math.random() * window.innerWidth,
+        y: Math.random() * window.innerHeight,
+        vx: 14 + Math.random() * 24,
+        vy: 18 + Math.random() * 28,
+        size: 5 + Math.random() * 7,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 2.2,
+        kind: i % 5 === 0 ? 'star' : i % 3 === 0 ? 'spark' : 'petal',
+        alpha: 0.25 + Math.random() * 0.45,
+        color: palette[i % palette.length],
+      });
+    }
+  }
+  seedPetals(26);
+
+  function stepFx(dt: number, energy: number, mode: BeatScene['gustMode']): void {
+    if (!fxCtx) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    fxCtx.clearRect(0, 0, w, h);
+
+    const wind = mode === 'gust' ? 210 + energy * 180 : mode === 'party' ? 110 + energy * 90 : mode === 'finale' ? 85 : mode === 'warm' ? 40 : 28;
+    const lift = mode === 'twinkle' ? -22 : mode === 'finale' ? -14 : 26;
+
+    for (const p of petals) {
+      p.x += (p.vx + wind * 0.45) * dt;
+      p.y += (p.vy + lift * 0.5) * dt;
+      p.rot += p.vrot * (mode === 'gust' ? 2.4 : 1) * dt;
+      if (p.x > w + 24) p.x = -20;
+      if (p.y > h + 24) { p.y = -20; p.x = Math.random() * w; }
+      if (p.y < -28) { p.y = h + 16; p.x = Math.random() * w; }
+
+      fxCtx.save();
+      fxCtx.translate(p.x, p.y);
+      fxCtx.rotate(p.rot);
+      fxCtx.globalAlpha = Math.min(0.85, p.alpha * (mode === 'gust' || mode === 'finale' ? 1.45 : 0.95));
+      fxCtx.fillStyle = p.color;
+      if (p.kind === 'petal') {
+        fxCtx.beginPath();
+        fxCtx.ellipse(0, 0, p.size, p.size * 0.48, 0, 0, Math.PI * 2);
+        fxCtx.fill();
+      } else if (p.kind === 'star') {
+        fxCtx.beginPath();
+        fxCtx.moveTo(0, -p.size);
+        fxCtx.lineTo(p.size * 0.45, 0);
+        fxCtx.lineTo(0, p.size);
+        fxCtx.lineTo(-p.size * 0.45, 0);
+        fxCtx.closePath();
+        fxCtx.fill();
+      } else {
+        fxCtx.beginPath();
+        fxCtx.arc(0, 0, p.size * 0.34 * (1 + energy * 0.45), 0, Math.PI * 2);
+        fxCtx.fill();
+      }
+      fxCtx.restore();
+    }
+  }
+
+  let frontLayer = layerA;
+  let backLayer = layerB;
+  let activeVideo: HTMLVideoElement | null = null;
+
+  function setupAnalyserOnce(): void {
+    if (audioCtx) return;
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioCtx = new AC();
+      const src = audioCtx.createMediaElementSource(audio);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 64;
+      src.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      foley.init(audioCtx);
+    } catch {
+      analyser = null;
+    }
+  }
+
+  function currentEnergy(t: number): number {
+    if (analyser && freqBuf && isPlaying) {
+      analyser.getByteFrequencyData(freqBuf);
+      const sum = freqBuf[1] + freqBuf[2] + freqBuf[3] + freqBuf[4];
+      return Math.min(1, sum / (255 * 2.9));
+    }
+    if (energyVals.length) {
+      const i = Math.min(energyVals.length - 1, Math.max(0, Math.floor(t / energyStep)));
+      return energyVals[i];
+    }
+    return 0.25;
+  }
+
+  function clearBurstTimers(): void {
+    burstTimers.forEach((id) => clearTimeout(id));
+    burstTimers = [];
+  }
+
+  function renderSceneInto(layer: HTMLElement, scene: BeatScene, offsetSec: number): void {
+    layer.innerHTML = `<img class="sve-film-img ${scene.kbClass}" src="${scene.image}" alt="${scene.label}" decoding="async" />`;
+    activeVideo = null;
+    if (scene.video && offsetSec < scene.video.duration - 0.12) {
+      const vid = document.createElement('video');
+      vid.className = 'sve-film-vid';
+      vid.src = scene.video.src;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      vid.currentTime = Math.max(0, offsetSec);
+      vid.addEventListener('ended', () => vid.classList.add('is-fading-out'), { once: true });
+      layer.appendChild(vid);
+      activeVideo = vid;
+      if (isPlaying) vid.play().catch(() => { /* static crisp JPG beneath */ });
+    }
+  }
+
+  function buildOverlays(scene: BeatScene): string {
+    const parts: string[] = [];
+
+    if (scene.marginStamp) {
+      parts.push(`
+        <aside class="sve-film-stamp-card">
+          <span class="sve-film-tape" aria-hidden="true"></span>
+          <small>${scene.marginStamp.kicker}</small>
+          <p>${scene.marginStamp.text.replace(/\n/g, '<br />')}</p>
+        </aside>
+      `);
+    }
+
+    if (scene.burst) {
+      parts.push(`
+        <div class="sve-film-burst" id="film-burst" style="--burst-col:${scene.burst.color};">
+          <span>${scene.burst.text}</span>
+        </div>
+      `);
+    }
+
+    if (scene.showIndicStamps) {
+      parts.push(`
+        <div class="sve-film-indic-wrap" aria-hidden="true">
+          ${INDIC_STAMPS.map((w) => `
+            <span class="sve-film-indic-slip" style="left:${w.x}%;top:${w.y}%;color:${w.col};--r:${w.rot}deg;animation-delay:${w.d}s;">
+              <b>${w.text}</b><small>${w.sub}</small>
+            </span>
+          `).join('')}
+        </div>
+      `);
+    }
+
+    if (scene.showSarviTiles) {
+      parts.push(`
+        <div class="sve-film-tiles" aria-hidden="true">
+          ${SARVI_TILES.map((t, i) => `
+            <span class="sve-film-tile" id="ft-${i}" style="left:${t.x}%;top:${t.y}%;animation-delay:${t.d.toFixed(2)}s;">
+              <b>${t.char}</b>
+              <small>${t.rom}</small>
+            </span>
+          `).join('')}
+        </div>
+      `);
+    }
+
+    if (scene.showMemeWhips) {
+      parts.push(`<div class="sve-film-meme-callout" id="film-meme-callout" aria-hidden="true"></div>`);
+    }
+
+    if (scene.showFinalCta) {
+      parts.push(`
+        <div class="sve-film-finale" id="film-finale">
+          <span class="sve-film-eyebrow">FINAL HALT · TICKET VERIFIED</span>
+          <h2>Your seat is<br />waiting, Amit.</h2>
+          <button type="button" class="sve-film-play-stamp is-final" id="film-board-btn">
+            <span>🚂 Step Aboard the Express</span>
+          </button>
+          <button type="button" class="sve-film-replay-link" id="film-replay-btn">↺ Replay 0:53 Cut</button>
+        </div>
+      `);
+    }
+
+    return parts.join('');
+  }
+
+  function showScene(nextIdx: number, offsetSec = 0, immediate = false): void {
+    clearBurstTimers();
+    activeSceneIdx = nextIdx;
+    firedTileChimes.clear();
+    const scene = SCENES[nextIdx];
+
+    if (!immediate && started) {
+      if (scene.enterAnim === 'turn') {
+        turnSheet.classList.remove('is-turning');
+        void turnSheet.offsetWidth;
+        turnSheet.classList.add('is-turning');
+        foley.pageTurn();
+      } else if (scene.enterAnim === 'whip' || scene.enterAnim === 'burst') {
+        canvasEl.classList.remove('is-whip', 'is-punch');
+        void canvasEl.offsetWidth;
+        canvasEl.classList.add(scene.enterAnim === 'burst' ? 'is-punch' : 'is-whip');
+        foley.tapeSnap();
+      }
+      if (scene.id === 'outro') {
+        burstTimers.push(window.setTimeout(() => foley.trainBell(), 2900));
+      }
+    }
+
+    if (immediate) {
+      renderSceneInto(frontLayer, scene, offsetSec);
+      frontLayer.classList.add('is-shown');
+      backLayer.classList.remove('is-shown');
+    } else {
+      const incoming = backLayer;
+      const outgoing = frontLayer;
+      renderSceneInto(incoming, scene, offsetSec);
+      void incoming.offsetWidth;
+      incoming.classList.add('is-shown');
+      outgoing.classList.remove('is-shown');
+      frontLayer = incoming;
+      backLayer = outgoing;
+    }
+
+    overlays.innerHTML = buildOverlays(scene);
+    lastMemeBeat = '';
+
+    // Schedule punchy Spider-Verse burst stamp reveal
+    if (scene.burst) {
+      const delay = Math.max(0, scene.burst.delayMs - offsetSec * 1000);
+      burstTimers.push(window.setTimeout(() => {
+        const b = overlays.querySelector('#film-burst');
+        if (b) {
+          b.classList.add('is-slammed');
+          foley.tapeSnap();
+        }
+      }, delay));
+    }
+
+    // Gentle woodblock pops for Indic stamps on `souls`
+    if (scene.showIndicStamps && started) {
+      INDIC_STAMPS.forEach((s) => {
+        const d = Math.max(0, (s.d - offsetSec) * 1000);
+        burstTimers.push(window.setTimeout(() => foley.tapeSnap(), d));
+      });
+    }
+
+    overlays.querySelector('#film-board-btn')?.addEventListener('click', exitGracefully);
+    overlays.querySelector('#film-replay-btn')?.addEventListener('click', restartFilm);
+    updateDynamicBeats(virtualTime);
+  }
+
+  function updateDynamicBeats(t: number): void {
+    const scene = SCENES[activeSceneIdx];
+
+    // Ripple gentle Raag Yaman chimes as each Sarvi syllable pops!
+    if (scene.id === 'sarvi' && isPlaying) {
+      const local = t - scene.startSec;
+      SARVI_TILES.forEach((tile, i) => {
+        if (local >= tile.d && !firedTileChimes.has(i)) {
+          firedTileChimes.add(i);
+          if (i % 2 === 0) foley.chime(i / 2);
+        }
+      });
+    }
+
+    // Coach D1 energetic whip-pans hitting Bengali Dada -> Punjabi Legend -> All 6!
+    if (scene.id === 'memes') {
+      const box = overlays.querySelector<HTMLElement>('#film-meme-callout');
+      let phase = 'bn';
+      let label = 'নমস্কার · Bengali ki mithaas!';
+      let cls = 'is-bn';
+      let pan = 'pan-bn';
+
+      if (t >= 40.55 && t < 43.1) {
+        phase = 'pa';
+        label = 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ · Punjabi ka josh!';
+        cls = 'is-pa';
+        pan = 'pan-pa';
+      } else if (t >= 43.1) {
+        phase = 'all';
+        label = '6 legends here · 12 waiting in Coach D1!';
+        cls = 'is-all';
+        pan = 'pan-all-snap';
+      }
+
+      if (phase !== lastMemeBeat) {
+        lastMemeBeat = phase;
+        const img = frontLayer.querySelector<HTMLImageElement>('.sve-film-img');
+        if (img) {
+          img.classList.remove('kb-memes-wide', 'pan-bn', 'pan-pa', 'pan-all-snap');
+          img.classList.add(pan);
+        }
+        if (box) {
+          box.className = `sve-film-meme-callout ${cls}`;
+          void box.offsetWidth;
+          box.classList.add('is-slammed');
+          box.textContent = label;
+          if (started) foley.tapeSnap();
+        }
+      }
+    }
+
+    if (scene.id === 'outro') {
+      overlays.querySelector('#film-finale')?.classList.toggle('is-lit', t >= 47.4 || !isPlaying);
+    }
+  }
+
+  function updateHudAndLyrics(t: number): void {
+    const pct = Math.min(100, (t / Math.max(1, duration)) * 100);
+    scrubFill.style.width = `${pct.toFixed(2)}%`;
+    scrubInput.max = String(Math.ceil(duration));
+    scrubInput.value = String(t);
+    timeEl.textContent = fmtTime(t);
+    durEl.textContent = fmtTime(duration);
+    toggleBtn.textContent = isPlaying ? '⏸' : '▶';
+    ccBtn.classList.toggle('is-active', showLyrics);
+    fxBtn.classList.toggle('is-active', foley.enabled);
+
+    container.querySelectorAll<HTMLButtonElement>('.sve-film-dot').forEach((d) => {
+      d.classList.toggle('is-active', sceneIndexAt(Number(d.dataset.jump || 0)) === activeSceneIdx);
+    });
+
+    const cue = lyricAt(t);
+    if (cue.line !== lastLyric) {
+      lastLyric = cue.line;
+      subMain.textContent = cue.line;
+      subGloss.textContent = cue.gloss ?? '';
+      sub.classList.remove('is-pop');
+      void sub.offsetWidth;
+      if (cue.line) sub.classList.add('is-pop');
+    }
+    sub.classList.toggle('is-hidden', !showLyrics || !started || !cue.line);
+  }
+
+  function startFilm(): void {
+    started = true;
+    root.classList.add('is-started');
+    cover.classList.add('is-gone');
+    setupAnalyserOnce();
+    if (audioCtx && audioCtx.state === 'suspended') {
+      void audioCtx.resume().catch(() => { /* noop */ });
+    }
+    isPlaying = true;
+    foley.trainBell();
+    audio.play().catch(() => { /* visual-only fallback */ });
+    if (activeVideo) activeVideo.play().catch(() => { /* noop */ });
+    updateHudAndLyrics(virtualTime);
+  }
+
+  function togglePlay(): void {
+    if (!started) { startFilm(); return; }
+    if (isPlaying) {
+      isPlaying = false;
+      audio.pause();
+      activeVideo?.pause();
+    } else {
+      isPlaying = true;
+      if (audioCtx && audioCtx.state === 'suspended') void audioCtx.resume().catch(() => { /* noop */ });
+      audio.play().catch(() => { /* noop */ });
+      if (activeVideo && !activeVideo.ended) activeVideo.play().catch(() => { /* noop */ });
+    }
+    updateHudAndLyrics(virtualTime);
+  }
+
+  function seekTo(sec: number): void {
+    const target = Math.max(0, Math.min(duration, sec));
+    virtualTime = target;
+    try { audio.currentTime = target; } catch { /* noop */ }
+    const nextIdx = sceneIndexAt(target);
+    showScene(nextIdx, Math.max(0, target - SCENES[nextIdx].startSec), false);
+    if (!started) startFilm();
+    updateHudAndLyrics(target);
+  }
+
+  function restartFilm(): void {
+    virtualTime = 0;
+    try { audio.currentTime = 0; } catch { /* noop */ }
+    isPlaying = true;
+    started = true;
+    root.classList.add('is-started');
+    cover.classList.add('is-gone');
+    showScene(0, 0, false);
+    audio.play().catch(() => { /* noop */ });
+    updateHudAndLyrics(0);
+  }
+
+  let exiting = false;
+  function exitGracefully(): void {
+    if (exiting || destroyed) return;
+    exiting = true;
+    clearBurstTimers();
+    foley.pageTurn();
+    exitVeil.classList.add('is-closing');
+    const startVol = audio.volume;
+    const t0 = performance.now();
+    const fade = (now: number) => {
+      const p = Math.min(1, (now - t0) / 380);
+      audio.volume = Math.max(0, startVol * (1 - p));
+      if (p < 1 && !destroyed) requestAnimationFrame(fade);
+      else { cleanup(); opts.onStartBoard(); }
+    };
+    requestAnimationFrame(fade);
+  }
+
+  function tick(now: number): void {
+    if (destroyed) return;
+    const dt = Math.min(0.08, (now - lastFrame) / 1000);
+    lastFrame = now;
+
+    const e = started && isPlaying ? currentEnergy(virtualTime) : 0.2;
+    stepFx(dt, e, SCENES[activeSceneIdx].gustMode);
+
+    if (started && isPlaying) {
+      if (!audio.paused && audio.readyState >= 2) virtualTime = audio.currentTime;
+      else virtualTime = Math.min(duration, virtualTime + dt);
+
+      const beatPulse = 1 + Math.max(0, e - 0.36) * 0.028;
+      canvasEl.style.setProperty('--beat-scale', beatPulse.toFixed(4));
+      canvasEl.style.setProperty('--beat-glow', (0.04 + e * 0.16).toFixed(3));
+
+      const beatIdx = sceneIndexAt(virtualTime);
+      if (beatIdx !== activeSceneIdx) {
+        showScene(beatIdx, Math.max(0, virtualTime - SCENES[beatIdx].startSec), false);
+      } else {
+        updateDynamicBeats(virtualTime);
+      }
+      updateHudAndLyrics(virtualTime);
+    }
+
+    rafId = requestAnimationFrame(tick);
+  }
 
   const onMeta = () => {
     if (Number.isFinite(audio.duration) && audio.duration > 10) {
       duration = audio.duration;
-      updateChrome();
+      updateHudAndLyrics(virtualTime);
     }
   };
   const onEnded = () => {
     isPlaying = false;
     virtualTime = duration;
-    goToPage(PAGES.length - 1, 'next', false);
-    updateChrome();
-  };
-  const onAudioErr = () => {
-    audioFailed = true;
-    updateChrome();
+    updateDynamicBeats(duration);
+    updateHudAndLyrics(duration);
   };
   audio.addEventListener('loadedmetadata', onMeta);
   audio.addEventListener('ended', onEnded);
-  audio.addEventListener('error', onAudioErr);
 
-  // Build persistent shell once so audio element & CSS transitions stay silky-smooth
-  container.innerHTML = `
-    <section class="sve-cutscene sve-sp-desk" aria-label="Har Dibbe Mein — Paper-cut opening sketchbook">
-      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-        <defs>
-          <filter id="sve-paper-noise">
-            <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
-            <feColorMatrix type="saturate" values="0" />
-            <feComponentTransfer><feFuncA type="linear" slope="0.065" /></feComponentTransfer>
-          </filter>
-        </defs>
-      </svg>
-
-      <div class="sve-sp-bg-layer" id="cs-video-slot"></div>
-      <div class="sve-sp-grain" aria-hidden="true"></div>
-      <div class="sve-cs-petals" aria-hidden="true">
-        ${Array.from({ length: 14 }, (_, i) => `<span style="left:${(i * 7.3 + 2) % 97}%;animation-delay:${(i * 0.55).toFixed(2)}s;animation-duration:${(6 + (i % 4) * 1.4).toFixed(1)}s;">${i % 3 === 0 ? '✿' : i % 3 === 1 ? '✦' : '▸'}</span>`).join('')}
-      </div>
-
-      <header class="sve-sp-topbar">
-        <div class="sve-sp-brand-pill">
-          <span class="sve-sp-live-dot" id="cs-live-dot"></span>
-          <strong>12904 · SWARNA VANA</strong>
-          <small>Har Dibbe Mein</small>
-        </div>
-        <div class="sve-sp-top-actions">
-          <button type="button" class="sve-sp-pill-btn" id="cs-audio-btn" title="Play or pause Har Dibbe Mein">🔇 Sound On</button>
-          <button type="button" class="sve-sp-pill-btn" id="cs-cc-btn" title="Toggle synced lyrics ribbon">CC</button>
-          ${opts.onOpenByok ? `<button type="button" class="sve-sp-pill-btn" id="cs-key">🔑 API Key</button>` : ''}
-          <button type="button" class="sve-sp-pill-btn is-skip" id="cs-skip">Skip ›</button>
-        </div>
-      </header>
-
-      <div class="sve-sp-book-wrap">
-        <div class="sve-sp-book" role="region" aria-live="polite">
-          <div class="sve-sp-spine" aria-hidden="true">
-            ${Array.from({ length: 9 }, () => `<i></i>`).join('')}
-          </div>
-          <div class="sve-sp-page-stack" aria-hidden="true"></div>
-          <div class="sve-sp-page-host" id="cs-page-host"></div>
-          <div class="sve-sp-turn-sheet" id="cs-turn-sheet" aria-hidden="true"></div>
-        </div>
-      </div>
-
-      <div class="sve-sp-lyric-ribbon" id="cs-lyric-ribbon">
-        <span class="sve-sp-lyric-icon">♫</span>
-        <span class="sve-sp-lyric-text" id="cs-lyric-text"></span>
-        <small class="sve-sp-lyric-gloss" id="cs-lyric-gloss"></small>
-      </div>
-
-      <footer class="sve-sp-foot">
-        <div class="sve-sp-timeline">
-          <span class="sve-sp-time" id="cs-time-cur">0:00</span>
-          <div class="sve-sp-scrub-wrap">
-            <input type="range" id="cs-scrub" min="0" max="${duration}" step="0.2" value="0" aria-label="Story song timeline" />
-            <div class="sve-sp-ticks" id="cs-ticks">
-              ${PAGES.map((p, i) => `<button type="button" class="sve-sp-tick${i === 0 ? ' is-active' : ''}" data-cs-idx="${i}" style="left:${((p.startSec / SONG_DURATION_FALLBACK) * 100).toFixed(2)}%;" title="${escapeAttr(p.chapter)}"></button>`).join('')}
-            </div>
-          </div>
-          <span class="sve-sp-time" id="cs-time-tot">${fmtTime(duration)}</span>
-        </div>
-
-        <div class="sve-sp-nav">
-          <button type="button" class="sve-sp-nav-btn" id="cs-prev" disabled>←</button>
-          <span class="sve-sp-page-counter" id="cs-counter">COVER</span>
-          <button type="button" class="sve-sp-nav-btn is-primary" id="cs-next">Next →</button>
-        </div>
-      </footer>
-    </section>
-  `;
-
-  const pageHost = container.querySelector<HTMLElement>('#cs-page-host')!;
-  const turnSheet = container.querySelector<HTMLElement>('#cs-turn-sheet')!;
-  const videoSlot = container.querySelector<HTMLElement>('#cs-video-slot')!;
-  const lyricRibbon = container.querySelector<HTMLElement>('#cs-lyric-ribbon')!;
-  const lyricText = container.querySelector<HTMLElement>('#cs-lyric-text')!;
-  const lyricGloss = container.querySelector<HTMLElement>('#cs-lyric-gloss')!;
-  const scrub = container.querySelector<HTMLInputElement>('#cs-scrub')!;
-  const timeCur = container.querySelector<HTMLElement>('#cs-time-cur')!;
-  const timeTot = container.querySelector<HTMLElement>('#cs-time-tot')!;
-  const audioBtn = container.querySelector<HTMLButtonElement>('#cs-audio-btn')!;
-  const ccBtn = container.querySelector<HTMLButtonElement>('#cs-cc-btn')!;
-  const liveDot = container.querySelector<HTMLElement>('#cs-live-dot')!;
-  const prevBtn = container.querySelector<HTMLButtonElement>('#cs-prev')!;
-  const nextBtn = container.querySelector<HTMLButtonElement>('#cs-next')!;
-  const counter = container.querySelector<HTMLElement>('#cs-counter')!;
-  const tickWrap = container.querySelector<HTMLElement>('#cs-ticks')!;
-
-  function currentTime(): number {
-    if (!audioFailed && started && audio.currentTime > 0) return audio.currentTime;
-    return virtualTime;
-  }
-
-  function startPlayback(seekSec?: number): void {
-    started = true;
-    if (typeof seekSec === 'number') {
-      virtualTime = seekSec;
-      try { audio.currentTime = seekSec; } catch { /* wait until ready */ }
-    }
-    if (audioFailed) {
-      isPlaying = true;
-      updateChrome();
-      return;
-    }
-    audio.play()
-      .then(() => {
-        if (destroyed) { audio.pause(); return; }
-        isPlaying = true;
-        updateChrome();
-      })
-      .catch(() => {
-        // Autoplay gated — visual story keeps advancing gently & button pulses clearly
-        isPlaying = false;
-        updateChrome();
-      });
-  }
-
-  function toggleAudio(): void {
-    if (!started) {
-      const target = idx === 0 ? 18 : PAGES[idx].startSec;
-      startPlayback(target);
-      if (idx === 0) goToPage(1, 'next', false);
-      return;
-    }
-    if (isPlaying) {
-      audio.pause();
-      isPlaying = false;
-      updateChrome();
-    } else {
-      startPlayback(currentTime());
-    }
-  }
-
-  function bindPageButtons(): void {
-    pageHost.querySelector('#cs-play-open')?.addEventListener('click', () => {
-      if (!started || !isPlaying) {
-        virtualTime = 0;
-        startPlayback(0);
-        if (audioFailed) isPlaying = true;
-        updateChrome();
-      } else {
-        goToPage(1, 'next', true);
-      }
-    });
-    pageHost.querySelector('#cs-skip-cover')?.addEventListener('click', () => {
-      cleanup();
-      opts.onStartBoard();
-    });
-    pageHost.querySelector('#cs-go')?.addEventListener('click', () => {
-      cleanup();
-      opts.onStartBoard();
-    });
-    pageHost.querySelector('#cs-replay')?.addEventListener('click', () => {
-      virtualTime = 0;
-      try { audio.currentTime = 0; } catch { /* noop */ }
-      goToPage(0, 'prev', false);
-      startPlayback(0);
-    });
-  }
-
-  function paintPage(direction: 'next' | 'prev' | 'none'): void {
-    if (destroyed) return;
-    const page = PAGES[idx];
-    flipDir = direction;
-
-    if (flipDir !== 'none') {
-      turnSheet.classList.remove('is-flip-next', 'is-flip-prev');
-      // Force reflow so rapid page flips always trigger the 3D turn sheet cleanly
-      void turnSheet.offsetWidth;
-      turnSheet.classList.add(flipDir === 'next' ? 'is-flip-next' : 'is-flip-prev');
-    }
-
-    pageHost.classList.remove('is-entering-next', 'is-entering-prev');
-    void pageHost.offsetWidth;
-    pageHost.innerHTML = renderPageBody(page, heroImageUrl);
-    if (flipDir !== 'none') {
-      pageHost.classList.add(flipDir === 'next' ? 'is-entering-next' : 'is-entering-prev');
-    }
-    bindPageButtons();
-    updateChrome();
-  }
-
-  function goToPage(nextIdx: number, dir?: 'next' | 'prev', seekAudio = true): void {
-    const clamped = Math.max(0, Math.min(PAGES.length - 1, nextIdx));
-    if (clamped === idx && pageHost.innerHTML.length > 0) return;
-    const direction = dir ?? (clamped >= idx ? 'next' : 'prev');
-    idx = clamped;
-    if (seekAudio) {
-      const target = PAGES[idx].startSec;
-      virtualTime = target;
-      if (!audioFailed) {
-        try { audio.currentTime = target; } catch { /* metadata pending */ }
-      }
-    }
-    paintPage(direction);
-  }
-
-  function updateChrome(): void {
-    if (destroyed) return;
-    const t = Math.min(duration, currentTime());
-    scrub.max = String(Math.ceil(duration));
-    scrub.value = String(t);
-    timeCur.textContent = fmtTime(t);
-    timeTot.textContent = fmtTime(duration);
-    counter.textContent = idx === 0 ? 'COVER' : `${idx} / ${PAGES.length - 1}`;
-    prevBtn.disabled = idx === 0;
-    nextBtn.textContent = idx === PAGES.length - 1 ? 'Board 🚂' : 'Next →';
-
-    const cue = lyricAt(t);
-    if (cue.line !== lastLyricText) {
-      lastLyricText = cue.line;
-      lyricText.textContent = cue.line;
-      lyricGloss.textContent = cue.gloss ?? '';
-      lyricRibbon.classList.remove('is-pop');
-      void lyricRibbon.offsetWidth;
-      lyricRibbon.classList.add('is-pop');
-    }
-    lyricRibbon.classList.toggle('is-hidden', !showLyrics);
-    ccBtn.classList.toggle('is-active', showLyrics);
-
-    audioBtn.textContent = isPlaying ? '🔊 Playing' : (audioFailed ? '🔇 Story Mode' : '🔈 Play Song');
-    audioBtn.classList.toggle('is-playing', isPlaying);
-    audioBtn.classList.toggle('is-pulse', !started && !audioFailed);
-    liveDot.classList.toggle('is-live', isPlaying);
-
-    const coverRing = pageHost.querySelector<HTMLElement>('#cs-cover-ring');
-    const coverLabel = pageHost.querySelector<HTMLElement>('#cs-cover-label');
-    if (coverRing && coverLabel) {
-      if (isPlaying) {
-        coverRing.textContent = '♪';
-        coverLabel.textContent = `INTRO PLAYING · PAGE 01 AT 0:18 (SKIP →)`;
-      } else {
-        coverRing.textContent = '▶';
-        coverLabel.textContent = 'OPEN SKETCHBOOK & PLAY SONG';
-      }
-    }
-
-    tickWrap.querySelectorAll<HTMLButtonElement>('.sve-sp-tick').forEach((b, i) => {
-      b.classList.toggle('is-active', i === idx);
-      b.style.left = `${((PAGES[i].startSec / Math.max(1, duration)) * 100).toFixed(2)}%`;
-    });
-  }
-
-  function tick(now: number): void {
-    if (destroyed) return;
-    const dt = Math.min(0.1, (now - lastFrameTs) / 1000);
-    lastFrameTs = now;
-
-    if (started && isPlaying) {
-      if (!audioFailed && !audio.paused) {
-        virtualTime = audio.currentTime;
-      } else if (audioFailed) {
-        virtualTime = Math.min(duration, virtualTime + dt);
-      }
-      // Auto-turn sketchbook pages strictly on Har Dibbe Mein lyric beats!
-      const beatIdx = pageIndexAt(currentTime());
-      if (beatIdx !== idx) {
-        goToPage(beatIdx, beatIdx > idx ? 'next' : 'prev', false);
-      }
-      updateChrome();
-    }
-    rafId = window.requestAnimationFrame(tick);
-  }
-
-  // Controls
-  container.querySelector('#cs-skip')?.addEventListener('click', () => { cleanup(); opts.onStartBoard(); });
-  container.querySelector('#cs-key')?.addEventListener('click', () => opts.onOpenByok?.());
-  audioBtn.addEventListener('click', toggleAudio);
-  ccBtn.addEventListener('click', () => { showLyrics = !showLyrics; updateChrome(); });
-  prevBtn.addEventListener('click', () => goToPage(idx - 1, 'prev', true));
-  nextBtn.addEventListener('click', () => {
-    if (idx === PAGES.length - 1) {
-      cleanup();
-      opts.onStartBoard();
-    } else {
-      if (!started) startPlayback(PAGES[idx + 1].startSec);
-      goToPage(idx + 1, 'next', true);
-    }
-  });
-  scrub.addEventListener('input', () => {
-    const val = Number(scrub.value);
-    virtualTime = val;
-    if (!audioFailed) {
-      try { audio.currentTime = val; } catch { /* noop */ }
-    }
-    const targetPage = pageIndexAt(val);
-    if (targetPage !== idx) goToPage(targetPage, targetPage > idx ? 'next' : 'prev', false);
-    if (!started) startPlayback(val);
-    updateChrome();
-  });
-  tickWrap.querySelectorAll<HTMLButtonElement>('[data-cs-idx]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const target = Number(b.dataset.csIdx);
-      if (!started) startPlayback(PAGES[target].startSec);
-      goToPage(target, target >= idx ? 'next' : 'prev', true);
-    });
+  container.querySelector('#film-start-btn')?.addEventListener('click', startFilm);
+  container.querySelector('#film-skip')?.addEventListener('click', exitGracefully);
+  container.querySelector('#film-key')?.addEventListener('click', () => opts.onOpenByok?.());
+  toggleBtn.addEventListener('click', togglePlay);
+  fxBtn.addEventListener('click', () => { foley.enabled = !foley.enabled; updateHudAndLyrics(virtualTime); });
+  ccBtn.addEventListener('click', () => { showLyrics = !showLyrics; updateHudAndLyrics(virtualTime); });
+  container.querySelector('#film-restart')?.addEventListener('click', restartFilm);
+  scrubInput.addEventListener('input', () => seekTo(Number(scrubInput.value)));
+  container.querySelectorAll<HTMLButtonElement>('.sve-film-dot').forEach((d) => {
+    d.addEventListener('click', () => seekTo(Number(d.dataset.jump || 0)));
   });
 
   const onKey = (e: KeyboardEvent) => {
     if (destroyed) return;
-    if (e.key === 'Escape') {
-      cleanup();
-      opts.onStartBoard();
-    } else if (e.key === 'ArrowRight') {
-      if (idx < PAGES.length - 1) goToPage(idx + 1, 'next', true);
-    } else if (e.key === 'ArrowLeft') {
-      if (idx > 0) goToPage(idx - 1, 'prev', true);
-    } else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
-      e.preventDefault();
-      toggleAudio();
-    }
+    if (e.key === 'Escape') exitGracefully();
+    else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowRight') seekTo(SCENES[Math.min(SCENES.length - 1, activeSceneIdx + 1)].startSec);
+    else if (e.key === 'ArrowLeft') seekTo(SCENES[Math.max(0, activeSceneIdx - 1)].startSec);
   };
   window.addEventListener('keydown', onKey);
-
-  // Softly probe optional Veo/Gemini 8s opening video
-  void fetch('/video/opening.mp4', { method: 'HEAD' })
-    .then((res) => {
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (!destroyed && res.ok && !ct.includes('text/html') && !hasVideo) {
-        hasVideo = true;
-        videoSlot.innerHTML = `<video class="sve-cs-video" src="/video/opening.mp4" autoplay muted loop playsinline></video>`;
-      }
-    })
-    .catch(() => { /* animated paper-cut sketchbook runs standalone */ });
 
   function cleanup(): void {
     if (destroyed) return;
     destroyed = true;
-    window.cancelAnimationFrame(rafId);
+    clearBurstTimers();
+    cancelAnimationFrame(rafId);
+    window.removeEventListener('resize', resizeFx);
     window.removeEventListener('keydown', onKey);
     audio.removeEventListener('loadedmetadata', onMeta);
     audio.removeEventListener('ended', onEnded);
-    audio.removeEventListener('error', onAudioErr);
     audio.pause();
     audio.src = '';
+    if (activeVideo) { activeVideo.pause(); activeVideo.src = ''; }
+    if (audioCtx) { void audioCtx.close().catch(() => { /* noop */ }); audioCtx = null; }
   }
 
-  paintPage('none');
-  rafId = window.requestAnimationFrame(tick);
+  showScene(0, 0, true);
+  updateHudAndLyrics(0);
+  rafId = requestAnimationFrame(tick);
   return cleanup;
 }

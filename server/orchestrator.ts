@@ -2540,6 +2540,197 @@ export async function getAmbientVoices(input: AmbientVoicesRequest): Promise<Amb
   return result;
 }
 
+/* ----------------------------------------------------- Khidki Mode AI */
+export interface KhidkiExplainRequest {
+  lang: LangCode;
+  word: string;
+  rom?: string;
+  gloss?: string;
+  songTitle?: string;
+  sessionId?: string;
+}
+export interface KhidkiExplainResponse {
+  culturalNote: string;
+  exampleNative: string;
+  exampleRom: string;
+  exampleGloss: string;
+  cached: boolean;
+  source: TurnSource;
+  creditsSpent: number;
+  modelUsed?: string;
+}
+export interface KhidkiVerseRequest {
+  lang: LangCode;
+  songTitle?: string;
+  learnedWords?: string[];
+  companionName?: string;
+  question?: string;
+  sessionId?: string;
+}
+export interface KhidkiVerseResponse {
+  replyText: string;
+  verseNative: string;
+  verseRom: string;
+  verseGloss: string;
+  source: TurnSource;
+  creditsSpent: number;
+  modelUsed?: string;
+}
+
+const khidkiExplainCache = new Map<string, { value: KhidkiExplainResponse; expiresAt: number }>();
+
+export async function explainKhidkiWord(input: KhidkiExplainRequest): Promise<KhidkiExplainResponse> {
+  const word = String(input.word ?? '').trim().slice(0, 64);
+  const rom = String(input.rom ?? '').trim().slice(0, 64);
+  const gloss = String(input.gloss ?? '').trim().slice(0, 120);
+  const songTitle = String(input.songTitle ?? '').trim().slice(0, 80);
+  const mode = getSarvamMode();
+  const live = mode === 'live';
+  const key = shaKey('khd', `${mode}|${input.lang}|${word}`);
+  const hit = khidkiExplainCache.get(key);
+  if (hit && hit.expiresAt > Date.now() && (live === (hit.value.source === 'live'))) {
+    return { ...hit.value, cached: true, creditsSpent: 0 };
+  }
+
+  let out: KhidkiExplainResponse | null = null;
+  if (live && !breakerOpen() && !capExceeded(0.08)) {
+    const model = env('SARVAM_CHAT_MODEL') ?? env('SARVAM_LLM_MODEL') ?? 'sarvam-105b-conversations';
+    const system = [
+      'You are Sarvi, a warm Indian cultural language mentor sitting beside a train window.',
+      `Explain the ${input.lang} lyric word "${word}" (${rom}, "${gloss}") from the train song "${songTitle}".`,
+      'Return STRICT JSON ONLY: {"culturalNote":"1 vivid culturally rich sentence in clear English (max 28 words)","exampleNative":"short natural daily sentence in native script using the word","exampleRom":"romanized","exampleGloss":"short English meaning"}',
+      'Keep it joyful, authentic, zero politics, zero copyrighted lyrics.',
+    ].join('\n');
+    const t0 = Date.now();
+    try {
+      const raw = await withTimeout(sarvamPostJson('/v2/chat/completions', {
+        model, temperature: 0.72, max_tokens: 260,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: `Explain "${word}" for Amit.` }],
+      }, { timeoutMs: TIMEOUTS.llm105b }), TIMEOUTS.llm105b, 'llm105b-khidki-explain');
+      recordLatency('llm105b', Date.now() - t0);
+      const rawRec = asRecord(raw);
+      const content = pickString(
+        asRecord(Array.isArray(rawRec.choices) ? asRecord(rawRec.choices[0]).message : undefined),
+        ['content'],
+      );
+      const parsed = extractJsonObject(content ?? pickString(raw, ['text', 'content', 'reply']) ?? '') ?? rawRec;
+      const culturalNote = pickString(parsed, ['culturalNote']) ?? '';
+      const exampleNative = pickString(parsed, ['exampleNative']) ?? word;
+      if (!culturalNote) throw new Error('khidki_explain empty');
+      const credits = charge('llm105b', reportedCredits(raw) ?? estimateCredits.llm105b(system, culturalNote + exampleNative));
+      recordSuccess();
+      out = {
+        culturalNote: culturalNote.slice(0, 260),
+        exampleNative: exampleNative.slice(0, 140),
+        exampleRom: (pickString(parsed, ['exampleRom']) ?? rom).slice(0, 140),
+        exampleGloss: (pickString(parsed, ['exampleGloss']) ?? gloss).slice(0, 140),
+        cached: false,
+        source: 'live',
+        creditsSpent: round6(credits),
+        modelUsed: model,
+      };
+    } catch (err) {
+      recordLatency('llm105b', Date.now() - t0);
+      recordFailure();
+      if (live) {
+        throw err instanceof LiveCallFailedError
+          ? err
+          : new LiveCallFailedError(`khidki_explain failed: ${redact(err instanceof Error ? err.message : String(err))}`);
+      }
+    }
+  }
+
+  if (!out) {
+    out = {
+      culturalNote: `"${rom || word}" carries real everyday Indian train warmth — try weaving it naturally when talking to your coach companion!`,
+      exampleNative: word,
+      exampleRom: rom || word,
+      exampleGloss: gloss || 'Heard right outside the window',
+      cached: false,
+      source: 'mock',
+      creditsSpent: 0,
+      modelUsed: 'seed-mock',
+    };
+  }
+  khidkiExplainCache.set(key, { value: out, expiresAt: Date.now() + 30 * 60_000 });
+  if (khidkiExplainCache.size > 160) {
+    const oldest = khidkiExplainCache.keys().next().value;
+    if (oldest) khidkiExplainCache.delete(oldest);
+  }
+  return out;
+}
+
+export async function generateKhidkiVerse(input: KhidkiVerseRequest): Promise<KhidkiVerseResponse> {
+  const songTitle = String(input.songTitle ?? '').trim().slice(0, 80);
+  const companion = String(input.companionName ?? 'Coach Friend').trim().slice(0, 48);
+  const words = (Array.isArray(input.learnedWords) ? input.learnedWords : []).map((w) => String(w).slice(0, 32)).slice(0, 6);
+  const question = String(input.question ?? '').trim().slice(0, 220);
+  const live = getSarvamMode() === 'live';
+
+  if (live && !breakerOpen() && !capExceeded(0.1)) {
+    const model = env('SARVAM_CHAT_MODEL') ?? env('SARVAM_LLM_MODEL') ?? 'sarvam-105b-conversations';
+    const system = [
+      `You are ${companion}, a warm, funny Indian train companion sharing the window song "${songTitle}" (${input.lang}).`,
+      question
+        ? `Answer Amit's question warmly in 1-2 short conversational sentences, AND craft a playful 2-line poetic couplet (shayari/couplet) in native script of ${input.lang}.`
+        : `Celebrate the words Amit just learned (${words.join(', ') || 'window magic'}) by composing a joyful 2-line original train couplet in native script of ${input.lang}.`,
+      'Return STRICT JSON ONLY: {"replyText":"warm 1-2 sentence English reply mentioning culture","verseNative":"2-line original couplet in native script","verseRom":"romanized","verseGloss":"English meaning"}',
+      'Zero politics, zero copyrighted lyrics.',
+    ].join('\n');
+    const user = question || `Write Amit a custom 2-line ${input.lang} window verse using: ${words.join(', ') || songTitle}`;
+    const t0 = Date.now();
+    try {
+      const raw = await withTimeout(sarvamPostJson('/v2/chat/completions', {
+        model, temperature: 0.85, max_tokens: 340,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      }, { timeoutMs: TIMEOUTS.llm105b }), TIMEOUTS.llm105b, 'llm105b-khidki-verse');
+      recordLatency('llm105b', Date.now() - t0);
+      const rawRec = asRecord(raw);
+      const content = pickString(
+        asRecord(Array.isArray(rawRec.choices) ? asRecord(rawRec.choices[0]).message : undefined),
+        ['content'],
+      );
+      const parsed = extractJsonObject(content ?? pickString(raw, ['text', 'content', 'reply']) ?? '') ?? rawRec;
+      const verseNative = pickString(parsed, ['verseNative']) ?? '';
+      const replyText = pickString(parsed, ['replyText']) ?? `${companion} smiles out the window!`;
+      if (!verseNative) throw new Error('khidki_verse empty');
+      const credits = charge('llm105b', reportedCredits(raw) ?? estimateCredits.llm105b(`${system}\n${user}`, replyText + verseNative));
+      recordSuccess();
+      return {
+        replyText: replyText.slice(0, 320),
+        verseNative: verseNative.slice(0, 260),
+        verseRom: (pickString(parsed, ['verseRom']) ?? '').slice(0, 260),
+        verseGloss: (pickString(parsed, ['verseGloss']) ?? '').slice(0, 260),
+        source: 'live',
+        creditsSpent: round6(credits),
+        modelUsed: model,
+      };
+    } catch (err) {
+      recordLatency('llm105b', Date.now() - t0);
+      recordFailure();
+      if (live) {
+        throw err instanceof LiveCallFailedError
+          ? err
+          : new LiveCallFailedError(`khidki_verse failed: ${redact(err instanceof Error ? err.message : String(err))}`);
+      }
+    }
+  }
+
+  return {
+    replyText: question
+      ? `${companion} grins warmly: "${songTitle}" is pure Indian window nostalgia — connect your Sarvam API key for a live 105B cultural deep-dive!`
+      : `${companion} hums a custom verse for Amit — enter a live Sarvam key to compose real-time ${input.lang} shayari!`,
+    verseNative: words[0] ? `${words[0]} · ${songTitle}` : songTitle || 'Swarna Vana Express',
+    verseRom: words.length ? `Amit's words: ${words.join(' · ')}` : 'Click-clack echoes across the window glass',
+    verseGloss: 'Preview mode — connect your Sarvam key for live custom verses & voice!',
+    source: 'mock',
+    creditsSpent: 0,
+    modelUsed: 'seed-mock',
+  };
+}
+
 /* ----------------------------------------------------------------- health */
 export interface OrchestratorHealth {
   ok: true;

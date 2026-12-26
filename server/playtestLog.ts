@@ -11,7 +11,7 @@ export type AbVariant = 'A' | 'B';
 
 export interface PlaytestEvent {
   ts: string;
-  kind: 'turn' | 'ambient' | 'ambient_voices' | 'transcribe' | 'models' | 'ivc_clone' | 'ivc_speak' | 'ivc_delete' | 'speak' | 'rhyme_clash' | 'generate_event' | 'apna_state';
+  kind: 'turn' | 'ambient' | 'ambient_voices' | 'transcribe' | 'models' | 'ivc_clone' | 'ivc_speak' | 'ivc_delete' | 'speak' | 'rhyme_clash' | 'generate_event' | 'apna_state' | 'khidki_explain' | 'khidki_verse';
   sessionId: string;
   abVariant: AbVariant;
   abArmLabel: string;
