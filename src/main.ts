@@ -34,7 +34,9 @@ import { renderLogbook, type LogbookHandle } from './ui/logbook';
 import { renderRhymeClash, type RhymeClashHandle } from './ui/rhymeClash';
 import { renderAksharaCompanion, type AksharaCompanionHandle, type AksharaTab } from './ui/aksharaCompanion';
 import { renderAddaArcade, type AddaArcadeHandle, type AddaTab } from './ui/addaArcade';
-import { getStoredApiKey, renderByokModal, sarvamAuthHeaders } from './ui/byok';
+import { renderByokModal, getStoredApiKey, sarvamAuthHeaders } from './ui/byok';
+import { renderOpeningCutscene } from './ui/openingCutscene';
+import { RADIO_STATIONS, stationIdForRoute, TrainRadio } from './audio/radio';
 import type { ScriptLangCode } from './content/aksharaData';
 import { BOGIE_MYSTERIES } from './content/mysteries';
 import {
@@ -113,6 +115,9 @@ let game: TopDownGame | null = null;
 let sound: Soundscape | null = null;
 let proximityVoices: ProximityVoiceEngine | null = null;
 let chatterBed: BogieChatterBed | null = null;
+let trainRadio: TrainRadio | null = null;
+let radioPanelOpen = false;
+let cutsceneCleanup: (() => void) | null = null;
 let lastProximityUpdateAt = 0;
 const warmedVoiceKeys = new Set<string>();
 let mic = new MicCapture();
@@ -1182,10 +1187,31 @@ function destroyGame(): void {
     chatterBed.destroy();
     chatterBed = null;
   }
+  if (trainRadio) {
+    trainRadio.destroy();
+    trainRadio = null;
+  }
+  radioPanelOpen = false;
   if (game) {
     game.destroy();
     game = null;
   }
+}
+
+function showOpeningStory(): void {
+  started = false;
+  dialogueOpen = false;
+  skillsOpen = false;
+  modalOpen = false;
+  destroyGame();
+  if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
+  cutsceneCleanup = renderOpeningCutscene(app, {
+    onStartBoard: () => {
+      cutsceneCleanup = null;
+      showDeparture();
+    },
+    onOpenByok: () => openByokGate(requireKeyMode && !serverKeyAvailable && !getStoredApiKey()),
+  });
 }
 
 function showDeparture(): void {
@@ -1193,9 +1219,11 @@ function showDeparture(): void {
   dialogueOpen = false;
   skillsOpen = false;
   modalOpen = false;
+  if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
   destroyGame();
 
-  app.innerHTML = `<div id="departure"></div><button type="button" id="dep-key-btn" style="position:fixed;top:12px;right:14px;z-index:80;appearance:none;padding:7px 14px;border-radius:999px;border:1.5px solid #c89a3d;background:#16283c;color:#f6df94;font-weight:800;font-size:0.78rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🔑 API Key</button>`;
+  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:12px;right:14px;z-index:80;display:flex;gap:8px;"><button type="button" id="dep-story-btn" style="appearance:none;padding:7px 13px;border-radius:999px;border:1.5px solid #c89a3d;background:#fcf5e3;color:#16283c;font-weight:800;font-size:0.78rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.22);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;padding:7px 14px;border-radius:999px;border:1.5px solid #c89a3d;background:#16283c;color:#f6df94;font-weight:800;font-size:0.78rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🔑 API Key</button></div>`;
+  document.getElementById('dep-story-btn')!.onclick = () => showOpeningStory();
   document.getElementById('dep-key-btn')!.onclick = () => {
     openByokGate(requireKeyMode && !serverKeyAvailable && !getStoredApiKey());
   };
@@ -1272,6 +1300,7 @@ function startGame(): void {
         <button type="button" id="btn-zoom" class="sve-rail-btn">Fit</button>
         <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box</button>
         <button type="button" id="btn-sound" class="sve-rail-btn">🔇 Sound</button>
+        <button type="button" id="btn-radio" class="sve-rail-btn sve-rail-btn--radio is-on" title="In-Train 6-Language FM Radio">📻 HI</button>
         <button type="button" id="btn-voice" class="sve-rail-btn sve-rail-btn--voice is-on" aria-pressed="true" title="Toggle spatial NPC voices & bogie chatter">🔊 Voices</button>
         <button type="button" id="btn-logbook" class="sve-rail-btn sve-rail-btn--logbook">📓 Log</button>
         <button type="button" id="btn-rhyme" class="sve-rail-btn sve-rail-btn--rhyme">⚡ Rhyme</button>
@@ -1317,9 +1346,86 @@ function startGame(): void {
   updateSkillsBtn();
   updateVoiceBtn();
 
-  // Direct spatial proximity voices + zero-shanti multilingual bogie chatter bed
+  // Direct spatial proximity voices + zero-shanti multilingual bogie chatter bed + 6-station FM Radio
+  const syncRadioBtn = () => {
+    const rb = document.getElementById('btn-radio');
+    if (!rb || !trainRadio) return;
+    const snap = trainRadio.getSnapshot();
+    rb.textContent = snap.enabled ? `📻 ${snap.station.id.toUpperCase()}` : '📻 Off';
+    rb.classList.toggle('is-on', snap.enabled);
+  };
+  const renderRadioPanel = () => {
+    let panel = document.getElementById('radio-popover');
+    if (!radioPanelOpen || !trainRadio) {
+      panel?.remove();
+      return;
+    }
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'radio-popover';
+      panel.className = 'sve-radio-popover';
+      document.getElementById('stage-wrap')?.appendChild(panel);
+    }
+    const snap = trainRadio.getSnapshot();
+    panel.innerHTML = `
+      <div class="sve-radio-head">
+        <div>
+          <strong>📻 Train FM · ${snap.station.freq} MHz</strong>
+          <small>${snap.station.label} (${snap.station.nativeLabel}) · ${snap.station.vibe}</small>
+        </div>
+        <button type="button" class="sve-btn sve-btn--sm" id="rad-toggle">${snap.enabled ? 'Mute' : 'Turn On'}</button>
+      </div>
+      <div class="sve-radio-grid">
+        ${RADIO_STATIONS.map((s) => `
+          <button type="button" class="sve-radio-st${s.id === snap.station.id ? ' is-active' : ''}" data-rad-st="${s.id}" style="--st-col:${s.color};">
+            <strong>${s.label}</strong>
+            <span>${s.nativeLabel}</span>
+            <small>${s.freq}</small>
+          </button>
+        `).join('')}
+      </div>
+      <label class="sve-radio-vol">
+        <span>Volume</span>
+        <input type="range" id="rad-vol" min="0" max="100" value="${Math.round(snap.volume * 100)}" />
+      </label>
+      ${snap.fileMissing ? `<p class="sve-radio-hint">Add <code>public/audio/radio/${snap.station.id}.mp3</code> to spin this Gemini track!</p>` : ''}
+    `;
+    panel.querySelector('#rad-toggle')?.addEventListener('click', () => {
+      trainRadio?.setEnabled(!trainRadio.getSnapshot().enabled);
+      syncRadioBtn();
+      renderRadioPanel();
+    });
+    panel.querySelector('#rad-vol')?.addEventListener('input', (ev) => {
+      const val = Number((ev.currentTarget as HTMLInputElement).value) / 100;
+      trainRadio?.setVolume(val);
+    });
+    panel.querySelectorAll<HTMLButtonElement>('[data-rad-st]').forEach((b) => {
+      b.onclick = () => {
+        void trainRadio?.setStation(b.dataset.radSt as typeof RADIO_STATIONS[number]['id']);
+        syncRadioBtn();
+        renderRadioPanel();
+      };
+    });
+  };
+  trainRadio = new TrainRadio({
+    initialStation: stationIdForRoute(route.id),
+    onChange: () => {
+      syncRadioBtn();
+      if (radioPanelOpen) renderRadioPanel();
+    },
+  });
+  void trainRadio.start();
+  syncRadioBtn();
+  document.getElementById('btn-radio')!.onclick = () => {
+    radioPanelOpen = !radioPanelOpen;
+    renderRadioPanel();
+  };
+
   proximityVoices = new ProximityVoiceEngine({
-    onDuck: (active) => sound?.duck(active),
+    onDuck: (active) => {
+      sound?.duck(active);
+      trainRadio?.duck(active);
+    },
     onSpeakStart: (ev) => {
       game?.setSpeakingNpc(ev.npc);
       chatterBed?.setForegroundSpeaking(true);
@@ -2225,5 +2331,5 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-// Boot on the archival Indian Railways departure board!
-showDeparture();
+// Boot with the cinematic 4-scene opening story cutscene!
+showOpeningStory();
