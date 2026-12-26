@@ -227,6 +227,9 @@ export class TopDownGame {
   private hawkerVoiceText = '';
   private speakingNpc: string | null = null;
   private objectiveNpcId: string | null = null;
+  private sarviHint: string | null = null;
+  private walkTarget: { x: number; y: number; ttl: number } | null = null;
+  private walkStallSec = 0;
   private xRayMode = false;
   private voiceLang: VoiceLangCode = 'kn-IN';
   private npcVoiceMeta: Record<string, { speaker?: string; latencyMs?: number; source?: string; models?: string }> = {};
@@ -331,6 +334,7 @@ export class TopDownGame {
   public start(): void {
     if (this.rafId !== null || this.destroyed) return;
 
+    this.canvas.style.touchAction = 'manipulation';
     this.loadSprites();
     this.resize();
     this.camera.zoom = this.camera.targetZoom;
@@ -360,6 +364,8 @@ export class TopDownGame {
   }
 
   public jumpToCoach(coachId: CoachZoneId): void {
+    this.walkTarget = null;
+    this.walkStallSec = 0;
     if (coachId === 'PLATFORM') {
       this.haltActive = true;
       this.player.x = 3380;
@@ -467,10 +473,36 @@ export class TopDownGame {
     this.objectiveNpcId = npcIdOrMatch ? npcIdOrMatch.trim() : null;
   }
 
+  public setSarviHint(text: string | null): void {
+    const trimmed = text?.trim() ?? '';
+    this.sarviHint = trimmed.length > 0 ? trimmed : null;
+  }
+
+  public walkTo(wx: number, wy: number): void {
+    if (this.paused) return;
+    const minX = COACHES[0].x0 + 16;
+    const maxX = COACHES[COACHES.length - 1].x1 - 16;
+    const maxY = this.haltActive ? WORLD.platformBottom - 16 : WORLD.floorBottom - 16;
+    const clampedY = Math.max(WORLD.floorTop + 18, Math.min(maxY, wy));
+    const onPlatform = this.haltActive && clampedY > WORLD.floorBottom - 16;
+    const clampedX = onPlatform
+      ? Math.max(WORLD.platformX0 + 16, Math.min(WORLD.platformX1 - 16, wx))
+      : Math.max(minX, Math.min(maxX, wx));
+    if (Math.hypot(clampedX - this.player.x, clampedY - this.player.y) < 14) {
+      this.walkTarget = null;
+      this.walkStallSec = 0;
+      return;
+    }
+    this.walkTarget = { x: clampedX, y: clampedY, ttl: 8 };
+    this.walkStallSec = 0;
+  }
+
   /** Smoothly place Amit beside the target NPC (facing them) and return its info. */
   public focusNpc(npcIdOrMatch: string): NearestNpcInfo | null {
     const q = npcIdOrMatch.trim().toLowerCase();
     if (!q) return null;
+    this.walkTarget = null;
+    this.walkStallSec = 0;
     const lastCoach = COACHES[COACHES.length - 1];
 
     if (q.includes('chai') || q.includes('hawker')) {
@@ -546,6 +578,8 @@ export class TopDownGame {
     this.haltActive = active;
     // If train resumes moving while player is on platform, step safely back into S2 aisle
     if (!active && this.player.y > WORLD.floorBottom - 6) {
+      this.walkTarget = null;
+      this.walkStallSec = 0;
       this.player.x = COACHES[2].x1 - 75;
       this.player.y = 408;
     }
@@ -556,6 +590,8 @@ export class TopDownGame {
     this.paused = paused;
     if (paused) {
       this.clearInput();
+      this.walkTarget = null;
+      this.walkStallSec = 0;
       this.player.vx = 0;
       this.player.vy = 0;
       this.player.speedMag = 0;
@@ -670,6 +706,22 @@ export class TopDownGame {
     }
   }
 
+  private isWalkableClick(wx: number, wy: number): boolean {
+    const onTrainFloor =
+      wx >= COACHES[0].x0 + 16 &&
+      wx <= COACHES[COACHES.length - 1].x1 - 16 &&
+      wy >= WORLD.floorTop &&
+      wy <= WORLD.floorBottom;
+    if (onTrainFloor) return true;
+    return (
+      this.haltActive &&
+      wx >= WORLD.platformX0 &&
+      wx <= WORLD.platformX1 &&
+      wy > WORLD.floorBottom &&
+      wy <= WORLD.platformBottom
+    );
+  }
+
   private handleCanvasClick(e: MouseEvent): void {
     const rect = this.canvas.getBoundingClientRect();
     const sx = e.clientX - rect.left;
@@ -679,15 +731,25 @@ export class TopDownGame {
 
     // Click on floating "Sarvi · Akshara-Mitra" above Amit's head!
     if (this.opts.onSarviClick && isClickOnSarvi(wx, wy, this.player.x, this.player.y)) {
+      this.walkTarget = null;
+      this.walkStallSec = 0;
       this.opts.onSarviClick();
       return;
     }
 
-    if (!this.opts.onNpcClick) return;
-    // Check NPCs and patrolling Chai Wallah
+    // Check NPCs and patrolling Chai Wallah first so direct taps stay instant
     const hit = this.findNpcAtWorldPoint(wx, wy);
     if (hit) {
-      this.opts.onNpcClick(hit);
+      if (this.opts.onNpcClick) {
+        this.walkTarget = null;
+        this.walkStallSec = 0;
+        this.opts.onNpcClick(hit);
+      }
+      return;
+    }
+
+    if (!this.paused && this.isWalkableClick(wx, wy)) {
+      this.walkTo(wx, wy);
     }
   }
 
@@ -796,12 +858,32 @@ export class TopDownGame {
     // Player movement vector (suppressed while paused / typing in dialogue)
     let ix = 0;
     let iy = 0;
+    let walkingToTarget = false;
     if (!this.paused) {
       const has = (d: string) => this.activeDirs.has(d) || this.externalDirs.has(d);
       if (has('left')) ix -= 1;
       if (has('right')) ix += 1;
       if (has('up')) iy -= 1;
       if (has('down')) iy += 1;
+
+      if (ix !== 0 || iy !== 0) {
+        // Any manual keyboard or virtual D-pad direction immediately cancels tap-to-walk
+        this.walkTarget = null;
+        this.walkStallSec = 0;
+      } else if (this.walkTarget) {
+        this.walkTarget.ttl -= dt;
+        const dx = this.walkTarget.x - this.player.x;
+        const dy = this.walkTarget.y - this.player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 14 || this.walkTarget.ttl <= 0) {
+          this.walkTarget = null;
+          this.walkStallSec = 0;
+        } else {
+          ix = dx / dist;
+          iy = dy / dist;
+          walkingToTarget = true;
+        }
+      }
     }
 
     const mag = Math.hypot(ix, iy);
@@ -816,6 +898,8 @@ export class TopDownGame {
     this.player.speedMag = Math.hypot(this.player.vx, this.player.vy);
 
     // Move + two-pass circle-vs-AABB corner sliding
+    const prevX = this.player.x;
+    const prevY = this.player.y;
     this.player.x += this.player.vx * dt;
     this.player.y += this.player.vy * dt;
     for (let pass = 0; pass < 2; pass++) {
@@ -830,6 +914,23 @@ export class TopDownGame {
     const maxY = this.haltActive ? WORLD.platformBottom - 16 : WORLD.floorBottom - 16;
     this.player.x = Math.max(COACHES[0].x0 + 16, Math.min(lastCoach.x1 - 16, this.player.x));
     this.player.y = Math.max(WORLD.floorTop + 18, Math.min(maxY, this.player.y));
+
+    if (walkingToTarget && this.walkTarget) {
+      const rem = Math.hypot(this.walkTarget.x - this.player.x, this.walkTarget.y - this.player.y);
+      const moved = Math.hypot(this.player.x - prevX, this.player.y - prevY);
+      if (rem < 14) {
+        this.walkTarget = null;
+        this.walkStallSec = 0;
+      } else if (moved < 18 * dt) {
+        this.walkStallSec += dt;
+        if (this.walkStallSec > 0.35) {
+          this.walkTarget = null;
+          this.walkStallSec = 0;
+        }
+      } else {
+        this.walkStallSec = 0;
+      }
+    }
 
     // Update Amit's 4-dir animation
     if (this.player.speedMag > 10) {
@@ -969,6 +1070,10 @@ export class TopDownGame {
         xRayMode: this.xRayMode,
         voiceLang: this.voiceLang,
         npcVoiceMeta: this.npcVoiceMeta,
+        walkTarget: this.walkTarget
+          ? { x: this.walkTarget.x, y: this.walkTarget.y, pulse: (this.t * 1.4) % 1 }
+          : null,
+        sarviHint: this.sarviHint,
       },
       this.geom,
       this.vpW,

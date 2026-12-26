@@ -86,7 +86,12 @@ export interface RenderFrameState {
   xRayMode?: boolean;
   voiceLang?: VoiceLangCode;
   npcVoiceMeta?: Record<string, { speaker?: string; latencyMs?: number; source?: string; models?: string }>;
+  walkTarget?: { x: number; y: number; pulse: number } | null;
+  sarviHint?: string | null;
 }
+
+const SARVI_HINT_FONT =
+  '600 11px "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Malayalam", "Noto Sans Bengali", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Nirmala UI", "Noto Sans", Inter, sans-serif';
 
 const BUBBLE_INDIC_FONT =
   '600 11.5px "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Malayalam", "Noto Sans Bengali", "Noto Sans Telugu", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Nirmala UI", "Noto Sans", Inter, sans-serif';
@@ -148,6 +153,7 @@ export class TrainRenderer {
       t, trainScroll, camera, player, npcs, hawker,
       debug, atmosphere, biomeKind, haltActive, haltName, objectiveNpcId,
       hawkerLine, hawkerGloss, speakingNpc, xRayMode, voiceLang, npcVoiceMeta,
+      walkTarget, sarviHint,
     } = state;
 
     const pal = BIOME_PALETTES[biomeKind] || BIOME_PALETTES.deccan;
@@ -189,6 +195,11 @@ export class TrainRenderer {
     // 5b. Pulsing golden floor beacon ring beneath the active objective NPC
     this.drawObjectiveFloorRing(npcs, hawker, objectiveNpcId, t);
 
+    // 5c. Subtle animated golden destination ripple ring for tap-to-walk (below entities)
+    if (walkTarget) {
+      this.drawWalkTargetRipple(walkTarget);
+    }
+
     // 6. Strict Y-sorted furniture + platform props + NPCs + Hawker + Amit
     this.drawYSortedScene(geom, player, npcs, hawker, t, haltActive, haltName);
 
@@ -221,7 +232,12 @@ export class TrainRenderer {
     this.drawObjectiveMarker(npcs, hawker, objectiveNpcId, t, camera, vpH);
 
     // 11. Smart zero-ghost proximity speech bubbles (clamped below #objective-pill & edges)
-    this.drawProximityBubbles(player, npcs, hawker, t, hawkerLine, hawkerGloss, camera, vpW, vpH);
+    const npcBubbleRect = this.drawProximityBubbles(player, npcs, hawker, t, hawkerLine, hawkerGloss, camera, vpW, vpH);
+
+    // 11b. Single compact floating Sarvi next-step speech pill (suppressed in X-Ray mode)
+    if (sarviHint && !xRayMode) {
+      this.drawSarviHintBubble(player, sarviHint, t, camera, vpW, vpH, npcBubbleRect);
+    }
 
     // 11. Optional debug hitboxes overlay
     if (debug) {
@@ -1657,6 +1673,218 @@ export class TrainRenderer {
     ctx.restore();
   }
 
+  private drawWalkTargetRipple(target: { x: number; y: number; pulse: number }): void {
+    const ctx = this.ctx;
+    const pulse = ((target.pulse % 1) + 1) % 1;
+    const rx = 10 + pulse * 20;
+    const ry = rx * 0.44;
+    const alpha = (1 - pulse) * 0.78;
+
+    ctx.save();
+    // Soft warm floor dot glow
+    const glow = ctx.createRadialGradient(target.x, target.y, 1, target.x, target.y, 20);
+    glow.addColorStop(0, 'rgba(245, 200, 66, 0.28)');
+    glow.addColorStop(1, 'rgba(245, 200, 66, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.ellipse(target.x, target.y, 22, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expanding golden ripple ring
+    ctx.strokeStyle = `rgba(245, 200, 66, ${alpha})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(target.x, target.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp inner target ellipse
+    ctx.fillStyle = 'rgba(255, 232, 138, 0.52)';
+    ctx.strokeStyle = 'rgba(201, 151, 63, 0.9)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(target.x, target.y, 6.5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawSarviHintBubble(
+    player: PlayerState,
+    rawHint: string,
+    t: number,
+    camera: CameraState,
+    vpW: number,
+    vpH: number,
+    avoidRect: { x0: number; x1: number; y0: number; y1: number } | null,
+  ): void {
+    const text = rawHint.trim();
+    if (!text) return;
+    const ctx = this.ctx;
+
+    const bob = player.speedMag > 6 ? Math.abs(Math.sin(player.walkPhase * Math.PI)) * 4.5 : Math.sin(t * 2.5) * 1.1;
+    const sarviX = player.x + 34 + Math.sin(t * 1.9) * 5;
+    const sarviY = player.y - bob - 122 + Math.sin(t * 3.1) * 5.5;
+
+    const viewLeft = camera.x - (vpW / 2) / camera.zoom;
+    const viewRight = camera.x + (vpW / 2) / camera.zoom;
+    const viewTop = camera.y - (vpH / 2) / camera.zoom;
+    const viewBottom = camera.y + (vpH / 2) / camera.zoom;
+    const padX = 12 / camera.zoom;
+    const minLeft = viewLeft + padX;
+    const maxRight = viewRight - padX;
+    const minTop = Math.max(66, viewTop + 56 / camera.zoom);
+    const maxBottom = Math.min(WORLD.height - 12, viewBottom - 16 / camera.zoom);
+
+    const maxBubbleW = Math.min(240, Math.max(120, maxRight - minLeft));
+    const padH = 10;
+    const starW = 13;
+    const maxTextW = Math.max(64, maxBubbleW - padH * 2 - starW);
+
+    ctx.save();
+    ctx.font = SARVI_HINT_FONT;
+
+    // Wrap cleanly to at most 2 compact lines (word-aware with graceful ellipsis)
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let cur = '';
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      const next = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(next).width <= maxTextW || !cur) {
+        cur = next;
+      } else if (lines.length === 0) {
+        lines.push(cur);
+        cur = w;
+      } else {
+        cur = `${cur} ${w}`;
+        while (cur.length > 1 && ctx.measureText(`${cur}…`).width > maxTextW) {
+          cur = cur.slice(0, -1).trimEnd();
+        }
+        cur = `${cur}…`;
+        break;
+      }
+    }
+    if (cur) lines.push(cur);
+    if (lines.length > 0 && ctx.measureText(lines[lines.length - 1]).width > maxTextW) {
+      let last = lines[lines.length - 1];
+      while (last.length > 1 && ctx.measureText(`${last}…`).width > maxTextW) {
+        last = last.slice(0, -1).trimEnd();
+      }
+      lines[lines.length - 1] = `${last}…`;
+    }
+
+    const lineH = 14.5;
+    const measuredW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    const bw = Math.min(maxBubbleW, Math.ceil(measuredW + starW + padH * 2));
+    const bh = lines.length > 1 ? 39 : 25;
+
+    const headRect = { x0: player.x - 24, x1: player.x + 24, y0: player.y - 118, y1: player.y - 20 };
+    const overlaps = (
+      ax: number, ay: number,
+      r: { x0: number; x1: number; y0: number; y1: number },
+    ) => !(ax + bw + 4 < r.x0 || ax - 4 > r.x1 || ay + bh + 4 < r.y0 || ay - 4 > r.y1);
+    const clampX = (x: number) => Math.max(minLeft, Math.min(maxRight - bw, x));
+    const clampY = (y: number) => Math.max(minTop, Math.min(maxBottom - bh, y));
+
+    const candidates: Array<{ x: number; y: number; side: 'right' | 'left' | 'top' }> = [
+      { x: sarviX + 20, y: sarviY - bh / 2 - 4, side: 'right' },
+      { x: player.x - 28 - bw, y: sarviY - bh / 2 - 4, side: 'left' },
+      { x: clampX(sarviX - bw / 2), y: sarviY - 26 - bh, side: 'top' },
+    ];
+    if (avoidRect) {
+      candidates.push({ x: clampX(sarviX - bw / 2), y: avoidRect.y1 + 8, side: 'top' });
+      candidates.push({ x: clampX(sarviX - bw / 2), y: avoidRect.y0 - bh - 8, side: 'top' });
+    }
+
+    let chosen: { x: number; y: number; side: 'right' | 'left' | 'top' } | null = null;
+    for (const c of candidates) {
+      const cx = clampX(c.x);
+      const cy = clampY(c.y);
+      const fitsInside = Math.abs(cx - c.x) < 12 && Math.abs(cy - c.y) < 12;
+      if (!fitsInside && c.side !== 'top') continue;
+      if (overlaps(cx, cy, headRect)) continue;
+      if (avoidRect && overlaps(cx, cy, avoidRect)) continue;
+      chosen = { x: cx, y: cy, side: c.side };
+      break;
+    }
+    const bx = chosen ? chosen.x : clampX(sarviX - bw / 2);
+    const by = chosen ? chosen.y : clampY(sarviY - 26 - bh);
+    const side = chosen ? chosen.side : 'top';
+
+    // Subtle warm drop shadow
+    ctx.fillStyle = 'rgba(22, 40, 60, 0.16)';
+    rr(ctx, bx + 1.5, by + 2.5, bw, bh, 11);
+    ctx.fill();
+
+    // Cream pill with thin brass border
+    ctx.fillStyle = '#fcf5e3';
+    ctx.strokeStyle = '#c9973f';
+    ctx.lineWidth = 1.5;
+    rr(ctx, bx, by, bw, bh, 11);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle directional tail pointing gently toward Sarvi
+    ctx.fillStyle = '#fcf5e3';
+    ctx.strokeStyle = '#c9973f';
+    ctx.lineWidth = 1.5;
+    if (side === 'right' && bx >= sarviX + 12) {
+      const ty = Math.max(by + 9, Math.min(by + bh - 9, sarviY - 2));
+      ctx.beginPath();
+      ctx.moveTo(bx + 1.5, ty - 4.5);
+      ctx.lineTo(bx - 6.5, ty);
+      ctx.lineTo(bx + 1.5, ty + 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(bx, ty - 4.5);
+      ctx.lineTo(bx - 6.5, ty);
+      ctx.lineTo(bx, ty + 4.5);
+      ctx.stroke();
+    } else if (side === 'left' && bx + bw <= sarviX - 10) {
+      const ty = Math.max(by + 9, Math.min(by + bh - 9, sarviY - 2));
+      ctx.beginPath();
+      ctx.moveTo(bx + bw - 1.5, ty - 4.5);
+      ctx.lineTo(bx + bw + 6.5, ty);
+      ctx.lineTo(bx + bw - 1.5, ty + 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(bx + bw, ty - 4.5);
+      ctx.lineTo(bx + bw + 6.5, ty);
+      ctx.lineTo(bx + bw, ty + 4.5);
+      ctx.stroke();
+    } else if (by + bh <= sarviY - 12) {
+      const tx = Math.max(bx + 12, Math.min(bx + bw - 12, sarviX));
+      ctx.beginPath();
+      ctx.moveTo(tx - 4.5, by + bh - 1.5);
+      ctx.lineTo(tx, by + bh + 6);
+      ctx.lineTo(tx + 4.5, by + bh - 1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(tx - 4.5, by + bh);
+      ctx.lineTo(tx, by + bh + 6);
+      ctx.lineTo(tx + 4.5, by + bh);
+      ctx.stroke();
+    }
+
+    // Tiny gold star prefix + deep navy ink hint text
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const firstLineY = lines.length > 1 ? by + 12.5 : by + bh / 2 + 0.5;
+    ctx.fillStyle = '#c9973f';
+    ctx.font = '700 10.5px Inter, sans-serif';
+    ctx.fillText('✦', bx + padH, firstLineY);
+
+    ctx.fillStyle = '#16283c';
+    ctx.font = SARVI_HINT_FONT;
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, bx + padH + starW, firstLineY + idx * lineH);
+    });
+    ctx.restore();
+  }
+
   private drawSarvamBadges(
     player: PlayerState,
     npcs: NpcPlacement[],
@@ -1911,7 +2139,7 @@ export class TrainRenderer {
     camera?: CameraState,
     vpW = 1280,
     vpH = 640,
-  ): void {
+  ): { x0: number; x1: number; y0: number; y1: number } | null {
     const ctx = this.ctx;
     const candidates = [
       ...npcs.map((n) => ({
@@ -1942,10 +2170,10 @@ export class TrainRenderer {
     for (const c of candidates) {
       if (c.dist < c.radius && (!best || c.dist < best.dist)) best = c;
     }
-    if (!best) return;
+    if (!best) return null;
 
     const rawK = Math.min(1, (best.radius - best.dist) / 52);
-    if (rawK < 0.25) return; // Zero ghosted faint border artifacts!
+    if (rawK < 0.25) return null; // Zero ghosted faint border artifacts!
     const k = Math.min(1, (rawK - 0.25) / 0.75);
 
     ctx.save();
@@ -2025,6 +2253,7 @@ export class TrainRenderer {
     ctx.font = '500 10px Inter, sans-serif';
     ctx.fillText(best.gloss, bx, by - bh + 29.5);
     ctx.restore();
+    return { x0: bx - bw / 2, x1: bx + bw / 2, y0: by - bh, y1: by };
   }
 
   private drawDebugOverlay(

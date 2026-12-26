@@ -30,6 +30,14 @@ Most language apps bore people out in **7 days** because memorizing *"The apple 
 - You pick one of **10 Indian railway routes** (`Kannada, Tamil, Telugu, Marathi, Bengali, Malayalam, Gujarati, Punjabi, Odia, Hindi` — plus **Assamese** inside Coach D1 & Sarvi).
 - You walk down **5 illustrated coaches** (`A1 · B2 · S2 · D1 · PC` + a **60-second Platform Halt**), overhearing chatter through **fogged windows**, speaking aloud with **Push-to-Talk**, and earning **3 Journey Stamps** before the train arrives.
 
+### 🧭 Golden Journey (How Learning Sticks)
+
+Each route focuses on **8 anchor words** woven across **4 scenes** — `hawker`, `ajji`, `tte`, and `halt`:
+
+- **4-Stage Mastery:** `seen → tried → spoken → owned` — words progress with use, never downgrade, and fade hint scaffolding as you gain confidence (full recall at `owned` and the `halt` rush).
+- **Real Recall, Zero Guilt:** Type in native script, Romanized spelling, or speak aloud with minor typo tolerance. Pure-English answers are gently rejected with a warm, playful misunderstanding repair instead of silently stamping progress, while **Sarvi** points to your next concise step.
+- **Persistent Practice:** Progressed words feed directly into the client-side **30-sec Chai Quiz** spaced-repetition deck (`src/game/spacedRepetition.ts`).
+
 ---
 
 ## 🎨 Inside the Express
@@ -92,7 +100,7 @@ flowchart LR
 1. **Open** 👉 **[https://swarna-meme-express.vercel.app](https://swarna-meme-express.vercel.app)**
 2. **Watch or Skip** the 53-second painted opening film, then click **`🔑 API Key`** and paste your Sarvam key from [indus.sarvam.ai/key-management](https://indus.sarvam.ai/key-management). *(Strict BYOK: your key stays in your browser's `sessionStorage`, travels only in `X-Sarvam-Api-Key`, and is never stored or logged on the server.)*
 3. **Click `🔊 Hear`** on any route card, then board the train:
-   - **`WASD` / Arrows** — Walk the 5 coaches
+   - **`WASD` / Arrows** — Walk the 5 coaches *(on mobile/touch: **tap any floor spot** to walk there, or tap a passenger / Chai Wallah directly; keys or the virtual D-pad immediately cancel tap-to-walk)*
    - **`[E]`** — Talk to any passenger *(or click them)*
    - **`[F]`** — Flag the Chai Wallah
    - **`Hold Space`** — Speak aloud via Saaras / Dictate
@@ -146,15 +154,18 @@ npm run dev             # open http://127.0.0.1:5173
 
 ```text
 api/turn.ts               # Serverless API & strict BYOK gate (Node ESM)
-server/                   # Orchestrator, 8 Sarvam adapters, gossip graph, learning engine
+server/                   # Orchestrator, 8 Sarvam adapters, gossip graph, register coach
 shared/contracts.ts       # Frozen TypeScript contracts across client & server
-src/game/                 # 5760px 5-coach top-down engine, renderer, X-Ray badges, SRS Chai Quiz
+src/game/                 # 5760px 5-coach top-down engine (with tap-to-walk), renderer,
+                          #   X-Ray badges, Golden Journey word mastery & SRS Chai Quiz
 src/ui/                   # Opening film, Junction board, Khidki, Sarvi, Adda, Voice Lab,
                           #   Flight Recorder, Guided Tour, Quest Notebook & PNG Postcard
 src/audio/                # Spatial proximity voices, 6-station FM radio, mic & soundscape
 src/content/              # 10 routes, 6 Khidki song packs, 12 Meme Legends, 263-speaker catalog
 public/                   # 99 sprite files, opening_seq film/remix, khidki panoramas, radio MP3s
 ```
+
+> **Note on `server/learning.ts`:** Only `coachRegister` (per-coach politeness/register feedback) is currently imported by `server/orchestrator.ts` during live turns. The rest of `server/learning.ts` (`WordMemory`, SM-2-lite scheduler, `planWeave`, and curriculum coverage tracker) is pure standalone library code covered by unit tests (`tests/learning.test.ts`), not wired into the live turn loop yet; active client-side spaced repetition and Golden Journey progression live in `src/game/spacedRepetition.ts` and `src/game/wordMastery.ts`.
 
 </details>
 

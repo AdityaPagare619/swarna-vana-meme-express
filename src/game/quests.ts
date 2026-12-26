@@ -103,6 +103,10 @@ interface Attempt {
   phrase?: WordClip;
   /** Warm hint shown on failure; a friendly default is used otherwise. */
   hint?: string;
+  /** True when the player actually recalled a target-language word. */
+  recalled?: boolean;
+  /** When true, quest steps require `recalled === true` before setting flags. */
+  strictRecall?: boolean;
 }
 
 export type GameAction =
@@ -347,6 +351,11 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
           'The hawker grins and repeats it slower, just for you. Try again — the phrase is clipped to your ticket.');
         break;
       }
+      if (action.strictRecall === true && !action.recalled) {
+        gentleFailure(state, action, events,
+          'The passenger smiled and wants to hear at least one word in the train’s language!');
+        break;
+      }
       if (!pay(state, action.price, events, action.item ?? 'that snack')) break;
       state.questStage |= QUEST_FLAGS.ordered;
       if (action.item && !state.inventory.includes(action.item)) state.inventory.push(action.item);
@@ -363,6 +372,11 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
       if (action.success === false) {
         gentleFailure(state, action, events,
           'The hawker laughs, wags a finger, and teaches you the bargaining line himself. It is on your ticket now.');
+        break;
+      }
+      if (action.strictRecall === true && !action.recalled) {
+        gentleFailure(state, action, events,
+          'The passenger smiled and wants to hear at least one word in the train’s language!');
         break;
       }
       state.questStage |= QUEST_FLAGS.negotiated;
@@ -385,6 +399,11 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
           'Ajji pats your hand — no rush, beta. The words you need are clipped to your ticket; listen to the family once more.');
         break;
       }
+      if (action.strictRecall === true && !action.recalled) {
+        gentleFailure(state, action, events,
+          'The passenger smiled and wants to hear at least one word in the train’s language!');
+        break;
+      }
       state.questStage |= QUEST_FLAGS.dilemma;
       events.push('[dilemma] Coach diplomacy achieved. The B2 family has adopted you, effective immediately.');
       if (action.rewardItem && !state.inventory.includes(action.rewardItem)) {
@@ -399,6 +418,11 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
       if (action.success === false) {
         gentleFailure(state, action, events,
           'The TTE waits, patient as a mountain. Breathe — the line is on your ticket, and he has seen far worse.');
+        break;
+      }
+      if (action.strictRecall === true && !action.recalled) {
+        gentleFailure(state, action, events,
+          'The passenger smiled and wants to hear at least one word in the train’s language!');
         break;
       }
       state.questStage |= QUEST_FLAGS.tteOrHalt;
@@ -416,6 +440,11 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
       if (action.success === false) {
         gentleFailure(state, action, events,
           'The stall keeper waves you closer and says it again, clear as a bell. Clipped to your ticket for the next halt.');
+        break;
+      }
+      if (action.strictRecall === true && !action.recalled) {
+        gentleFailure(state, action, events,
+          'The passenger smiled and wants to hear at least one word in the train’s language!');
         break;
       }
       if (!pay(state, action.price, events, action.item ?? 'the halt specialty')) break;

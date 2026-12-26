@@ -22,21 +22,57 @@ export interface SrsWord {
 
 type SrsStore = Record<string, SrsWord>;
 
-function loadStore(): SrsStore {
+export type SrsMasterySyncHook = (word: SrsWord, correct: boolean) => void;
+
+let memoryStore: SrsStore = {};
+let masterySyncHook: SrsMasterySyncHook | null = null;
+
+function hasLocalStorage(): boolean {
   try {
-    const raw = localStorage.getItem(SRS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as SrsStore;
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return (
+      typeof localStorage !== 'undefined' &&
+      localStorage !== null &&
+      typeof localStorage.getItem === 'function' &&
+      typeof localStorage.setItem === 'function'
+    );
   } catch {
-    return {};
+    return false;
   }
 }
 
+function loadStore(): SrsStore {
+  if (hasLocalStorage()) {
+    try {
+      const raw = localStorage.getItem(SRS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as SrsStore;
+      if (parsed && typeof parsed === 'object') {
+        memoryStore = { ...parsed };
+        return parsed;
+      }
+      return {};
+    } catch {
+      return { ...memoryStore };
+    }
+  }
+  return { ...memoryStore };
+}
+
 function saveStore(store: SrsStore): void {
-  try {
-    localStorage.setItem(SRS_KEY, JSON.stringify(store));
-  } catch { /* ignore storage quota */ }
+  memoryStore = { ...store };
+  if (hasLocalStorage()) {
+    try {
+      localStorage.setItem(SRS_KEY, JSON.stringify(store));
+    } catch { /* ignore storage quota */ }
+  }
+}
+
+export function setSrsMasterySync(hook: SrsMasterySyncHook | null): void {
+  masterySyncHook = hook;
+}
+
+export function syncSrsReviewToMastery(word: SrsWord, correct: boolean): void {
+  masterySyncHook?.(word, correct);
 }
 
 export function addWordToSrs(input: {
@@ -95,6 +131,7 @@ export function recordSrsReview(id: string, correct: boolean): SrsWord | null {
     word.dueAt = Date.now() + 2 * 60 * 1000; // try again in 2 minutes
   }
   saveStore(store);
+  syncSrsReviewToMastery(word, correct);
   return word;
 }
 

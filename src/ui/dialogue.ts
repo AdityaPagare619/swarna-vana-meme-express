@@ -16,6 +16,10 @@ const chosenScenario = new Map<string, number>();
 
 /** Phrases whose fog the player has already wiped — survives re-renders. */
 const wipedIds = new Set<string>();
+/** Hint reveals (L2 meanings, L3 hints, repair hint) — survive re-renders. */
+const revealedHints = new Set<string>();
+/** L4 Cold Recall lifeline peek state — keyed per NPC + phrase id. */
+const lifelinePeeked = new Set<string>();
 
 function esc(s: string | undefined | null): string {
   return String(s ?? '')
@@ -89,6 +93,37 @@ export interface TwinModalOptions {
   onClose: () => void;
 }
 
+export type WordMasteryStage = 'seen' | 'tried' | 'spoken' | 'owned';
+
+export interface RepairNotice {
+  npcLine: string;
+  npcPhonetic?: string;
+  npcGloss?: string;
+  retryPrompt?: string;
+  targetNative?: string;
+}
+
+const HINT_TIERS: Record<1 | 2 | 3 | 4, { label: string; title: string }> = {
+  1: { label: 'L1 Full Hint', title: 'Native script, romanized reading, and English meaning visible' },
+  2: { label: 'L2 Roman Only', title: 'Native script and romanization visible — tap to reveal English meaning' },
+  3: { label: 'L3 Audio First', title: 'Native script and audio cue first — tap Need hint? for reading and meaning' },
+  4: { label: 'L4 Cold Recall', title: 'Dominoes tucked behind a lifeline — try saying or typing it yourself' },
+};
+
+const MASTERY_BADGES: Record<WordMasteryStage, { label: string; cls: string }> = {
+  seen: { label: 'Seen', cls: 'sve-stage--seen' },
+  tried: { label: 'Tried', cls: 'sve-stage--tried' },
+  spoken: { label: 'Spoken', cls: 'sve-stage--spoken' },
+  owned: { label: '★ Owned', cls: 'sve-stage--owned' },
+};
+
+function renderStageBadge(stage: WordMasteryStage | undefined): string {
+  if (!stage) return '';
+  const meta = MASTERY_BADGES[stage];
+  if (!meta) return '';
+  return `<span class="sve-stage-chip ${meta.cls}" data-sve-stage="${stage}">${meta.label}</span>`;
+}
+
 const REACTION_LABELS: Record<string, string> = {
   nod: '🙂 nods warmly',
   laugh: '😄 laughs!',
@@ -156,6 +191,11 @@ function injectStyles(): void {
 .sve-pill{display:inline-flex;align-items:center;gap:4px;font-size:.66rem;font-weight:700;letter-spacing:.03em;padding:2px 8px;border-radius:999px;white-space:nowrap}
 .sve-pill--culture{background:rgba(243,231,207,.14);border:1px solid rgba(243,231,207,.28);color:#f3e7cf}
 .sve-pill--challenge{background:#c9973f;color:#16283c;border:1px solid #e3b45c}
+.sve-pill--hint{border:1px solid rgba(255,255,255,.28)}
+.sve-pill--hint-l1{background:rgba(46,107,52,.42);border-color:#7cc488;color:#e7f9ea}
+.sve-pill--hint-l2{background:rgba(217,164,65,.28);border-color:#e3b45c;color:#fff0c7}
+.sve-pill--hint-l3{background:rgba(44,138,130,.38);border-color:#7fd1c9;color:#e2fbf8}
+.sve-pill--hint-l4{background:rgba(192,108,31,.42);border-color:#f0b26a;color:#fff2de}
 .sve-head-side{display:flex;align-items:center;gap:7px;flex:none;flex-wrap:nowrap}
 .sve-play-game-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;border:1.5px solid #e3b45c;background:linear-gradient(180deg,#f5c451,#d79c28);color:#16283c;border-radius:999px;padding:4px 11px;min-height:30px;font-size:.72rem;font-weight:800;white-space:nowrap;box-shadow:0 2px 0 rgba(0,0,0,.22);transition:transform .12s ease,filter .12s ease}
 .sve-play-game-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
@@ -239,20 +279,56 @@ function injectStyles(): void {
 .sve-mic-status.is-error{color:#a52f0e;font-weight:600}
 
 .sve-domino-label{font-size:.66rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#8a621c;display:flex;justify-content:space-between;align-items:center}
-.sve-dominoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;max-height:148px;overflow-y:auto;overflow-x:hidden;padding-right:2px}
+.sve-dominoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;max-height:172px;overflow-y:auto;overflow-x:hidden;padding-right:2px}
+.sve-dominoes[hidden]{display:none}
+.sve-domino-card{display:flex;flex-direction:column;gap:4px;background:#fff;border:1.5px solid #33414f;border-radius:10px;padding:7px 11px;box-shadow:0 2px 0 rgba(51,65,79,.22);min-width:0;max-width:100%}
+.sve-domino-card:focus-within,.sve-domino-card:hover{border-color:#c0391f}
 .sve-domino{display:flex;flex-direction:column;gap:2px;text-align:left;background:#fff;border:1.5px solid #33414f;border-radius:10px;padding:7px 11px;box-shadow:0 2px 0 rgba(51,65,79,.22);transition:transform .12s ease,border-color .12s ease;min-width:0;max-width:100%}
+.sve-domino.sve-domino--in-card{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none;width:100%}
+.sve-domino.sve-domino--in-card:hover:not([disabled]){transform:none}
 .sve-domino:hover:not([disabled]){transform:translateY(-1px);border-color:#c0391f}
 .sve-domino[disabled]{opacity:.55;cursor:default}
-.sve-domino-native{font-size:.9rem;font-weight:700;color:#16283c;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.sve-domino-top{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;width:100%;min-width:0}
+.sve-domino-native{font-size:.9rem;font-weight:700;color:#16283c;line-height:1.25;white-space:normal;overflow-wrap:anywhere;min-width:0}
 .sve-domino-side{color:#4c5a68;font-size:.73rem;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
 .sve-domino-side i{color:#16283c}
+.sve-domino-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:3px;border-top:1px dashed #e3d3ae}
+.sve-domino-gloss{font-size:.72rem;color:#33414f;line-height:1.25;min-width:0;flex:1 1 auto;overflow-wrap:anywhere}
+
+/* Fading hint ladder controls */
+.sve-gloss-veil{filter:blur(5.5px);opacity:.62;user-select:none;transition:filter .24s ease,opacity .24s ease}
+.sve-gloss-veil.is-revealed{filter:none;opacity:1;user-select:text}
+.sve-hint-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sve-hint-toggle{border:1px solid #c9973f;background:#fff8e6;color:#7d5514;border-radius:999px;padding:2px 9px;min-height:24px;font-size:.69rem;font-weight:700;white-space:nowrap;transition:background .12s ease}
+.sve-hint-toggle:hover{background:#f7e8c4}
+.sve-play-inline{min-height:24px;padding:2px 8px;font-size:.72rem}
+.sve-cold-prompt{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:linear-gradient(155deg,#fff9ea,#f5ead0);border:1px dashed #c9973f;border-radius:10px;padding:7px 11px;font-size:.79rem;color:#3a2b1c;font-weight:600}
+.sve-lifeline-btn{background:#fffdf6;border-color:#a87b24;color:#16283c}
+
+/* 4-state mastery badges */
+.sve-stage-chip{display:inline-flex;align-items:center;gap:2px;flex:none;border-radius:999px;padding:1px 7px;font-size:.62rem;font-weight:700;letter-spacing:.03em;line-height:1.35;white-space:nowrap}
+.sve-stage--seen{background:#e8edf2;border:1px solid #9aa8b6;color:#33414f}
+.sve-stage--tried{background:#fef1d0;border:1px solid #d4942a;color:#7a4a06}
+.sve-stage--spoken{background:#e0f2f1;border:1px solid #2c8a82;color:#114f4a}
+.sve-stage--owned{background:linear-gradient(180deg,#f6d365,#d9a441);border:1px solid #8a621c;color:#16283c;font-weight:800}
+
+/* Playful misunderstanding / repair card (above input box, never harsh red) */
+.sve-repair-card{background:linear-gradient(155deg,#fff6dd,#f8e4b5);border:1.5px solid #d4942a;border-left:4px solid #c9881b;border-radius:11px;padding:8px 12px;display:flex;flex-direction:column;gap:3px;box-shadow:0 2px 8px rgba(138,98,28,.12)}
+.sve-repair-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sve-repair-eyebrow{font-size:.66rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#8a5612}
+.sve-repair-line{font-family:"Fraunces","Noto Sans","Noto Sans Devanagari","Noto Sans Kannada","Noto Sans Tamil","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Telugu","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",serif;font-size:.96rem;font-weight:700;color:#16283c;line-height:1.3}
+.sve-repair-sub{font-size:.76rem;color:#4f3e27}
+.sve-repair-prompt{font-size:.79rem;color:#2b2118;font-weight:600;margin-top:1px}
+.sve-repair-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.sve-repair-try{background:#fffdf6;border-color:#c9973f;color:#16283c;font-weight:700}
+.sve-repair-try:hover:not([disabled]){background:#fbf0cd}
 
 @media (max-width:720px){
   .sve-drawer{bottom:0;width:100vw;max-width:100vw!important;border-radius:16px 16px 0 0;max-height:86dvh}
-  .sve-dominoes{grid-template-columns:repeat(2,minmax(0,1fr));max-height:132px}
+  .sve-dominoes{grid-template-columns:repeat(2,minmax(0,1fr));max-height:156px}
 }
 @media (max-width:520px){
-  .sve-dominoes{grid-template-columns:1fr;max-height:136px}
+  .sve-dominoes{grid-template-columns:1fr;max-height:160px}
 }
 
 /* ---- Native Twin Modal ---- */
@@ -463,6 +539,9 @@ export interface DialogueRenderOptions {
   onOpenVoiceLab?: () => void;
   pronunciation?: { heard: string; target: string; ratio: number; slowText?: string; product?: 'dictate' | 'saaras' };
   onPlaySlowTarget?: (text: string) => void;
+  hintLevel?: 1 | 2 | 3 | 4;
+  wordStages?: Record<string, WordMasteryStage>;
+  repairNotice?: RepairNotice;
   onClose: () => void;
 }
 
@@ -582,8 +661,34 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
     onOpenVoiceLab,
     pronunciation,
     onPlaySlowTarget,
+    hintLevel: rawHintLevel,
+    wordStages,
+    repairNotice,
     onClose,
   } = opts;
+
+  const hintLevel: 1 | 2 | 3 | 4 =
+    rawHintLevel === 2 || rawHintLevel === 3 || rawHintLevel === 4 ? rawHintLevel : 1;
+  const tierMeta = HINT_TIERS[hintLevel];
+
+  const canPlayPhrase = (text: string): boolean =>
+    !!onPlaySlowTarget || (!!onPlayAudio && history.some((h) => h.role === 'npc' && h.native === text && !!h.audioUrl));
+  const playPhraseText = (text: string): void => {
+    if (onPlaySlowTarget) {
+      onPlaySlowTarget(text);
+      return;
+    }
+    const match = history.find((h) => h.role === 'npc' && h.native === text && h.audioUrl);
+    if (match?.audioUrl && onPlayAudio) onPlayAudio(match.audioUrl, 1);
+  };
+
+  const openerStage = phrase.word?.native ? wordStages?.[phrase.word.native] : undefined;
+  const openerL2Key = `l2:opener:${phrase.id}`;
+  const openerL3Key = `l3:opener:${phrase.id}`;
+  const openerL2Open = revealedHints.has(openerL2Key);
+  const openerL3Open = revealedHints.has(openerL3Key);
+  const lifelineKey = `lifeline:${npcName}:${phrase.id}`;
+  const lifelineOpen = lifelinePeeked.has(lifelineKey);
 
   // Preserve draft text & focus across re-renders
   const prevInput = el.querySelector<HTMLInputElement>('[data-sve-type-input]');
@@ -642,6 +747,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
             <div class="sve-npc-badges">
               ${cultureLabel ? `<span class="sve-pill sve-pill--culture">${esc(cultureLabel)}</span>` : ''}
               ${challengeLabel ? `<span class="sve-pill sve-pill--challenge">🎯 ${esc(challengeLabel)}</span>` : ''}
+              <span class="sve-pill sve-pill--hint sve-pill--hint-l${hintLevel}" data-sve-hint-badge title="${esc(tierMeta.title)}">${esc(tierMeta.label)}</span>
             </div>
           </div>
         </div>
@@ -662,10 +768,32 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
             ? `
           <div class="sve-bubble-wrap sve-bubble-wrap--npc">
             <div class="sve-bubble sve-bubble--npc">
-              <div class="sve-bubble-head"><b>${esc(npcName)}</b></div>
+              <div class="sve-bubble-head">
+                <b>${esc(npcName)}</b>
+                ${renderStageBadge(openerStage)}
+              </div>
               <div class="sve-msg-native" lang="auto">${esc(phrase.native)}</div>
-              <div class="sve-msg-phonetic">${esc(phrase.phonetic)}</div>
-              <div class="sve-msg-gloss">${esc(phrase.gloss)}</div>
+              ${
+                hintLevel === 1
+                  ? `<div class="sve-msg-phonetic">${esc(phrase.phonetic)}</div>
+                     <div class="sve-msg-gloss">${esc(phrase.gloss)}</div>`
+                  : hintLevel === 2
+                    ? `<div class="sve-msg-phonetic">${esc(phrase.phonetic)}</div>
+                       <div class="sve-msg-gloss sve-gloss-veil${openerL2Open ? ' is-revealed' : ''}"${openerL2Open ? '' : ' aria-hidden="true"'}>${esc(phrase.gloss)}</div>
+                       <div class="sve-hint-row">
+                         <button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(openerL2Key)}">${openerL2Open ? 'Hide meaning' : 'Reveal meaning'}</button>
+                       </div>`
+                    : `${
+                        openerL3Open
+                          ? `<div class="sve-msg-phonetic">${esc(phrase.phonetic)}</div>
+                             <div class="sve-msg-gloss">${esc(phrase.gloss)}</div>`
+                          : ''
+                      }
+                       <div class="sve-hint-row">
+                         <button type="button" class="sve-btn sve-btn-sm sve-play-inline" data-sve-opener-play ${canPlayPhrase(phrase.native) ? '' : 'disabled title="Audio preview unavailable"'} aria-label="Listen to ${esc(phrase.native)}">🔊 Listen</button>
+                         <button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(openerL3Key)}">${openerL3Open ? 'Hide hint' : 'Need hint?'}</button>
+                       </div>`
+              }
             </div>
           </div>`
             : ''
@@ -752,6 +880,38 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
       </div>
 
       <div class="sve-drawer-foot">
+        ${(() => {
+          if (!repairNotice) return '';
+          const rKey = `repair:${npcName}:${repairNotice.npcLine}:${repairNotice.targetNative ?? ''}`;
+          const showTargetDirectly = hintLevel <= 2;
+          const targetRevealed = showTargetDirectly || revealedHints.has(rKey);
+          return `<div class="sve-repair-card" role="status" aria-live="polite" data-sve-repair>
+            <div class="sve-repair-head">
+              <span class="sve-repair-eyebrow">😄 Oops, playful mix-up!</span>
+            </div>
+            <div class="sve-repair-line" lang="auto">${esc(repairNotice.npcLine)}</div>
+            ${
+              repairNotice.npcPhonetic
+                ? `<div class="sve-repair-sub"><i>${esc(repairNotice.npcPhonetic)}</i>${repairNotice.npcGloss ? ` · ${esc(repairNotice.npcGloss)}` : ''}</div>`
+                : repairNotice.npcGloss
+                  ? `<div class="sve-repair-sub">${esc(repairNotice.npcGloss)}</div>`
+                  : ''
+            }
+            ${repairNotice.retryPrompt ? `<div class="sve-repair-prompt">${esc(repairNotice.retryPrompt)}</div>` : ''}
+            ${
+              repairNotice.targetNative
+                ? targetRevealed
+                  ? `<div class="sve-repair-actions">
+                       <button type="button" class="sve-btn sve-btn-sm sve-repair-try" data-sve-echo="${esc(repairNotice.targetNative)}" ${thinking ? 'disabled' : ''}>Try saying: <span lang="auto">${esc(repairNotice.targetNative)}</span></button>
+                       ${!showTargetDirectly ? `<button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(rKey)}">Hide hint</button>` : ''}
+                     </div>`
+                  : `<div class="sve-repair-actions">
+                       <button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(rKey)}">Need a hint</button>
+                     </div>`
+                : ''
+            }
+          </div>`;
+        })()}
         <form class="sve-type-row" data-sve-type-form>
           <input class="sve-type-input" data-sve-type-input type="text" autocomplete="off"
                  enterkeyhint="send" ${thinking ? 'aria-busy="true"' : ''}
@@ -793,18 +953,76 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
         })() : ''}
 
         <div class="sve-domino-label">
-          <span>Phrase dominoes — tap any to say it</span>
+          <span>${
+            hintLevel === 4
+              ? 'Cold recall — no crutches needed'
+              : hintLevel === 3
+                ? 'Phrase dominoes — listen first, peek hint if needed'
+                : hintLevel === 2
+                  ? 'Phrase dominoes — meaning blurred until you tap'
+                  : 'Phrase dominoes — tap any to say it'
+          }</span>
           <span>Esc to close</span>
         </div>
-        <div class="sve-dominoes">
+        ${
+          hintLevel === 4
+            ? `<div class="sve-cold-prompt" data-sve-cold-prompt>
+                 <span>Try saying it yourself — mic or type, zero pressure!</span>
+                 <button type="button" class="sve-btn sve-btn-sm sve-lifeline-btn" data-sve-lifeline="${esc(lifelineKey)}" aria-expanded="${lifelineOpen}">
+                   ${lifelineOpen ? 'Hide phrases' : 'Lifeline (peek phrases)'}
+                 </button>
+               </div>`
+            : ''
+        }
+        <div class="sve-dominoes"${hintLevel === 4 && !lifelineOpen ? ' hidden' : ''}>
           ${choices
-            .map(
-              (c, i) => `
+            .map((c, i) => {
+              const stageBadge = renderStageBadge(c.word?.native ? wordStages?.[c.word.native] : undefined);
+              if (hintLevel === 2) {
+                const dKey = `l2:domino:${c.id || i}`;
+                const revealed = revealedHints.has(dKey);
+                return `
+            <div class="sve-domino-card">
+              <button type="button" class="sve-domino sve-domino--in-card" data-sve-domino="${i}" ${thinking ? 'disabled' : ''}>
+                <span class="sve-domino-top">
+                  <span class="sve-domino-native" lang="auto">${esc(c.native)}</span>
+                  ${stageBadge}
+                </span>
+                <span class="sve-domino-side"><i>${esc(c.phonetic)}</i></span>
+              </button>
+              <div class="sve-domino-tools">
+                <span class="sve-domino-gloss sve-gloss-veil${revealed ? ' is-revealed' : ''}"${revealed ? '' : ' aria-hidden="true"'}>${esc(c.gloss)}</span>
+                <button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(dKey)}">${revealed ? 'Hide' : 'Reveal meaning'}</button>
+              </div>
+            </div>`;
+              }
+              if (hintLevel === 3) {
+                const dKey = `l3:domino:${c.id || i}`;
+                const revealed = revealedHints.has(dKey);
+                return `
+            <div class="sve-domino-card">
+              <button type="button" class="sve-domino sve-domino--in-card" data-sve-domino="${i}" ${thinking ? 'disabled' : ''}>
+                <span class="sve-domino-top">
+                  <span class="sve-domino-native" lang="auto">${esc(c.native)}</span>
+                  ${stageBadge}
+                </span>
+                ${revealed ? `<span class="sve-domino-side"><i>${esc(c.phonetic)}</i> · ${esc(c.gloss)}</span>` : ''}
+              </button>
+              <div class="sve-domino-tools">
+                <button type="button" class="sve-btn sve-btn-sm sve-play-inline" data-sve-domino-play="${i}" ${canPlayPhrase(c.native) ? '' : 'disabled title="Audio preview unavailable"'} aria-label="Listen to ${esc(c.native)}">🔊</button>
+                <button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(dKey)}">${revealed ? 'Hide hint' : 'Need hint?'}</button>
+              </div>
+            </div>`;
+              }
+              return `
             <button type="button" class="sve-domino" data-sve-domino="${i}" ${thinking ? 'disabled' : ''}>
-              <span class="sve-domino-native" lang="auto">${esc(c.native)}</span>
+              <span class="sve-domino-top">
+                <span class="sve-domino-native" lang="auto">${esc(c.native)}</span>
+                ${stageBadge}
+              </span>
               <span class="sve-domino-side"><i>${esc(c.phonetic)}</i> · ${esc(c.gloss)}</span>
-            </button>`,
-            )
+            </button>`;
+            })
             .join('')}
         </div>
       </div>
@@ -910,6 +1128,41 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
     btn.addEventListener('click', () => {
       const choice = choices[Number(btn.dataset.sveDomino)];
       if (choice) onChoose(choice);
+    });
+  });
+
+  // Hint-ladder reveals, L4 lifeline peek, and inline audio playback
+  const rerenderKeepScroll = () => {
+    const scrollTop = chatScroll ? chatScroll.scrollTop : 0;
+    renderDialogue(el, opts);
+    const nextScroll = el.querySelector<HTMLElement>('[data-sve-chat-scroll]');
+    if (nextScroll) nextScroll.scrollTop = scrollTop;
+  };
+  el.querySelector<HTMLButtonElement>('[data-sve-opener-play]')?.addEventListener('click', () => {
+    playPhraseText(phrase.native);
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-sve-domino-play]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const choice = choices[Number(btn.dataset.sveDominoPlay)];
+      if (choice) playPhraseText(choice.native);
+    });
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-sve-hint-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.sveHintToggle;
+      if (!key) return;
+      if (revealedHints.has(key)) revealedHints.delete(key);
+      else revealedHints.add(key);
+      rerenderKeepScroll();
+    });
+  });
+  el.querySelectorAll<HTMLButtonElement>('[data-sve-lifeline]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.sveLifeline;
+      if (!key) return;
+      if (lifelinePeeked.has(key)) lifelinePeeked.delete(key);
+      else lifelinePeeked.add(key);
+      rerenderKeepScroll();
     });
   });
 

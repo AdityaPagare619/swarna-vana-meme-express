@@ -46,12 +46,23 @@ import {
 } from './ui/questNotebook';
 import {
   mountFlightRecorder,
-  mountGuidedTour,
   recordSarvamCall,
   type FlightRecorderHandle,
-  type GuidedTourHandle,
 } from './ui/sarvamHud';
 import { addWordToSrs, getAllSrsWords, getDueSrsWords, openChaiQuizModal } from './game/spacedRepetition';
+import {
+  anchorWordsForRoute,
+  checkRecallMatch,
+  funnyMisunderstanding,
+  getRouteMasteryMap,
+  getWordStage,
+  hintLevelForStage,
+  recordWordProgress,
+  sarviNextStepText,
+  type JourneyScene,
+} from './game/wordMastery';
+import { openArrivalFinalTest } from './ui/arrivalTest';
+import type { RepairNotice } from './ui/dialogue';
 import { openPostcardModal } from './ui/postcard';
 import { openVoiceLabModal, playCoachDrama } from './ui/voiceLab';
 import type { ScriptLangCode } from './content/aksharaData';
@@ -168,8 +179,8 @@ let activeAdda: AddaArcadeHandle | null = null;
 let activeKhidki: KhidkiWindowHandle | null = null;
 let activeNotebook: QuestNotebookHandle | null = null;
 let flightRecorder: FlightRecorderHandle | null = null;
-let guidedTour: GuidedTourHandle | null = null;
 let activeDramaStop: (() => void) | null = null;
+let lastRepairNotice: RepairNotice | undefined;
 let lastPronunciation: { heard: string; target: string; ratio: number; slowText?: string; product?: 'dictate' | 'saaras' } | undefined;
 let docMenuClickHandler: ((ev: MouseEvent) => void) | null = null;
 const completedObjectivesByRoute = new Map<string, Set<string>>();
@@ -319,6 +330,8 @@ function objectivePillLabel(obj: JourneyObjective): string {
 function updateObjectiveUi(): void {
   const active = getActiveObjective();
   game?.setObjectiveNpc(active ? active.npcMatch[0] : null);
+  const pausedOverlay = dialogueOpen || skillsOpen || modalOpen;
+  game?.setSarviHint(pausedOverlay || !state ? null : sarviNextStepText(state, route, normalizeCoach(activeCoachZone)));
 
   const el = document.getElementById('objective-pill');
   if (!el) return;
@@ -1260,7 +1273,6 @@ function openAddaArcade(initialTab: AddaTab = 'meme-battle', initialMemeId?: str
 
 function openKhidkiWindow(): void {
   if (!started) return;
-  guidedTour?.markDone('khidki');
   closeDialogue();
   closeActiveOverlays();
   if (skillsOpen) {
@@ -1371,6 +1383,7 @@ function toast(msg: string): void {
 function syncPauseState(): void {
   const paused = dialogueOpen || skillsOpen || modalOpen;
   game?.setPaused(paused);
+  game?.setSarviHint(paused || !state ? null : sarviNextStepText(state, route, normalizeCoach(activeCoachZone)));
   proximityVoices?.setPaused(paused);
   chatterBed?.setPaused(paused);
 }
@@ -1539,10 +1552,6 @@ function destroyGame(): void {
     flightRecorder.destroy();
     flightRecorder = null;
   }
-  if (guidedTour) {
-    guidedTour.destroy();
-    guidedTour = null;
-  }
   if (activeDramaStop) {
     activeDramaStop();
     activeDramaStop = null;
@@ -1697,6 +1706,7 @@ function startGame(): void {
             <button type="button" id="btn-drama" class="sve-rail-btn" title="Play a 3-speaker stereo mini-drama for this coach">🎭 Coach Drama</button>
             <button type="button" id="btn-voicelab" class="sve-rail-btn" title="Swap any NPC's verified Bulbul v4 Flash voice live">🎛 Voice Lab</button>
             <button type="button" id="btn-chaiquiz" class="sve-rail-btn" title="30-sec spaced-repetition Chai Quiz">☕ Chai Quiz</button>
+            <button type="button" id="btn-arrival" class="sve-rail-btn" title="Take the 3-turn Destination Cold Test & view your Word Receipt">🏁 Final Test</button>
             <button type="button" id="btn-postcard" class="sve-rail-btn" title="Download souvenir PNG Journey Postcard">🖼️ Postcard</button>
             <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box (Debug)</button>
             <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑 Sarvam API Key</button>
@@ -1937,6 +1947,7 @@ function startGame(): void {
   document.getElementById('btn-drama')!.onclick = () => toggleCoachDrama();
   document.getElementById('btn-voicelab')!.onclick = () => openVoiceLab(activeNpc?.name ?? nearestNpcInfo?.name);
   document.getElementById('btn-chaiquiz')!.onclick = () => openChaiQuiz();
+  document.getElementById('btn-arrival')!.onclick = () => victory();
   document.getElementById('btn-postcard')!.onclick = () => openPostcard();
   document.getElementById('btn-key')!.onclick = () => openByokGate(false);
 
@@ -2049,19 +2060,9 @@ function startGame(): void {
   const stageWrap = document.getElementById('stage-wrap');
   if (stageWrap) {
     flightRecorder = mountFlightRecorder(stageWrap);
-    guidedTour = mountGuidedTour(stageWrap, {
-      onTalk: () => {
-        if (nearestNpcInfo) handleNpcInteract(nearestNpcInfo);
-        else { game?.jumpToCoach('B2'); toast('Walk near Ajji in B2 and press [E]!'); }
-      },
-      onKhidki: () => openKhidkiWindow(),
-      onSpeak: () => {
-        const target = activeNpc ?? nearestNpcInfo;
-        if (target) { if (!dialogueOpen) openDialogue(target); toast('Hold 🎙 Hold or [Space] to speak via Saaras!'); }
-        else toast('Walk near any passenger first, then hold [Space] to speak!');
-      },
-    });
   }
+  // Suppress unused import guard if SRS helper isn't called directly in main.ts
+  void addWordToSrs;
 
   updateCoachUi(activeCoachZone);
   updateLens(null);
@@ -2082,12 +2083,12 @@ function updateLens(npc: NearestNpcInfo | null): void {
     challengeLabel,
     onClip: (ph) => {
       act({ type: 'clip', word: ph.word });
-      addWordToSrs({
-        routeId: route.id,
-        lang: route.lang,
+      recordWordProgress({
+        route,
         native: ph.word.native,
         phonetic: ph.word.phonetic,
         gloss: ph.word.gloss,
+        stage: 'seen',
       });
       recordOverheardFromPhrase(ph, npc, true);
       updateLens(npc);
@@ -2294,7 +2295,6 @@ async function runNpcTurn(
     checkMysteryAdvance(npc.name);
     const lesson = (j.lesson ?? lessonForPhrase(route.id, phrase)) as TeachingLesson;
     const jExtra = j as TurnResponse & { speakerUsed?: string; reviewWords?: string[] };
-    guidedTour?.markDone('talk');
     if (jExtra.reviewWords?.length) {
       toast(`🧠 EmbeddingGemma-2 recalled: ${jExtra.reviewWords.slice(0, 2).join(', ')}`);
     }
@@ -2362,42 +2362,114 @@ function renderActiveDialogue(thinking = false): void {
     chosen?: Phrase,
   ) => {
     renderActiveDialogue(true);
+    lastRepairNotice = undefined;
     const resp = await runNpcTurn(npc, playerText, mode);
+    const anchors = anchorWordsForRoute(route);
+    const recall = checkRecallMatch(playerText, anchors);
+    const sceneKey: JourneyScene =
+      coach === 'PLATFORM' ? 'halt'
+        : npc.archetypeId === 'tte' || npc.name.toLowerCase().includes('tte') ? 'tte'
+          : coach === 'B2' ? 'ajji'
+            : 'hawker';
 
     if (chosen) {
       act({ type: 'use', word: chosen.word, phrase: chosen.word, coach });
+      recordWordProgress({
+        route,
+        native: chosen.word.native,
+        phonetic: chosen.word.phonetic,
+        gloss: chosen.word.gloss,
+        stage: mode === 'voice' ? 'spoken' : 'tried',
+        viaVoice: mode === 'voice',
+      });
+    } else if (recall.matched && recall.matchedWord) {
+      recordWordProgress({
+        route,
+        native: recall.matchedWord.native,
+        phonetic: recall.matchedWord.phonetic,
+        gloss: recall.matchedWord.gloss,
+        stage: mode === 'voice' ? 'spoken' : 'tried',
+        viaVoice: mode === 'voice',
+      });
+      const matched = route.phrases.find((x) => x.word.native === recall.matchedWord!.native);
+      if (matched) act({ type: 'use', word: matched.word, phrase: matched.word, coach });
     } else if (resp?.questSignals?.usedClippedWord || resp?.prism?.masteredWord) {
       const targetWord = resp.questSignals?.usedClippedWord ?? resp.prism.masteredWord;
       const matched = route.phrases.find((x) => x.word.native === targetWord);
-      if (matched) act({ type: 'use', word: matched.word, phrase: matched.word, coach });
+      if (matched) {
+        act({ type: 'use', word: matched.word, phrase: matched.word, coach });
+        recordWordProgress({
+          route,
+          native: matched.word.native,
+          phonetic: matched.word.phonetic,
+          gloss: matched.word.gloss,
+          stage: mode === 'voice' ? 'spoken' : 'tried',
+          viaVoice: mode === 'voice',
+        });
+      }
     }
 
-    if (coach === 'B2' && !state.stamps[1] && (chosen || (resp?.prism?.politeness ?? 0) >= 0.5)) {
+    const recalled = Boolean(
+      chosen || recall.matched || resp?.questSignals?.usedClippedWord || resp?.prism?.masteredWord,
+    );
+
+    if (!recalled && (recall.englishOnly || mode !== 'domino')) {
+      const repair = funnyMisunderstanding(route, sceneKey, playerText);
+      lastRepairNotice = {
+        npcLine: repair.npcLine,
+        npcPhonetic: repair.npcPhonetic,
+        npcGloss: repair.npcGloss,
+        retryPrompt: repair.retryPrompt,
+        targetNative: repair.targetWord.native,
+      };
+    }
+
+    // Strict recall gating: polite English alone never unlocks Stamp 2 or Stamp 3!
+    if (coach === 'B2' && !state.stamps[1]) {
       const out = dilemmaChoice(route, 'help');
-      act({ type: 'dilemma', success: true, coach: 'B2' });
-      toast(`${route.dilemma.resolution} ${out.clue}`);
+      act({ type: 'dilemma', success: true, coach: 'B2', strictRecall: true, recalled });
+      if (recalled) {
+        toast(`${route.dilemma.resolution} ${out.clue}`);
+      } else {
+        toast(`Ajji smiles warmly — try one ${route.language} word (like ${lastRepairNotice?.targetNative ?? 'a phrase'})!`);
+      }
     }
 
     if (npc.archetypeId === 'tte' || npc.name.toLowerCase().includes('tte')) {
       const v = tteCheck(state, chosen ?? null);
-      if (v.stampEligible || (resp?.prism?.politeness ?? 0) >= 0.6) {
-        act({ type: 'tte', success: true, coach });
+      act({ type: 'tte', success: true, coach, strictRecall: true, recalled });
+      if (recalled) {
+        toast(v.warmthLine);
+      } else {
+        toast(`The TTE chuckles — show one ${route.language} word to earn Stamp 3!`);
       }
-      toast(v.warmthLine);
     }
 
     if (coach === 'PLATFORM' && !haltDone) {
-      haltDone = true;
-      act({
-        type: 'halt-buy',
-        item: route.haltSpecialty.name,
-        price: route.haltSpecialty.price,
-        coach: 'PLATFORM',
-      });
-      toast(route.haltSpecialty.line);
+      if (recalled) {
+        haltDone = true;
+        act({
+          type: 'halt-buy',
+          item: route.haltSpecialty.name,
+          price: route.haltSpecialty.price,
+          coach: 'PLATFORM',
+          strictRecall: true,
+          recalled: true,
+        });
+        toast(route.haltSpecialty.line);
+      } else {
+        act({
+          type: 'halt-buy',
+          item: route.haltSpecialty.name,
+          price: route.haltSpecialty.price,
+          coach: 'PLATFORM',
+          strictRecall: true,
+          recalled: false,
+        });
+      }
     }
 
-    sound?.coinClink();
+    if (recalled) sound?.coinClink();
     renderActiveDialogue(false);
   };
 
@@ -2416,6 +2488,12 @@ function renderActiveDialogue(thinking = false): void {
     recording: isRecording,
     micMessage,
     micIsError,
+    hintLevel: hintLevelForStage(
+      getWordStage(route.id, phrase.word.native),
+      coach === 'PLATFORM' ? 'halt' : undefined,
+    ),
+    wordStages: getRouteMasteryMap(route.id),
+    repairNotice: lastRepairNotice,
     pronunciation: lastPronunciation,
     onPlaySlowTarget: (txt) => {
       void auditionVoiceLine({ text: txt, lang: route.lang, npc: npc.name, coach, pace: 0.72 });
@@ -2453,6 +2531,7 @@ function openDialogue(npc: NearestNpcInfo): void {
   dialogueOpen = true;
   micMessage = '';
   micIsError = false;
+  lastRepairNotice = undefined;
   syncPauseState();
   sound?.duck(true);
   renderActiveDialogue(false);
@@ -2463,6 +2542,7 @@ function closeDialogue(): void {
   isRecording = false;
   dialogueOpen = false;
   activeNpc = null;
+  lastRepairNotice = undefined;
   const drawer = document.getElementById('drawer');
   if (drawer) {
     drawer.innerHTML = '';
@@ -2515,6 +2595,9 @@ function openChatForHawker(): void {
     recording: isRecording,
     micMessage,
     micIsError,
+    hintLevel: hintLevelForStage(getWordStage(route.id, cry.word.native), 'hawker'),
+    wordStages: getRouteMasteryMap(route.id),
+    repairNotice: lastRepairNotice,
     pronunciation: lastPronunciation,
     onPlaySlowTarget: (txt) => {
       void auditionVoiceLine({ text: txt, lang: route.lang, npc: hawkerNpc.name, coach: 'S2', pace: 0.72 });
@@ -2668,7 +2751,6 @@ async function transcribeAndSend(
       if (dialogueOpen) renderActiveDialogue(false);
       return;
     }
-    guidedTour?.markDone('speak');
     const targetPhrase = phraseForNpc(npc).word.native;
     const tToks = targetPhrase.toLowerCase().split(/\s+/).map((w) => w.replace(/[.,!?।]/g, '')).filter(Boolean);
     const hLow = text.toLowerCase();
@@ -2691,32 +2773,32 @@ async function transcribeAndSend(
 }
 
 function victory(): void {
+  closeDialogue();
+  closeActiveOverlays();
   modalOpen = true;
   syncPauseState();
-  const m = document.getElementById('modal')!;
-  const mastered = Object.values(state.clipped).filter((w) => w.mastered).length;
-  m.innerHTML = `
-    <div class="sve-modal-backdrop">
-      <div class="sve-modal">
-        <h2 class="sve-modal-title">🏆 ${route.to} reached — journey complete</h2>
-        <p>All three stamps punched. Words mastered: <strong>${mastered} brass-gold</strong> of ${Object.keys(state.clipped).length} clipped. Wallet ₹${state.wallet}.</p>
-        <p>No flashcards were harmed. You listened, clipped, learned, and talked your way down the train.</p>
-        <div class="sve-modal-actions">
-          <button type="button" class="sve-btn sve-btn--vermilion" id="v-again">Board another express</button>
-          <button type="button" class="sve-btn" id="v-stay">Keep riding</button>
-        </div>
-      </div>
-    </div>`;
-  document.getElementById('v-again')!.onclick = () => {
-    m.innerHTML = '';
-    modalOpen = false;
-    showDeparture();
-  };
-  document.getElementById('v-stay')!.onclick = () => {
-    m.innerHTML = '';
-    modalOpen = false;
-    syncPauseState();
-  };
+  const host = document.getElementById('modal')!;
+  activeMiniGameCleanup = openArrivalFinalTest(host, {
+    state,
+    route,
+    onPlayWord: (text, npcName, pace) => {
+      void auditionVoiceLine({ text, lang: route.lang, npc: npcName, coach: 'PLATFORM', pace: pace ?? 0.92 });
+    },
+    onOpenPostcard: () => openPostcard(),
+    onBoardAnother: () => {
+      closeMiniGame();
+      showDeparture();
+    },
+    onKeepRiding: () => {
+      closeMiniGame();
+    },
+    onComplete: (passed, total) => {
+      state.xp = (state.xp ?? 0) + passed * 30;
+      saveState(state);
+      updateSkillsBtn();
+      toast(`🏁 Arrival test done! ${passed}/${total} recalled cold (+${passed * 30} XP)!`);
+    },
+  });
   sound?.stampThud();
 }
 
