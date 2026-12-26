@@ -1,0 +1,879 @@
+{
+  "amit_down_idle": {
+    "file": "sprites/amit_down_idle.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      77,
+      84,
+      313,
+      682
+    ]
+  },
+  "amit_down_a": {
+    "file": "sprites/amit_down_a.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      74,
+      114,
+      307,
+      662
+    ]
+  },
+  "amit_down_b": {
+    "file": "sprites/amit_down_b.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      396,
+      115,
+      631,
+      662
+    ]
+  },
+  "amit_up_a": {
+    "file": "sprites/amit_up_a.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      714,
+      115,
+      940,
+      660
+    ]
+  },
+  "amit_up_b": {
+    "file": "sprites/amit_up_b.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      1044,
+      115,
+      1271,
+      660
+    ]
+  },
+  "amit_right_a": {
+    "file": "sprites/amit_right_a.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      377,
+      91,
+      652,
+      677
+    ]
+  },
+  "amit_right_pass": {
+    "file": "sprites/amit_right_pass.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      699,
+      88,
+      939,
+      682
+    ]
+  },
+  "amit_right_b": {
+    "file": "sprites/amit_right_b.png",
+    "w": 220,
+    "h": 260,
+    "raw_box": [
+      1001,
+      92,
+      1251,
+      680
+    ]
+  },
+  "ajji_seated": {
+    "file": "sprites/ajji_seated.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      131,
+      135,
+      387,
+      681
+    ]
+  },
+  "chai_right_a": {
+    "file": "sprites/chai_right_a.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      514,
+      80,
+      835,
+      670
+    ]
+  },
+  "chai_right_b": {
+    "file": "sprites/chai_right_b.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      917,
+      80,
+      1256,
+      677
+    ]
+  },
+  "tte_stand": {
+    "file": "sprites/tte_stand.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      136,
+      108,
+      421,
+      650
+    ]
+  },
+  "uncle_selfie": {
+    "file": "sprites/uncle_selfie.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      529,
+      163,
+      820,
+      650
+    ]
+  },
+  "uncle_negotiator": {
+    "file": "sprites/uncle_negotiator.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      911,
+      159,
+      1210,
+      650
+    ]
+  },
+  "card_squad": {
+    "file": "sprites/card_squad.png",
+    "w": 460,
+    "h": 280,
+    "raw_box": [
+      117,
+      177,
+      1034,
+      840
+    ]
+  },
+  "sardarji_seated": {
+    "file": "sprites/sardarji_seated.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      140,
+      138,
+      426,
+      635
+    ]
+  },
+  "tolly_buff": {
+    "file": "sprites/tolly_buff.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      524,
+      135,
+      823,
+      635
+    ]
+  },
+  "head_cook": {
+    "file": "sprites/head_cook.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      888,
+      127,
+      1283,
+      636
+    ]
+  },
+  "bengali_didi": {
+    "file": "sprites/bengali_didi.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      184,
+      133,
+      429,
+      659
+    ]
+  },
+  "snack_aunty": {
+    "file": "sprites/snack_aunty.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      515,
+      136,
+      855,
+      660
+    ]
+  },
+  "charging_raja": {
+    "file": "sprites/charging_raja.png",
+    "w": 240,
+    "h": 270,
+    "raw_box": [
+      898,
+      123,
+      1165,
+      666
+    ]
+  },
+  "v5_sprites": {
+    "family_parents_kid": {
+      "file": "sprites/family_parents_kid.png",
+      "w": 309,
+      "h": 280,
+      "bytes": 129719,
+      "raw_box": [
+        171,
+        86,
+        891,
+        735
+      ],
+      "sheet": "Gemini_Generated_Image_18c7f0ec035e6ab8.png",
+      "anim": true
+    },
+    "kids_window_duo": {
+      "file": "sprites/kids_window_duo.png",
+      "w": 316,
+      "h": 280,
+      "bytes": 111993,
+      "raw_box": [
+        1017,
+        130,
+        1698,
+        730
+      ],
+      "sheet": "Gemini_Generated_Image_18c7f0ec035e6ab8.png",
+      "anim": true
+    },
+    "baby_grandpa": {
+      "file": "sprites/baby_grandpa.png",
+      "w": 202,
+      "h": 280,
+      "bytes": 87766,
+      "raw_box": [
+        1963,
+        85,
+        2426,
+        739
+      ],
+      "sheet": "Gemini_Generated_Image_18c7f0ec035e6ab8.png",
+      "anim": true
+    },
+    "newlywed_couple": {
+      "file": "sprites/newlywed_couple.png",
+      "w": 178,
+      "h": 280,
+      "bytes": 83761,
+      "raw_box": [
+        301,
+        791,
+        711,
+        1454
+      ],
+      "sheet": "Gemini_Generated_Image_18c7f0ec035e6ab8.png",
+      "anim": true
+    },
+    "school_boys_duo": {
+      "file": "sprites/school_boys_duo.png",
+      "w": 317,
+      "h": 280,
+      "bytes": 142248,
+      "raw_box": [
+        1036,
+        870,
+        1674,
+        1431
+      ],
+      "sheet": "Gemini_Generated_Image_18c7f0ec035e6ab8.png",
+      "anim": true
+    },
+    "classical_musician": {
+      "file": "sprites/classical_musician.png",
+      "w": 152,
+      "h": 280,
+      "bytes": 58370,
+      "raw_box": [
+        2045,
+        791,
+        2393,
+        1455
+      ],
+      "sheet": "Gemini_Generated_Image_18c7f0ec035e6ab8.png",
+      "anim": true
+    },
+    "guitar_backpacker": {
+      "file": "sprites/guitar_backpacker.png",
+      "w": 221,
+      "h": 280,
+      "bytes": 92641,
+      "raw_box": [
+        316,
+        87,
+        820,
+        732
+      ],
+      "sheet": "Gemini_Generated_Image_9c79ddaec13fefa3.png",
+      "anim": true
+    },
+    "kashmiri_shawl_uncle": {
+      "file": "sprites/kashmiri_shawl_uncle.png",
+      "w": 175,
+      "h": 280,
+      "bytes": 70291,
+      "raw_box": [
+        1141,
+        65,
+        1546,
+        732
+      ],
+      "sheet": "Gemini_Generated_Image_9c79ddaec13fefa3.png",
+      "anim": true
+    },
+    "rajasthani_dadi": {
+      "file": "sprites/rajasthani_dadi.png",
+      "w": 180,
+      "h": 280,
+      "bytes": 88485,
+      "raw_box": [
+        1950,
+        89,
+        2354,
+        732
+      ],
+      "sheet": "Gemini_Generated_Image_9c79ddaec13fefa3.png",
+      "anim": true
+    },
+    "jhalmuri_seller": {
+      "file": "sprites/jhalmuri_seller.png",
+      "w": 143,
+      "h": 280,
+      "bytes": 58396,
+      "raw_box": [
+        437,
+        794,
+        759,
+        1451
+      ],
+      "sheet": "Gemini_Generated_Image_9c79ddaec13fefa3.png",
+      "anim": true
+    },
+    "cricketer_kid": {
+      "file": "sprites/cricketer_kid.png",
+      "w": 170,
+      "h": 280,
+      "bytes": 57224,
+      "raw_box": [
+        1146,
+        795,
+        1532,
+        1450
+      ],
+      "sheet": "Gemini_Generated_Image_9c79ddaec13fefa3.png",
+      "anim": true
+    },
+    "sleepy_techie": {
+      "file": "sprites/sleepy_techie.png",
+      "w": 146,
+      "h": 280,
+      "bytes": 53778,
+      "raw_box": [
+        2016,
+        798,
+        2342,
+        1451
+      ],
+      "sheet": "Gemini_Generated_Image_9c79ddaec13fefa3.png",
+      "anim": true
+    },
+    "meme_binod": {
+      "file": "sprites/meme_binod.png",
+      "w": 223,
+      "h": 280,
+      "bytes": 85267,
+      "raw_box": [
+        308,
+        117,
+        795,
+        735
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d (1).png",
+      "anim": true
+    },
+    "meme_babubhaiya": {
+      "file": "sprites/meme_babubhaiya.png",
+      "w": 172,
+      "h": 280,
+      "bytes": 66740,
+      "raw_box": [
+        1165,
+        95,
+        1547,
+        734
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d (1).png",
+      "anim": true
+    },
+    "meme_landkarade": {
+      "file": "sprites/meme_landkarade.png",
+      "w": 172,
+      "h": 280,
+      "bytes": 64434,
+      "raw_box": [
+        2001,
+        79,
+        2392,
+        735
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d (1).png",
+      "anim": true
+    },
+    "meme_jalebifafda": {
+      "file": "sprites/meme_jalebifafda.png",
+      "w": 177,
+      "h": 280,
+      "bytes": 63258,
+      "raw_box": [
+        379,
+        802,
+        780,
+        1454
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d (1).png",
+      "anim": true
+    },
+    "meme_addadada": {
+      "file": "sprites/meme_addadada.png",
+      "w": 171,
+      "h": 280,
+      "bytes": 61178,
+      "raw_box": [
+        1175,
+        803,
+        1562,
+        1454
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d (1).png",
+      "anim": true
+    },
+    "meme_systumm": {
+      "file": "sprites/meme_systumm.png",
+      "w": 162,
+      "h": 280,
+      "bytes": 54596,
+      "raw_box": [
+        2008,
+        786,
+        2382,
+        1454
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d (1).png",
+      "anim": true
+    },
+    "meme_nesamani": {
+      "file": "sprites/meme_nesamani.png",
+      "w": 212,
+      "h": 280,
+      "bytes": 66074,
+      "raw_box": [
+        305,
+        75,
+        800,
+        739
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d.png",
+      "anim": false
+    },
+    "meme_brahmi": {
+      "file": "sprites/meme_brahmi.png",
+      "w": 177,
+      "h": 280,
+      "bytes": 61356,
+      "raw_box": [
+        1155,
+        73,
+        1564,
+        739
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d.png",
+      "anim": false
+    },
+    "meme_munduhero": {
+      "file": "sprites/meme_munduhero.png",
+      "w": 208,
+      "h": 280,
+      "bytes": 68059,
+      "raw_box": [
+        1916,
+        78,
+        2399,
+        738
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d.png",
+      "anim": false
+    },
+    "meme_peakblr": {
+      "file": "sprites/meme_peakblr.png",
+      "w": 241,
+      "h": 280,
+      "bytes": 92739,
+      "raw_box": [
+        258,
+        844,
+        774,
+        1448
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d.png",
+      "anim": false
+    },
+    "meme_bihu": {
+      "file": "sprites/meme_bihu.png",
+      "w": 174,
+      "h": 280,
+      "bytes": 66352,
+      "raw_box": [
+        1153,
+        799,
+        1548,
+        1453
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d.png",
+      "anim": false
+    },
+    "meme_chicha": {
+      "file": "sprites/meme_chicha.png",
+      "w": 218,
+      "h": 280,
+      "bytes": 85725,
+      "raw_box": [
+        1913,
+        830,
+        2392,
+        1453
+      ],
+      "sheet": "Gemini_Generated_Image_5b956563df98d60d.png",
+      "anim": false
+    }
+  },
+  "v5_anim_frames": {
+    "family_parents_kid": {
+      "frames": [
+        "sprites/anim/family_parents_kid_f0.png",
+        "sprites/anim/family_parents_kid_f1.png",
+        "sprites/anim/family_parents_kid_f2.png"
+      ],
+      "w": 258,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_2b4ed1920764ab22.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 255902
+    },
+    "kids_window_duo": {
+      "frames": [
+        "sprites/anim/kids_window_duo_f0.png",
+        "sprites/anim/kids_window_duo_f1.png",
+        "sprites/anim/kids_window_duo_f2.png"
+      ],
+      "w": 254,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_2b4ed1920764ab22.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 224306
+    },
+    "baby_grandpa": {
+      "frames": [
+        "sprites/anim/baby_grandpa_f0.png",
+        "sprites/anim/baby_grandpa_f1.png",
+        "sprites/anim/baby_grandpa_f2.png"
+      ],
+      "w": 176,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_2b4ed1920764ab22.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 172716
+    },
+    "newlywed_couple": {
+      "frames": [
+        "sprites/anim/newlywed_couple_f0.png",
+        "sprites/anim/newlywed_couple_f1.png",
+        "sprites/anim/newlywed_couple_f2.png"
+      ],
+      "w": 150,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_2b4ed1920764ab22.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 171543
+    },
+    "school_boys_duo": {
+      "frames": [
+        "sprites/anim/school_boys_duo_f0.png",
+        "sprites/anim/school_boys_duo_f1.png",
+        "sprites/anim/school_boys_duo_f2.png"
+      ],
+      "w": 254,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_2b4ed1920764ab22.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 284466
+    },
+    "classical_musician": {
+      "frames": [
+        "sprites/anim/classical_musician_f0.png",
+        "sprites/anim/classical_musician_f1.png",
+        "sprites/anim/classical_musician_f2.png"
+      ],
+      "w": 138,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_2b4ed1920764ab22.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 124531
+    },
+    "guitar_backpacker": {
+      "frames": [
+        "sprites/anim/guitar_backpacker_f0.png",
+        "sprites/anim/guitar_backpacker_f1.png",
+        "sprites/anim/guitar_backpacker_f2.png"
+      ],
+      "w": 190,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_44f6e3f6e12f5b66.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 176624
+    },
+    "kashmiri_shawl_uncle": {
+      "frames": [
+        "sprites/anim/kashmiri_shawl_uncle_f0.png",
+        "sprites/anim/kashmiri_shawl_uncle_f1.png",
+        "sprites/anim/kashmiri_shawl_uncle_f2.png"
+      ],
+      "w": 150,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_44f6e3f6e12f5b66.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 141022
+    },
+    "rajasthani_dadi": {
+      "frames": [
+        "sprites/anim/rajasthani_dadi_f0.png",
+        "sprites/anim/rajasthani_dadi_f1.png",
+        "sprites/anim/rajasthani_dadi_f2.png"
+      ],
+      "w": 156,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_44f6e3f6e12f5b66.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 167753
+    },
+    "jhalmuri_seller": {
+      "frames": [
+        "sprites/anim/jhalmuri_seller_f0.png",
+        "sprites/anim/jhalmuri_seller_f1.png",
+        "sprites/anim/jhalmuri_seller_f2.png"
+      ],
+      "w": 136,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_44f6e3f6e12f5b66.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 113295
+    },
+    "cricketer_kid": {
+      "frames": [
+        "sprites/anim/cricketer_kid_f0.png",
+        "sprites/anim/cricketer_kid_f1.png",
+        "sprites/anim/cricketer_kid_f2.png"
+      ],
+      "w": 152,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_44f6e3f6e12f5b66.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 117106
+    },
+    "sleepy_techie": {
+      "frames": [
+        "sprites/anim/sleepy_techie_f0.png",
+        "sprites/anim/sleepy_techie_f1.png",
+        "sprites/anim/sleepy_techie_f2.png"
+      ],
+      "w": 146,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_44f6e3f6e12f5b66.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 113427
+    },
+    "meme_binod": {
+      "frames": [
+        "sprites/anim/meme_binod_f0.png",
+        "sprites/anim/meme_binod_f1.png",
+        "sprites/anim/meme_binod_f2.png"
+      ],
+      "w": 188,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_b932894a971d4b0f.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 164714
+    },
+    "meme_babubhaiya": {
+      "frames": [
+        "sprites/anim/meme_babubhaiya_f0.png",
+        "sprites/anim/meme_babubhaiya_f1.png",
+        "sprites/anim/meme_babubhaiya_f2.png"
+      ],
+      "w": 170,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_b932894a971d4b0f.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 133373
+    },
+    "meme_landkarade": {
+      "frames": [
+        "sprites/anim/meme_landkarade_f0.png",
+        "sprites/anim/meme_landkarade_f1.png",
+        "sprites/anim/meme_landkarade_f2.png"
+      ],
+      "w": 154,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_b932894a971d4b0f.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 124685
+    },
+    "meme_jalebifafda": {
+      "frames": [
+        "sprites/anim/meme_jalebifafda_f0.png",
+        "sprites/anim/meme_jalebifafda_f1.png",
+        "sprites/anim/meme_jalebifafda_f2.png"
+      ],
+      "w": 214,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_b932894a971d4b0f.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 129830
+    },
+    "meme_addadada": {
+      "frames": [
+        "sprites/anim/meme_addadada_f0.png",
+        "sprites/anim/meme_addadada_f1.png",
+        "sprites/anim/meme_addadada_f2.png"
+      ],
+      "w": 196,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_b932894a971d4b0f.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 121730
+    },
+    "meme_systumm": {
+      "frames": [
+        "sprites/anim/meme_systumm_f0.png",
+        "sprites/anim/meme_systumm_f1.png",
+        "sprites/anim/meme_systumm_f2.png"
+      ],
+      "w": 144,
+      "h": 220,
+      "fps": 3.5,
+      "source_gif": "Gemini_Generated_Gif_b932894a971d4b0f.gif",
+      "keyframes": [
+        0,
+        10,
+        20
+      ],
+      "total_bytes": 111211
+    }
+  }
+}

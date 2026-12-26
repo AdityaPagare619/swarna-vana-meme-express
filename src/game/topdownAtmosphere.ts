@@ -1,0 +1,873 @@
+/**
+ * Route-Reactive Atmosphere, Birds, Clouds, Passing Scenery & Interior Life
+ * for Swarna Vana Express Top-Down 3/4 World Engine.
+ *
+ * Biomes match the 6 route biomeKind values across all 10 routes:
+ *   'deccan' | 'ghats' | 'coast' | 'delta' | 'plains' | 'river'
+ */
+
+import { WORLD, COACHES } from './topdownLayout';
+import type { NpcPlacement, WindowDef, FanDef } from './topdownLayout';
+
+export type BiomeKind = 'deccan' | 'ghats' | 'coast' | 'delta' | 'plains' | 'river';
+
+export interface BiomePalette {
+  backdrop: string;
+  northTop: string;
+  northMid: string;
+  northRim: string;
+  southRim: string;
+  southMid: string;
+  southBot: string;
+  fieldA: string;
+  fieldB: string;
+  fieldC: string;
+  treeDark: string;
+  treeLight: string;
+  treeCrown: string;
+  treeStyle: 'acacia' | 'banyan' | 'coconut' | 'mustard' | 'paddy';
+  waterBand?: string;
+  rockColor: string;
+  hutRoof: string;
+}
+
+export const BIOME_PALETTES: Record<BiomeKind, BiomePalette> = {
+  deccan: {
+    backdrop: '#7d8a50',
+    northTop: '#8ba064',
+    northMid: '#9eb06e',
+    northRim: '#c7a974',
+    southRim: '#c2a470',
+    southMid: '#91a562',
+    southBot: '#6d8249',
+    fieldA: 'rgba(212,182,118,0.40)',
+    fieldB: 'rgba(104,138,70,0.36)',
+    fieldC: 'rgba(146,164,86,0.34)',
+    treeDark: '#4f7c46',
+    treeLight: '#68914b',
+    treeCrown: 'rgba(192,216,122,0.48)',
+    treeStyle: 'acacia',
+    rockColor: '#a89a87',
+    hutRoof: '#b95b3c',
+  },
+  ghats: {
+    backdrop: '#4e754a',
+    northTop: '#4e7b52',
+    northMid: '#64935e',
+    northRim: '#9d936c',
+    southRim: '#968b66',
+    southMid: '#568452',
+    southBot: '#3d633e',
+    fieldA: 'rgba(72,126,74,0.46)',
+    fieldB: 'rgba(98,148,84,0.40)',
+    fieldC: 'rgba(168,186,112,0.32)',
+    treeDark: '#2f613b',
+    treeLight: '#457a49',
+    treeCrown: 'rgba(154,198,116,0.46)',
+    treeStyle: 'banyan',
+    rockColor: '#7a7772',
+    hutRoof: '#a64d32',
+  },
+  coast: {
+    backdrop: '#5c8c72',
+    northTop: '#4b8f9e',
+    northMid: '#69b098',
+    northRim: '#e0c994',
+    southRim: '#dac28c',
+    southMid: '#5fa078',
+    southBot: '#3f7c5f',
+    fieldA: 'rgba(76,158,154,0.42)',
+    fieldB: 'rgba(116,174,108,0.38)',
+    fieldC: 'rgba(222,202,148,0.38)',
+    treeDark: '#2e6e48',
+    treeLight: '#468c5a',
+    treeCrown: 'rgba(174,218,128,0.45)',
+    treeStyle: 'coconut',
+    waterBand: 'rgba(62,142,164,0.52)',
+    rockColor: '#9c9586',
+    hutRoof: '#c25e38',
+  },
+  delta: {
+    backdrop: '#648f56',
+    northTop: '#6b9d68',
+    northMid: '#86b56e',
+    northRim: '#bfa972',
+    southRim: '#b8a26c',
+    southMid: '#76a862',
+    southBot: '#508048',
+    fieldA: 'rgba(128,182,92,0.42)',
+    fieldB: 'rgba(78,148,142,0.32)',
+    fieldC: 'rgba(172,200,104,0.36)',
+    treeDark: '#3c7344',
+    treeLight: '#589152',
+    treeCrown: 'rgba(196,226,130,0.48)',
+    treeStyle: 'paddy',
+    waterBand: 'rgba(84,158,162,0.34)',
+    rockColor: '#9a9284',
+    hutRoof: '#bc5a39',
+  },
+  plains: {
+    backdrop: '#989a4e',
+    northTop: '#c4b852',
+    northMid: '#b5b85c',
+    northRim: '#cfb074',
+    southRim: '#c8a86e',
+    southMid: '#9eb058',
+    southBot: '#7c8e42',
+    fieldA: 'rgba(232,200,72,0.45)',
+    fieldB: 'rgba(138,168,74,0.36)',
+    fieldC: 'rgba(218,176,92,0.36)',
+    treeDark: '#51793e',
+    treeLight: '#6c9248',
+    treeCrown: 'rgba(214,224,116,0.48)',
+    treeStyle: 'mustard',
+    rockColor: '#b0a084',
+    hutRoof: '#b86239',
+  },
+  river: {
+    backdrop: '#5c8c78',
+    northTop: '#5697a8',
+    northMid: '#77ad8e',
+    northRim: '#c9b482',
+    southRim: '#c2ad7c',
+    southMid: '#6ba074',
+    southBot: '#4a7a5c',
+    fieldA: 'rgba(74,152,172,0.45)',
+    fieldB: 'rgba(110,162,92,0.38)',
+    fieldC: 'rgba(182,196,120,0.32)',
+    treeDark: '#366e46',
+    treeLight: '#508a52',
+    treeCrown: 'rgba(176,216,128,0.46)',
+    treeStyle: 'banyan',
+    waterBand: 'rgba(66,144,174,0.48)',
+    rockColor: '#8d8c86',
+    hutRoof: '#b35536',
+  },
+};
+
+export interface DustMote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  alpha: number;
+  phase: number;
+}
+
+export interface SteamPuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  alpha: number;
+  tint?: string;
+}
+
+export interface BirdFlock {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  count: number;
+  scale: number;
+  flapPhase: number;
+  side: 'north' | 'south';
+}
+
+export interface DartingSparrow {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  flap: number;
+}
+
+export interface CloudShadow {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  speed: number;
+  alpha: number;
+}
+
+export interface AtmosphereState {
+  dustMotes: DustMote[];
+  steamPuffs: SteamPuff[];
+  flocks: BirdFlock[];
+  sparrows: DartingSparrow[];
+  clouds: CloudShadow[];
+  steamTimer: number;
+  sparrowTimer: number;
+}
+
+const INK = '#33241a';
+
+function hash(i: number, salt = 0): number {
+  let n = Math.imul(i | 0, 374761393) + Math.imul(salt | 0, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+export function createAtmosphereState(): AtmosphereState {
+  const xMin = COACHES[0].x0;
+  const xMax = COACHES[COACHES.length - 1].x1;
+  const span = xMax - xMin;
+
+  const dustMotes: DustMote[] = Array.from({ length: 44 }, (_, i) => ({
+    x: xMin + 60 + Math.random() * (span - 120),
+    y: 158 + Math.random() * 310,
+    vx: 10 + Math.random() * 14,
+    vy: (Math.random() - 0.5) * 6,
+    r: 1.2 + Math.random() * 2.2,
+    alpha: 0.18 + Math.random() * 0.42,
+    phase: i * 0.7,
+  }));
+
+  const flocks: BirdFlock[] = [
+    { x: 900, y: -18, vx: 62, vy: 2, count: 6, scale: 1.0, flapPhase: 0.2, side: 'north' },
+    { x: 2400, y: 26, vx: 54, vy: -1.5, count: 5, scale: 0.9, flapPhase: 1.7, side: 'north' },
+    { x: 3500, y: 650, vx: -58, vy: 1.2, count: 7, scale: 1.1, flapPhase: 3.1, side: 'south' },
+    { x: 1600, y: 695, vx: 48, vy: -2, count: 4, scale: 0.85, flapPhase: 4.5, side: 'south' },
+  ];
+
+  const clouds: CloudShadow[] = [
+    { x: 400, y: 120, rx: 280, ry: 130, speed: 18, alpha: 0.085 },
+    { x: 1850, y: 380, rx: 360, ry: 160, speed: 14, alpha: 0.075 },
+    { x: 3100, y: 210, rx: 310, ry: 140, speed: 21, alpha: 0.08 },
+    { x: 4100, y: 540, rx: 290, ry: 135, speed: 16, alpha: 0.07 },
+  ];
+
+  return {
+    dustMotes,
+    steamPuffs: [],
+    flocks,
+    sparrows: [],
+    clouds,
+    steamTimer: 0,
+    sparrowTimer: 2.2,
+  };
+}
+
+export function stepAtmosphere(
+  atm: AtmosphereState,
+  dt: number,
+  t: number,
+  hawker: { x: number; y: number; dir: number },
+  haltActive: boolean,
+): void {
+  const xMin = COACHES[0].x0;
+  const xMax = COACHES[COACHES.length - 1].x1;
+  const pcX0 = COACHES[4].x0;
+
+  // Steam wisps from Chai Wallah kettle, Pantry samovar, cook pan & platform chai stall
+  atm.steamTimer += dt;
+  if (atm.steamTimer > 0.12) {
+    atm.steamTimer = 0;
+    // Chai Wallah brass kettle
+    atm.steamPuffs.push({
+      x: hawker.x + hawker.dir * 38 + (Math.random() - 0.5) * 4,
+      y: hawker.y - 34,
+      vx: -14 + Math.random() * 6,
+      vy: -25 - Math.random() * 14,
+      r: 4 + Math.random() * 3,
+      alpha: 0.58,
+    });
+    // Pantry Car giant brass samovar
+    atm.steamPuffs.push({
+      x: pcX0 + 180 + 92 + (Math.random() - 0.5) * 14,
+      y: WORLD.floorTop + 82,
+      vx: -10 + Math.random() * 10,
+      vy: -28 - Math.random() * 14,
+      r: 6 + Math.random() * 5,
+      alpha: 0.45,
+    });
+    // Pantry Head Cook wok/pan
+    atm.steamPuffs.push({
+      x: pcX0 + 480 + (Math.random() - 0.5) * 20,
+      y: WORLD.floorTop + 78,
+      vx: -8 + Math.random() * 16,
+      vy: -22 - Math.random() * 10,
+      r: 5 + Math.random() * 4,
+      alpha: 0.36,
+      tint: 'rgba(255,244,218,',
+    });
+    // Platform Chai Stall steam when halted
+    if (haltActive) {
+      atm.steamPuffs.push({
+        x: 3860 + (Math.random() - 0.5) * 18,
+        y: WORLD.platformTop + 62,
+        vx: -8 + Math.random() * 16,
+        vy: -26 - Math.random() * 12,
+        r: 5 + Math.random() * 4,
+        alpha: 0.48,
+      });
+    }
+  }
+  for (let i = atm.steamPuffs.length - 1; i >= 0; i--) {
+    const s = atm.steamPuffs[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.r += 9.5 * dt;
+    s.alpha -= 0.44 * dt;
+    if (s.alpha <= 0) atm.steamPuffs.splice(i, 1);
+  }
+
+  // Golden floating dust motes inside coach sunbeams
+  for (const d of atm.dustMotes) {
+    d.x += d.vx * dt;
+    d.y += (d.vy + Math.sin(t * 1.4 + d.phase) * 5) * dt;
+    if (d.x > xMax) d.x = xMin;
+    if (d.y < 148 || d.y > 470) d.vy *= -1;
+  }
+
+  // V-formation flocks soaring smoothly across north & south countryside
+  for (const fl of atm.flocks) {
+    fl.x += fl.vx * dt;
+    fl.y += Math.sin(t * 0.7 + fl.flapPhase) * 4 * dt;
+    fl.flapPhase += dt * (6.2 + fl.scale * 1.2);
+    if (fl.vx > 0 && fl.x > WORLD.width + 260) {
+      fl.x = -240;
+      fl.y = fl.side === 'north' ? -40 + Math.random() * 76 : WORLD.southTrackTop + 46 + Math.random() * 110;
+    } else if (fl.vx < 0 && fl.x < -260) {
+      fl.x = WORLD.width + 240;
+      fl.y = fl.side === 'north' ? -40 + Math.random() * 76 : WORLD.southTrackTop + 46 + Math.random() * 110;
+    }
+  }
+
+  // Occasional sparrows darting off overhead wires when train rushes past
+  if (!haltActive) {
+    atm.sparrowTimer -= dt;
+    if (atm.sparrowTimer <= 0) {
+      atm.sparrowTimer = 2.6 + Math.random() * 3.8;
+      const baseX = xMin + Math.random() * (xMax - xMin);
+      const count = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < count; i++) {
+        atm.sparrows.push({
+          x: baseX + (Math.random() - 0.5) * 40,
+          y: WORLD.northTrackBottom - 62 + (Math.random() - 0.5) * 14,
+          vx: -110 - Math.random() * 90,
+          vy: -36 - Math.random() * 44,
+          life: 0,
+          maxLife: 1.5 + Math.random() * 1.1,
+          flap: Math.random() * Math.PI * 2,
+        });
+      }
+    }
+  }
+  for (let i = atm.sparrows.length - 1; i >= 0; i--) {
+    const sp = atm.sparrows[i];
+    sp.life += dt;
+    sp.x += sp.vx * dt;
+    sp.y += sp.vy * dt;
+    sp.vy -= 14 * dt;
+    sp.flap += dt * 18;
+    if (sp.life >= sp.maxLife) atm.sparrows.splice(i, 1);
+  }
+
+  // Drifting golden-hour clouds
+  for (const c of atm.clouds) {
+    c.x += c.speed * dt;
+    if (c.x - c.rx > WORLD.width + 200) {
+      c.x = -c.rx - 180;
+    }
+  }
+}
+
+export function drawOutsideLandscape(
+  ctx: CanvasRenderingContext2D,
+  visX0: number,
+  visX1: number,
+  scroll: number,
+  t: number,
+  biomeKind: BiomeKind,
+  ballastPattern: CanvasPattern | null,
+  showSouthBand: boolean,
+): void {
+  const pal = BIOME_PALETTES[biomeKind] || BIOME_PALETTES.deccan;
+  const x0 = Math.floor(visX0 - 400);
+  const x1 = Math.ceil(visX1 + 400);
+
+  const drawBand = (yStart: number, yEnd: number, side: 'north' | 'south') => {
+    const grad = ctx.createLinearGradient(0, yStart, 0, yEnd);
+    if (side === 'north') {
+      grad.addColorStop(0, pal.northTop);
+      grad.addColorStop(0.55, pal.northMid);
+      grad.addColorStop(1, pal.northRim);
+    } else {
+      grad.addColorStop(0, pal.southRim);
+      grad.addColorStop(0.35, pal.southMid);
+      grad.addColorStop(1, pal.southBot);
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(x0, yStart, x1 - x0, yEnd - yStart);
+
+    // Optional glistening river / coast backwater ribbon
+    if (pal.waterBand) {
+      const wy = side === 'north' ? yStart + 4 : yEnd - 72;
+      const wh = 48;
+      ctx.fillStyle = pal.waterBand;
+      ctx.fillRect(x0, wy, x1 - x0, wh);
+      ctx.strokeStyle = 'rgba(255,252,235,0.28)';
+      ctx.lineWidth = 2;
+      for (let wx = Math.floor((x0 + scroll * 0.5) / 140) * 140 - scroll * 0.5; wx < x1; wx += 140) {
+        ctx.beginPath();
+        ctx.moveTo(wx, wy + 18 + Math.sin(t * 2 + wx * 0.01) * 4);
+        ctx.lineTo(wx + 44, wy + 18 + Math.sin(t * 2 + wx * 0.01) * 4);
+        ctx.stroke();
+      }
+    }
+
+    // Patchwork fields, trees, huts, hay bales, grazing silhouettes, wildflowers
+    const tileW = 240;
+    const off = scroll * 0.92;
+    const i0 = Math.floor((x0 + off) / tileW) - 1;
+    const i1 = Math.ceil((x1 + off) / tileW) + 1;
+    for (let i = i0; i <= i1; i++) {
+      const sx = i * tileW - off;
+      const r = hash(i, side === 'north' ? 11 : 29);
+      const h = yEnd - yStart;
+      ctx.fillStyle = r < 0.35 ? pal.fieldA : (r < 0.7 ? pal.fieldB : pal.fieldC);
+      rr(ctx, sx + 8, yStart + (side === 'north' ? 6 : 26), tileW - 18, Math.max(20, h - 38), 8);
+      ctx.fill();
+
+      // Occasional wildflower tufts
+      if (hash(i, side === 'north' ? 41 : 43) > 0.45) {
+        const fx = sx + 28 + hash(i, 47) * 170;
+        const fy = side === 'north' ? yStart + 36 + hash(i, 49) * 24 : yStart + 68 + hash(i, 51) * 54;
+        const wfCol = biomeKind === 'plains' ? '#f7d94a' : '#f7d3a2';
+        ctx.fillStyle = wfCol;
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.arc(fx + k * 6 - 9, fy + (k % 2 ? 4 : -2), 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Occasional village terracotta hut (small storybook overhead roof)
+      if (hash(i, side === 'north' ? 61 : 67) > 0.82) {
+        const hx = sx + 60 + hash(i, 71) * 100;
+        const hy = side === 'north' ? yStart + 18 : yEnd - 86;
+        ctx.fillStyle = 'rgba(30,22,14,0.22)';
+        rr(ctx, hx + 5, hy + 5, 42, 30, 4);
+        ctx.fill();
+        ctx.fillStyle = pal.hutRoof;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        rr(ctx, hx, hy, 42, 30, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Ridge beam
+        ctx.strokeStyle = 'rgba(255,236,196,0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(hx + 3, hy + 15);
+        ctx.lineTo(hx + 39, hy + 15);
+        ctx.stroke();
+      } else if (hash(i, side === 'north' ? 73 : 79) > 0.72) {
+        // Stacked golden hay bales
+        const bx = sx + 120 + hash(i, 83) * 60;
+        const by = side === 'north' ? yStart + 34 : yEnd - 72;
+        ctx.fillStyle = '#d4aa4c';
+        ctx.strokeStyle = 'rgba(51,36,26,0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(bx, by, 8.5, 0, Math.PI * 2);
+        ctx.arc(bx + 11, by + 3, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Occasional distant grazing cow/buffalo silhouette
+      if (hash(i, side === 'north' ? 89 : 97) > 0.84) {
+        const gx = sx + 55 + hash(i, 103) * 120;
+        const gy = side === 'north' ? yStart + 28 : yEnd - 96;
+        ctx.fillStyle = 'rgba(58,48,38,0.46)';
+        ctx.beginPath();
+        ctx.ellipse(gx, gy, 7.5, 4, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(gx + 7, gy - 1, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Boulder / stone patch
+      if (hash(i, side === 'north' ? 7 : 53) > 0.65) {
+        const bx = sx + 50 + hash(i, 3) * 140;
+        const by = side === 'north' ? yStart + 26 + hash(i, 4) * 32 : yStart + 62 + hash(i, 5) * 44;
+        ctx.fillStyle = pal.rockColor;
+        ctx.strokeStyle = 'rgba(51,36,26,0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 13 + hash(i, 9) * 11, 8 + hash(i, 10) * 6, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Biome-specific top-down tree canopy
+      const treeProb = hash(i, side === 'north' ? 101 : 202);
+      if (treeProb > 0.28) {
+        const tx = sx + 30 + hash(i, 17) * 180;
+        const ty = side === 'north' ? yStart + 28 + hash(i, 19) * 28 : yEnd - 44 - hash(i, 23) * 32;
+        const rad = 18 + hash(i, 31) * 14;
+        const sway = Math.sin(t * 2.3 + i) * 1.6;
+        ctx.fillStyle = 'rgba(34,46,24,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(tx + 8, ty + 6, rad * 1.05, rad * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (pal.treeStyle === 'coconut') {
+          // Starburst coconut palm fronds from above!
+          ctx.save();
+          ctx.translate(tx + sway, ty);
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 1.4;
+          for (let f = 0; f < 7; f++) {
+            const ang = (f * Math.PI * 2) / 7 + (i % 3) * 0.3;
+            ctx.save();
+            ctx.rotate(ang);
+            ctx.fillStyle = f % 2 === 0 ? pal.treeDark : pal.treeLight;
+            ctx.beginPath();
+            ctx.ellipse(rad * 0.56, 0, rad * 0.62, rad * 0.19, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.fillStyle = '#5c3c22';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = treeProb > 0.72 ? pal.treeDark : pal.treeLight;
+          ctx.strokeStyle = 'rgba(42,32,20,0.62)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(tx + sway, ty, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = pal.treeCrown;
+          ctx.beginPath();
+          ctx.arc(tx + sway - rad * 0.26, ty - rad * 0.24, rad * 0.46, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Yellow/black distance mileposts streaking along north shoulder
+    if (side === 'north') {
+      const mpPitch = 820;
+      const mpOff = scroll * 1.0;
+      const m0 = Math.floor((x0 + mpOff) / mpPitch) - 1;
+      const m1 = Math.ceil((x1 + mpOff) / mpPitch) + 1;
+      for (let m = m0; m <= m1; m++) {
+        const mx = m * mpPitch - mpOff;
+        const my = WORLD.northTrackBottom - 56;
+        ctx.fillStyle = '#f2c230';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.4;
+        rr(ctx, mx, my, 18, 13, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.font = '800 7.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(Math.abs(m * 2 + 12)), mx + 9, my + 7);
+      }
+    }
+  };
+
+  drawBand(-220, WORLD.northTrackBottom, 'north');
+  if (showSouthBand) {
+    drawBand(WORLD.southTrackTop, WORLD.height + 240, 'south');
+  }
+
+  // Ballast beds
+  ctx.save();
+  ctx.translate(-(scroll % 128), 0);
+  if (ballastPattern) {
+    ctx.fillStyle = ballastPattern;
+    ctx.fillRect(x0 - 128, WORLD.northTrackBottom - 46, x1 - x0 + 384, 54);
+    if (showSouthBand) {
+      ctx.fillRect(x0 - 128, WORLD.southTrackTop - 6, x1 - x0 + 384, 58);
+    }
+  }
+  ctx.restore();
+
+  // Embankment ink divider lines
+  ctx.strokeStyle = 'rgba(51,36,26,0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x0, WORLD.northTrackBottom - 46);
+  ctx.lineTo(x1, WORLD.northTrackBottom - 46);
+  if (showSouthBand) {
+    ctx.moveTo(x0, WORLD.southTrackTop + 52);
+    ctx.lineTo(x1, WORLD.southTrackTop + 52);
+  }
+  ctx.stroke();
+
+  // Sleepers (concrete/wood ties)
+  const sleeperPitch = 34;
+  const sOff = scroll % sleeperPitch;
+  const sx0 = Math.floor((x0 + sOff) / sleeperPitch) * sleeperPitch - sOff;
+  ctx.fillStyle = '#5a4636';
+  ctx.strokeStyle = 'rgba(34,24,16,0.45)';
+  ctx.lineWidth = 1;
+  for (let x = sx0; x <= x1; x += sleeperPitch) {
+    ctx.fillRect(x, WORLD.northTrackBottom - 40, 10, 44);
+    if (showSouthBand) {
+      ctx.fillRect(x, WORLD.southTrackTop - 2, 10, 44);
+    }
+  }
+
+  // Gleaming steel rails
+  const drawRail = (ry: number) => {
+    ctx.fillStyle = '#4e555c';
+    ctx.fillRect(x0, ry - 2, x1 - x0, 5);
+    ctx.fillStyle = '#cfd5db';
+    ctx.fillRect(x0, ry - 1, x1 - x0, 2);
+  };
+  drawRail(WORLD.northTrackBottom - 31);
+  drawRail(WORLD.northTrackBottom - 9);
+  if (showSouthBand) {
+    drawRail(WORLD.southTrackTop + 9);
+    drawRail(WORLD.southTrackTop + 31);
+  }
+}
+
+export function drawClouds(ctx: CanvasRenderingContext2D, clouds: CloudShadow[]): void {
+  ctx.save();
+  for (const c of clouds) {
+    const grad = ctx.createRadialGradient(c.x, c.y, c.rx * 0.2, c.x, c.y, c.rx);
+    grad.addColorStop(0, `rgba(28,34,22,${c.alpha})`);
+    grad.addColorStop(1, 'rgba(28,34,22,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function drawBirds(ctx: CanvasRenderingContext2D, flocks: BirdFlock[], sparrows: DartingSparrow[]): void {
+  ctx.save();
+  // Soaring V-formation flocks with soft ground shadows below them
+  for (const fl of flocks) {
+    const dir = fl.vx >= 0 ? 1 : -1;
+    for (let i = 0; i < fl.count; i++) {
+      const side = i === 0 ? 0 : (i % 2 === 0 ? -1 : 1);
+      const rank = Math.ceil(i / 2);
+      const bx = fl.x - dir * rank * 18 * fl.scale;
+      const by = fl.y + side * rank * 11 * fl.scale;
+      const wing = Math.sin(fl.flapPhase + i * 0.7) * 5.2 * fl.scale;
+      const s = 7.5 * fl.scale;
+
+      // Soft ground shadow offset south-east
+      ctx.strokeStyle = 'rgba(26,22,16,0.18)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(bx + 18 - s, by + 22 + wing * 0.6);
+      ctx.quadraticCurveTo(bx + 18, by + 20, bx + 18 + s, by + 22 + wing * 0.6);
+      ctx.stroke();
+
+      // Bird crisp dark-ink silhouette
+      ctx.strokeStyle = '#2d2219';
+      ctx.lineWidth = 2.0 * fl.scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx - s, by + wing);
+      ctx.quadraticCurveTo(bx - s * 0.35, by - 3 * fl.scale, bx, by);
+      ctx.quadraticCurveTo(bx + s * 0.35, by - 3 * fl.scale, bx + s, by + wing);
+      ctx.stroke();
+    }
+  }
+
+  // Darting sparrows startled off overhead wires
+  for (const sp of sparrows) {
+    const alpha = Math.max(0, 1 - sp.life / sp.maxLife);
+    const wing = Math.sin(sp.flap) * 4;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#4a3525';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(sp.x - 5, sp.y + wing);
+    ctx.lineTo(sp.x, sp.y);
+    ctx.lineTo(sp.x + 5, sp.y + wing);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawPassingPolesAndWires(
+  ctx: CanvasRenderingContext2D,
+  visX0: number,
+  visX1: number,
+  scroll: number,
+  t: number,
+  haltActive: boolean,
+): void {
+  const pitch = 520;
+  const off = scroll * 1.15;
+  const i0 = Math.floor((visX0 + off) / pitch) - 1;
+  const i1 = Math.ceil((visX1 + off) / pitch) + 1;
+
+  // Overhead catenary wire line sweeping faintly across north track
+  ctx.save();
+  ctx.strokeStyle = 'rgba(40,46,52,0.42)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(visX0 - 120, WORLD.northTrackBottom - 62);
+  ctx.lineTo(visX1 + 120, WORLD.northTrackBottom - 62);
+  ctx.stroke();
+
+  for (let i = i0; i <= i1; i++) {
+    const px = i * pitch - off;
+    ctx.fillStyle = '#4a5258';
+    ctx.fillRect(px, WORLD.northTrackBottom - 70, 8, 28);
+    // Red/cream warning stripes
+    ctx.fillStyle = '#d94f2b';
+    ctx.fillRect(px - 2, WORLD.northTrackBottom - 46, 12, 6);
+    ctx.fillStyle = '#f2ead8';
+    ctx.fillRect(px - 2, WORLD.northTrackBottom - 40, 12, 3);
+    // Mast shadow streaking across ballast
+    ctx.fillStyle = 'rgba(20,16,10,0.18)';
+    ctx.fillRect(px + 8, WORLD.northTrackBottom - 44, 18, 44);
+
+    // Occasional blinking level-crossing signal lamp
+    if (!haltActive && Math.abs(i) % 5 === 0) {
+      const blink = Math.sin(t * 9) > 0;
+      ctx.fillStyle = blink ? '#ff4f33' : '#631d14';
+      ctx.beginPath();
+      ctx.arc(px + 4, WORLD.northTrackBottom - 72, 4, 0, Math.PI * 2);
+      ctx.fill();
+      if (blink) {
+        ctx.fillStyle = 'rgba(255,90,60,0.3)';
+        ctx.beginPath();
+        ctx.arc(px + 4, WORLD.northTrackBottom - 72, 11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export function drawSunbeamsAndCurtains(
+  ctx: CanvasRenderingContext2D,
+  windows: WindowDef[],
+  scroll: number,
+  t: number,
+): void {
+  ctx.save();
+  for (const w of windows) {
+    if (w.side !== 'north') continue;
+    const flick = 0.88 + Math.sin(scroll * 0.014 + w.x * 0.01) * 0.12;
+    const grad = ctx.createLinearGradient(w.x, WORLD.floorTop, w.x + 88, WORLD.aisleBottom + 40);
+    grad.addColorStop(0, `rgba(255,242,190,${0.25 * flick})`);
+    grad.addColorStop(0.6, `rgba(255,232,165,${0.12 * flick})`);
+    grad.addColorStop(1, 'rgba(255,232,165,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(w.x, WORLD.floorTop);
+    ctx.lineTo(w.x + w.w, WORLD.floorTop);
+    ctx.lineTo(w.x + w.w + 92, WORLD.aisleBottom + 24);
+    ctx.lineTo(w.x + 62, WORLD.aisleBottom + 24);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle fluttering gathered curtains inside A1 / B2 windows!
+    if (w.curtainColor) {
+      const flutter = Math.sin(t * 3.1 + w.x * 0.03) * 3.5;
+      ctx.fillStyle = w.curtainColor;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.moveTo(w.x - 4, WORLD.floorTop + 2);
+      ctx.quadraticCurveTo(w.x + 12 + flutter, WORLD.floorTop + 16, w.x + 4, WORLD.floorTop + 28);
+      ctx.lineTo(w.x - 4, WORLD.floorTop + 28);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(w.x + w.w + 4, WORLD.floorTop + 2);
+      ctx.quadraticCurveTo(w.x + w.w - 12 + flutter, WORLD.floorTop + 16, w.x + w.w - 4, WORLD.floorTop + 28);
+      ctx.lineTo(w.x + w.w + 4, WORLD.floorTop + 28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+}
+
+export function drawFanShadows(ctx: CanvasRenderingContext2D, fans: FanDef[], t: number): void {
+  ctx.save();
+  for (const f of fans) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(t * f.speed + f.phase);
+    ctx.fillStyle = 'rgba(42,30,18,0.08)';
+    for (let b = 0; b < 3; b++) {
+      ctx.rotate((Math.PI * 2) / 3);
+      ctx.beginPath();
+      ctx.ellipse(26, 0, 24, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(42,30,18,0.09)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+export function drawGossipRipples(ctx: CanvasRenderingContext2D, npcs: NpcPlacement[], t: number): void {
+  ctx.save();
+  for (const n of npcs) {
+    if (!n.chatter) continue;
+    const cycle = (t * 0.55 + n.x * 0.0023) % 1;
+    if (cycle > 0.65) continue;
+    const alpha = (1 - cycle / 0.65) * 0.34;
+    const r = 10 + cycle * 28;
+    ctx.strokeStyle = `rgba(232,169,28,${alpha.toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(n.x + (n.side === 'south' ? 0 : 18), n.y - n.h * 0.72, r, -0.7, 0.7);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function drawParticles(
+  ctx: CanvasRenderingContext2D,
+  steamPuffs: SteamPuff[],
+  dustMotes: DustMote[],
+): void {
+  for (const s of steamPuffs) {
+    ctx.fillStyle = `${s.tint || 'rgba(255,252,244,'}${s.alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const d of dustMotes) {
+    ctx.fillStyle = `rgba(255,244,195,${d.alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}

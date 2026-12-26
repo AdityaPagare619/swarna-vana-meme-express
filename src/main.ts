@@ -1,0 +1,2229 @@
+import './ui/theme.css';
+import {
+  COACHES,
+  type CoachId,
+  type Phrase,
+  type PlayerState,
+  type RhymeClashResult,
+  type RhymeClashSlipPair,
+  type RoutePack,
+  type TurnResponse,
+} from '../shared/contracts';
+import { ROUTES, routeById } from './content/index';
+import { CULTURAL_GUESTS, lessonForPhrase, type CulturalGuest } from './content/lessons';
+import { Soundscape } from './audio/soundscape';
+import {
+  BogieChatterBed,
+  ProximityVoiceEngine,
+  type ChatterLine,
+  type ChorusKind,
+} from './audio/proximityVoices';
+import { MicCapture, MicError } from './audio/mic';
+import { renderDepartureBoard } from './ui/panels';
+import {
+  renderLens,
+  renderDialogue,
+  renderTwinModal,
+  updateMicWaveform,
+  type DialogueHistoryEntry,
+  type TeachingLesson,
+} from './ui/dialogue';
+import { renderSkillsDrawer, computeSpeechActStats } from './ui/skillsDrawer';
+import { renderJourneyHub, type JourneyProgress } from './ui/worldActivities';
+import { renderLogbook, type LogbookHandle } from './ui/logbook';
+import { renderRhymeClash, type RhymeClashHandle } from './ui/rhymeClash';
+import { renderAksharaCompanion, type AksharaCompanionHandle, type AksharaTab } from './ui/aksharaCompanion';
+import { renderAddaArcade, type AddaArcadeHandle, type AddaTab } from './ui/addaArcade';
+import { getStoredApiKey, renderByokModal, sarvamAuthHeaders } from './ui/byok';
+import type { ScriptLangCode } from './content/aksharaData';
+import { BOGIE_MYSTERIES } from './content/mysteries';
+import {
+  logbookWordsForRoute,
+  rhymeClashForNpc,
+  telegramsForRoute,
+} from './content/rhymeClashes';
+import {
+  JOURNEY_OBJECTIVES,
+  phraseForRole,
+  officerOpenerForRole,
+  choicesForRole,
+  resolveNpcRole,
+  type JourneyObjective,
+  type MiniGameKind,
+} from './content/npcGames';
+import {
+  renderCardDuelGame,
+  renderTteCheckGame,
+  renderTiffinGame,
+  renderChaiRushGame,
+} from './ui/miniGames';
+import { resolveBulbulTransportLang, voiceForNpc } from './content/voices';
+import { createState, applyAction, type GameAction } from './game/quests';
+import { saveState, loadState } from './state/store';
+import {
+  addBadge,
+  addRumor,
+  addTelegram,
+  loadApnaState,
+  mergeServerApna,
+  recordWordUse,
+  registerOverheardWord,
+  saveApnaState,
+  seedLogbookWords,
+  type ApnaState,
+} from './state/apnaState';
+import { hawkerOrder, tteCheck, dilemmaChoice } from './game/events';
+import { announce, isTypingTarget } from './ui/access';
+import {
+  TopDownGame,
+  type BiomeKind,
+  type CoachZoneId,
+  type NearestNpcInfo,
+  type TopDownDebugStats,
+} from './game/topdownEngine';
+
+const app = document.getElementById('app')!;
+
+function getOrCreateSessionId(): string {
+  const key = 'sve_session_id';
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing && existing.trim()) return existing.trim().slice(0, 64);
+  } catch {
+    // ignore storage errors
+  }
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `sve-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  try {
+    sessionStorage.setItem(key, generated);
+  } catch {
+    // ignore storage errors
+  }
+  return generated;
+}
+
+const sessionId = getOrCreateSessionId();
+
+let route: RoutePack = ROUTES[0];
+let state: PlayerState;
+let apnaState: ApnaState = loadApnaState(ROUTES[0].id);
+let game: TopDownGame | null = null;
+let sound: Soundscape | null = null;
+let proximityVoices: ProximityVoiceEngine | null = null;
+let chatterBed: BogieChatterBed | null = null;
+let lastProximityUpdateAt = 0;
+const warmedVoiceKeys = new Set<string>();
+let mic = new MicCapture();
+
+let soundOn = false;
+let voicesOn = true;
+let serverKeyAvailable = false;
+let requireKeyMode = false;
+let liveMode = false;
+let zoomMode: 'close' | 'fit' = 'close';
+let debugOn = false;
+let started = false;
+let haltLeft = 0;
+let haltDone = false;
+let haltTimerId: number | null = null;
+let toastTimer = 0;
+
+let activeNpc: NearestNpcInfo | null = null;
+let nearestNpcInfo: NearestNpcInfo | null = null;
+let activeCoachZone: CoachZoneId = 'S2';
+let currentPhrase: Phrase | null = null;
+let currentAudio: HTMLAudioElement | null = null;
+let dialogueOpen = false;
+let skillsOpen = false;
+let modalOpen = false;
+let activeMiniGameCleanup: (() => void) | null = null;
+let activeLogbook: LogbookHandle | null = null;
+let activeRhymeClash: RhymeClashHandle | null = null;
+let activeAkshara: AksharaCompanionHandle | null = null;
+let activeAdda: AddaArcadeHandle | null = null;
+const completedObjectivesByRoute = new Map<string, Set<string>>();
+let isRecording = false;
+let micMessage = '';
+let micIsError = false;
+let spaceHeldForMic = false;
+
+const histories = new Map<string, DialogueHistoryEntry[]>();
+const hist = (npcName: string): DialogueHistoryEntry[] => {
+  if (!histories.has(npcName)) histories.set(npcName, []);
+  return histories.get(npcName)!;
+};
+
+const litKeys = new Set<string>();
+
+// Check server mode honestly on load (zero credits spent)
+function refreshServerHealth(): void {
+  fetch('/api/turn', { headers: { ...sarvamAuthHeaders() } })
+    .then((r) => r.json())
+    .then((j) => {
+      liveMode = !!(j?.live ?? j?.mode === 'live');
+      serverKeyAvailable = !!j?.hasServerKey;
+      requireKeyMode = !!j?.requireKey;
+      updateModePill();
+      if (liveMode && started && voicesOn && state) {
+        void warmAmbientVoices(state.coach, route.halt);
+      }
+      if (!started && requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
+        openByokGate(true);
+      }
+    })
+    .catch(() => {
+      liveMode = false;
+    });
+}
+refreshServerHealth();
+
+function coachIndex(c: CoachId): number {
+  return Math.max(0, COACHES.findIndex((k) => k.id === c));
+}
+
+function normalizeCoach(c: string | undefined): CoachId {
+  const upper = (c ?? 'S2').toUpperCase();
+  if (upper === 'D1') return 'S2';
+  if (upper === 'A1' || upper === 'B2' || upper === 'S2' || upper === 'PC' || upper === 'PLATFORM') {
+    return upper;
+  }
+  return 'S2';
+}
+
+function normalizeCoachZone(c: string | undefined): CoachZoneId {
+  const upper = (c ?? 'S2').toUpperCase();
+  if (
+    upper === 'A1' ||
+    upper === 'B2' ||
+    upper === 'S2' ||
+    upper === 'D1' ||
+    upper === 'PC' ||
+    upper === 'PLATFORM'
+  ) {
+    return upper;
+  }
+  return 'S2';
+}
+
+const CHALLENGE_LABELS: Record<string, string> = {
+  haggle: 'Haggle Duel',
+  'berth-swap': 'Berth Swap',
+  'cinema-punchline': 'Cinema Punchline',
+  antakshari: 'Antakshari Rhyme',
+  'tte-check': 'TTE Check',
+  'tiffin-etiquette': 'Tiffin Etiquette',
+};
+
+function findGuestForNpc(npc: NearestNpcInfo): CulturalGuest | undefined {
+  const idLow = (npc.archetypeId || npc.id || '').toLowerCase();
+  const nameLow = npc.name.toLowerCase();
+  return CULTURAL_GUESTS.find((g) => {
+    const gId = g.id.toLowerCase();
+    const gName = g.name.toLowerCase();
+    return (
+      idLow === gId ||
+      idLow.includes(gId) ||
+      gId.includes(idLow) ||
+      nameLow.includes(gName) ||
+      gName.includes(nameLow)
+    );
+  });
+}
+
+function getCompletedObjectives(): Set<string> {
+  let set = completedObjectivesByRoute.get(route.id);
+  if (!set) {
+    set = new Set<string>();
+    try {
+      const raw = localStorage.getItem(`sve_obj_${route.id}`);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) arr.forEach((id) => { if (typeof id === 'string') set!.add(id); });
+      }
+    } catch { /* ignore storage errors */ }
+    completedObjectivesByRoute.set(route.id, set);
+  }
+  return set;
+}
+
+function saveCompletedObjectives(): void {
+  try {
+    localStorage.setItem(`sve_obj_${route.id}`, JSON.stringify([...getCompletedObjectives()]));
+  } catch { /* ignore storage errors */ }
+}
+
+function getActiveObjective(): JourneyObjective | null {
+  const done = getCompletedObjectives();
+  return JOURNEY_OBJECTIVES.find((o) => !done.has(o.id)) ?? null;
+}
+
+function markObjectiveComplete(gameKind: MiniGameKind): void {
+  const obj = JOURNEY_OBJECTIVES.find((o) => o.gameKind === gameKind);
+  if (!obj) return;
+  const done = getCompletedObjectives();
+  const wasNew = !done.has(obj.id);
+  done.add(obj.id);
+  saveCompletedObjectives();
+  updateObjectiveUi();
+  if (wasNew) {
+    const next = getActiveObjective();
+    if (next) {
+      toast(`Step ${obj.stepNo}/4 complete! Next: ${next.stepNo}/4 · ${next.shortTitle}`);
+    } else {
+      toast('🎉 All 4 Golden Journey objectives complete! Keep riding ∞');
+    }
+  }
+}
+
+function objectivePillLabel(obj: JourneyObjective): string {
+  switch (obj.gameKind) {
+    case 'card-duel': return 'Beat Card Squad (S2)';
+    case 'tiffin': return "Ajji's Tiffin Feast (B2)";
+    case 'chai-rush': return 'Chai Rush Haggle (Aisle)';
+    case 'tte-check': return 'TTE Ticket Stamp (PC)';
+    default: return obj.shortTitle;
+  }
+}
+
+function updateObjectiveUi(): void {
+  const active = getActiveObjective();
+  game?.setObjectiveNpc(active ? active.npcMatch[0] : null);
+
+  const el = document.getElementById('objective-pill');
+  if (!el) return;
+
+  const done = getCompletedObjectives();
+  const pips = JOURNEY_OBJECTIVES.map(
+    (o) => `<span class="sve-objective-pip${done.has(o.id) ? ' is-done' : ''}" title="${o.shortTitle}"></span>`,
+  ).join('');
+
+  if (!active) {
+    el.classList.add('is-complete');
+    el.innerHTML = `
+      <span class="sve-objective-dot" aria-hidden="true"></span>
+      <span class="sve-objective-pips" aria-hidden="true">${pips}</span>
+      <span class="sve-objective-text"><strong>All 4 Complete!</strong> Keep riding ∞</span>
+    `;
+    return;
+  }
+
+  el.classList.remove('is-complete');
+  el.innerHTML = `
+    <span class="sve-objective-dot" aria-hidden="true"></span>
+    <span class="sve-objective-pips" aria-hidden="true">${pips}</span>
+    <span class="sve-objective-text"><strong>${active.stepNo}/4</strong> · ${objectivePillLabel(active)}</span>
+    <button type="button" class="sve-objective-go" id="btn-objective-go">Go →</button>
+  `;
+
+  const goBtn = document.getElementById('btn-objective-go');
+  if (goBtn) {
+    goBtn.onclick = () => {
+      if (!game) return;
+      const focused = game.focusNpc(active.npcMatch[0]);
+      if (focused) {
+        nearestNpcInfo = focused;
+        updateLens(focused);
+        openMiniGame(active.gameKind, focused);
+      } else {
+        game.jumpToCoach(active.coach === 'AISLE' ? 'S2' : active.coach);
+        toast(`Head to Coach ${active.coach} to find ${active.npcName}!`);
+      }
+    };
+  }
+}
+
+function phraseForNpc(npc: NearestNpcInfo): Phrase {
+  return phraseForRole(route, npc.archetypeId || npc.id || npc.name);
+}
+
+function choicesForNpc(npc: NearestNpcInfo): Phrase[] {
+  return choicesForRole(route, npc.archetypeId || npc.id || npc.name);
+}
+
+function miniGameKindForNpc(npc: NearestNpcInfo): MiniGameKind | null {
+  const role = resolveNpcRole(npc.archetypeId || npc.id || npc.name);
+  if (role === 'card-squad') return 'card-duel';
+  if (role === 'ajji') return 'tiffin';
+  if (role === 'chai-wallah') return 'chai-rush';
+  if (role === 'tte') return 'tte-check';
+  return null;
+}
+
+function fallbackSpeechSynth(
+  text: string,
+  npcName?: string,
+  langOverride?: ScriptLangCode,
+): void {
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const targetLang: ScriptLangCode = langOverride ?? route.lang;
+    const voice = voiceForNpc(npcName ?? 'Passenger', targetLang);
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = targetLang;
+    utter.rate = Math.max(0.75, Math.min(1.25, voice.pace));
+    utter.pitch = Math.max(0.75, Math.min(1.25, 1 + voice.pitch * 0.4));
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // Graceful no-op if Web Speech API is unavailable
+  }
+}
+
+function initApnaStateForRoute(routeId: string): void {
+  apnaState = loadApnaState(routeId);
+  seedLogbookWords(apnaState, logbookWordsForRoute(routeId));
+  if (apnaState.telegrams.length === 0) {
+    const seeded = telegramsForRoute(routeId);
+    for (let i = seeded.length - 1; i >= 0; i--) {
+      addTelegram(apnaState, seeded[i]);
+    }
+  }
+  saveApnaState(routeId, apnaState);
+}
+
+function openByokGate(required: boolean, reason?: string, onReady?: () => void): void {
+  let host = document.getElementById('byok-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'byok-host';
+    document.body.appendChild(host);
+  }
+  modalOpen = started;
+  if (started) syncPauseState();
+  renderByokModal(host, {
+    required,
+    serverKeyAvailable,
+    reason,
+    onValidated: (key) => {
+      modalOpen = false;
+      if (started) syncPauseState();
+      if (key) {
+        liveMode = true;
+        updateModePill();
+        toast('🔑 Sarvam API key verified! Live express unlocked.');
+        if (started && voicesOn && state) {
+          void warmAmbientVoices(state.coach, route.halt);
+        }
+        onReady?.();
+      } else {
+        refreshServerHealth();
+        if (requireKeyMode && !serverKeyAvailable) {
+          liveMode = false;
+          updateModePill();
+          showDeparture();
+        }
+      }
+    },
+    onClose: () => {
+      modalOpen = false;
+      if (started) syncPauseState();
+    },
+  });
+}
+
+async function postTurnApi(payload: Record<string, unknown>): Promise<Response> {
+  const res = await fetch('/api/turn', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...sarvamAuthHeaders() },
+    body: JSON.stringify({ ...payload, sessionId }),
+  });
+  if (res.status === 401) {
+    openByokGate(requireKeyMode, 'Your Sarvam API key is missing or rejected — import a valid key to continue.');
+  }
+  return res;
+}
+
+async function warmAmbientVoices(coach: CoachId, stationName?: string): Promise<void> {
+  if (!liveMode || !voicesOn || !chatterBed) return;
+  const st = (stationName ?? route.halt).trim();
+  const key = `${route.id}|${route.lang}|${coach}|${st}`;
+  if (warmedVoiceKeys.has(key)) return;
+  warmedVoiceKeys.add(key);
+  try {
+    const res = await postTurnApi({
+      kind: 'ambient_voices',
+      routeId: route.id,
+      lang: route.lang,
+      coach,
+      stationName: st,
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { lines?: ChatterLine[] };
+    if (Array.isArray(data?.lines) && data.lines.length > 0 && chatterBed) {
+      chatterBed.feedAiLines(data.lines);
+    }
+  } catch {
+    // Graceful no-op when offline
+  }
+}
+
+async function hydrateApnaStateFromServer(routeId: string): Promise<void> {
+  try {
+    const res = await postTurnApi({ kind: 'apna_state' });
+    if (!res.ok) return;
+    const snap = await res.json();
+    if (route.id !== routeId) return;
+    mergeServerApna(apnaState, snap);
+    saveApnaState(routeId, apnaState);
+  } catch {
+    // Graceful no-op when offline
+  }
+}
+
+function recordOverheardFromPhrase(
+  p: Phrase,
+  npc: NearestNpcInfo | null,
+  includeGloss: boolean,
+): void {
+  const native = p.word.native.trim();
+  if (!native) return;
+  const existing = Object.values(apnaState.logbook).find(
+    (e) => e.native === native || e.wordId === p.id,
+  );
+  const wordId = existing?.wordId ?? p.id;
+  const prevClueCount = existing?.heardClues.length ?? 0;
+  const speaker = npc?.name ?? p.speaker;
+  const coach = npc?.coach ?? p.coach;
+  const heardLine = (npc?.line || p.native).trim();
+  const clue = heardLine ? `${coach} · ${speaker}: overheard "${heardLine}"` : undefined;
+  const entry = registerOverheardWord(apnaState, {
+    wordId,
+    native,
+    phonetic: p.word.phonetic,
+    ...(includeGloss ? { gloss: p.word.gloss } : {}),
+    coach,
+    speaker,
+    ...(clue ? { clue } : {}),
+  });
+  if (!existing || entry.heardClues.length !== prevClueCount) {
+    saveApnaState(route.id, apnaState);
+  }
+}
+
+function markSealedWordInApna(word: string): void {
+  const clean = word.trim();
+  if (!clean) return;
+  const match =
+    apnaState.logbook[clean] ??
+    Object.values(apnaState.logbook).find((e) => e.native === clean || e.wordId === clean);
+  recordWordUse(apnaState, match?.wordId ?? clean, true);
+  saveApnaState(route.id, apnaState);
+}
+
+function updateVoiceBtn(): void {
+  const btn = document.getElementById('btn-voice');
+  if (!btn) return;
+  btn.textContent = voicesOn ? '🔊 Voices' : '🔇 Voices';
+  btn.classList.toggle('is-on', voicesOn);
+  btn.setAttribute('aria-pressed', String(voicesOn));
+}
+
+async function speakForNpc(
+  text: string,
+  npcName?: string,
+  langOverride?: ScriptLangCode,
+): Promise<void> {
+  const clean = text.trim();
+  if (!clean) return;
+
+  const requestedLang: ScriptLangCode = langOverride ?? route.lang;
+  const transportLang = resolveBulbulTransportLang(requestedLang);
+  const coach = normalizeCoach(
+    npcName?.toLowerCase().includes('tte') ? 'PC'
+      : npcName?.toLowerCase().includes('ajji') ? 'B2'
+        : state?.coach ?? 'S2',
+  );
+
+  if (proximityVoices && voicesOn) {
+    const ok = await proximityVoices.speakDirect(
+      npcName ?? 'Passenger',
+      clean,
+      transportLang,
+      coach,
+    );
+    if (ok) return;
+  }
+
+  fallbackSpeechSynth(clean, npcName, requestedLang);
+}
+
+function closeActiveOverlays(): void {
+  if (activeLogbook) {
+    const handle = activeLogbook;
+    activeLogbook = null;
+    handle.close();
+  }
+  if (activeRhymeClash) {
+    const handle = activeRhymeClash;
+    activeRhymeClash = null;
+    handle.close();
+  }
+  if (activeAkshara) {
+    const handle = activeAkshara;
+    activeAkshara = null;
+    handle.close();
+  }
+  if (activeAdda) {
+    const handle = activeAdda;
+    activeAdda = null;
+    handle.close();
+  }
+  if (activeMiniGameCleanup) {
+    activeMiniGameCleanup();
+    activeMiniGameCleanup = null;
+  }
+  const modal = document.getElementById('modal');
+  if (modal) modal.innerHTML = '';
+}
+
+function closeMiniGame(): void {
+  closeActiveOverlays();
+  modalOpen = false;
+  syncPauseState();
+}
+
+function syntheticNpcForKind(kind: MiniGameKind): NearestNpcInfo {
+  if (kind === 'card-duel') {
+    return {
+      id: 'card-squad', archetypeId: 'college-card-squad', name: 'College Card Squad',
+      role: 'Coach S2 · Side Berth 15', coach: 'S2', sprite: 'card_squad',
+      line: '', gloss: '', x: 0, y: 0, dist: 0,
+    };
+  }
+  if (kind === 'tiffin') {
+    return {
+      id: 'ajji', archetypeId: 'ajji', name: 'Grandmother Ajji',
+      role: 'Coach B2 · Bay 2', coach: 'B2', sprite: 'ajji_seated',
+      line: '', gloss: '', x: 0, y: 0, dist: 0,
+    };
+  }
+  if (kind === 'chai-rush') {
+    return {
+      id: 'chai-wallah', archetypeId: 'chai-wallah', name: 'Chai Wallah',
+      role: 'Roaming Aisle', coach: 'AISLE', sprite: 'chai_right_a',
+      line: route.hawkerCry.native, gloss: route.hawkerCry.gloss, x: 0, y: 0, dist: 0,
+    };
+  }
+  return {
+    id: 'tte', archetypeId: 'tte', name: 'TTE · Ticket Checker',
+    role: 'Coach PC · Vestibule', coach: 'PC', sprite: 'tte_stand',
+    line: '', gloss: '', x: 0, y: 0, dist: 0,
+  };
+}
+
+function openMiniGame(kind: MiniGameKind, npc?: NearestNpcInfo): void {
+  const targetNpc = npc ?? syntheticNpcForKind(kind);
+  closeDialogue();
+  closeActiveOverlays();
+  if (kind === 'chai-rush') sound?.cupClink();
+
+  modalOpen = true;
+  syncPauseState();
+  sound?.duck(true);
+
+  const host = document.getElementById('modal')!;
+  const baseOpts = {
+    route,
+    npcName: targetNpc.name,
+    onSpeak: (text: string, npcName?: string) => speakForNpc(text, npcName ?? targetNpc.name),
+    onSwitchToChat: () => {
+      closeMiniGame();
+      if (kind === 'chai-rush') {
+        openChatForHawker();
+      } else {
+        openDialogue(targetNpc);
+      }
+    },
+    onClose: () => {
+      closeMiniGame();
+      sound?.duck(false);
+    },
+    onStampSound: () => sound?.stampThud(),
+    onCoinSound: () => sound?.coinClink(),
+    onCardSound: () => sound?.cardSlap(),
+    onChimeSound: () => sound?.coinClink(),
+  };
+
+  if (kind === 'card-duel') {
+    activeMiniGameCleanup = renderCardDuelGame(host, {
+      ...baseOpts,
+      onComplete: (res) => {
+        if (!res.won) return;
+        state.xp = (state.xp ?? 0) + res.xp;
+        state.wallet = (state.wallet ?? 0) + res.bonusCoins;
+        sound?.coinClink();
+        checkMysteryAdvance(targetNpc.name);
+        saveState(state);
+        updateSkillsBtn();
+        markObjectiveComplete('card-duel');
+        toast(`🃏 Card Squad beaten! +${res.xp} XP · +₹${res.bonusCoins}`);
+      },
+    });
+  } else if (kind === 'tiffin') {
+    activeMiniGameCleanup = renderTiffinGame(host, {
+      ...baseOpts,
+      onComplete: (res) => {
+        if (!res.won) return;
+        state.xp = (state.xp ?? 0) + res.xp;
+        sound?.stampThud();
+        if (!state.stamps[1]) {
+          act({ type: 'dilemma', success: true, coach: 'B2' });
+        }
+        checkMysteryAdvance(targetNpc.name);
+        saveState(state);
+        updateSkillsBtn();
+        markObjectiveComplete('tiffin');
+        toast(`🍱 Ajji's Tiffin Feast cleared! +${res.xp} XP · Brass Pickle Clue!`);
+      },
+    });
+  } else if (kind === 'chai-rush') {
+    activeMiniGameCleanup = renderChaiRushGame(host, {
+      ...baseOpts,
+      onComplete: (res) => {
+        if (!res.won) return;
+        state.xp = (state.xp ?? 0) + res.xp;
+        sound?.coinClink();
+        const phrase = phraseForRole(route, 'chai-wallah');
+        if (!state.stamps[0]) {
+          act({ type: 'order', item: route.foods[0].name, price: res.total, coach: 'S2', word: phrase.word });
+          if (res.saved > 0) {
+            act({ type: 'negotiate', coach: 'S2', word: phrase.word, saved: res.saved });
+          }
+        }
+        checkMysteryAdvance(targetNpc.name);
+        saveState(state);
+        updateSkillsBtn();
+        markObjectiveComplete('chai-rush');
+        toast(`☕ Chai Rush won! Saved ₹${res.saved} · +${res.xp} XP`);
+      },
+    });
+  } else if (kind === 'tte-check') {
+    activeMiniGameCleanup = renderTteCheckGame(host, {
+      ...baseOpts,
+      onComplete: (res) => {
+        if (!res.won) return;
+        state.xp = (state.xp ?? 0) + res.xp;
+        sound?.stampThud();
+        if (!state.stamps[2]) {
+          act({ type: 'tte', success: true, coach: 'PC' });
+        }
+        checkMysteryAdvance(targetNpc.name);
+        saveState(state);
+        updateSkillsBtn();
+        markObjectiveComplete('tte-check');
+        toast(`STAMPED ✓ TTE Verified all 3 gates! +${res.xp} XP`);
+      },
+    });
+  }
+}
+
+function openLogbook(): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  if (skillsOpen) {
+    const sd = document.getElementById('skills-drawer');
+    if (sd) sd.innerHTML = '';
+    skillsOpen = false;
+  }
+
+  modalOpen = true;
+  syncPauseState();
+
+  const host = document.getElementById('modal')!;
+  activeLogbook = renderLogbook(host, {
+    state: apnaState,
+    route,
+    lang: route.lang,
+    knownNpcs: game?.getProximityNpcs().map((n) => n.name),
+    onSpeak: (text, npcName) => speakForNpc(text, npcName),
+    onGuessChange: () => saveApnaState(route.id, apnaState),
+    onGenerateTelegram: async () => {
+      const res = await postTurnApi({
+        kind: 'generate_event',
+        routeId: route.id,
+        lang: route.lang,
+        stationName: route.halt,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      if (j?.apna) {
+        mergeServerApna(apnaState, j.apna);
+        saveApnaState(route.id, apnaState);
+      }
+      sound?.telegramChime();
+      if (j?.telegram) {
+        return { telegram: j.telegram, rumor: j.rumor, apna: j.apna };
+      }
+      return null;
+    },
+    onClose: () => {
+      activeLogbook = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+function openRhymeClash(npc?: NearestNpcInfo): void {
+  if (!started) return;
+  const target = npc ?? nearestNpcInfo ?? syntheticNpcForKind('card-duel');
+  const clash = rhymeClashForNpc(route.id, target.archetypeId || target.id || target.name);
+
+  closeDialogue();
+  closeActiveOverlays();
+  if (skillsOpen) {
+    const sd = document.getElementById('skills-drawer');
+    if (sd) sd.innerHTML = '';
+    skillsOpen = false;
+  }
+
+  modalOpen = true;
+  syncPauseState();
+
+  const matchingEntry = Object.values(apnaState.logbook).find((entry) =>
+    clash.acceptedTerms.some(
+      (term) =>
+        term.trim() &&
+        (entry.native === term.trim() || entry.phonetic.toLowerCase() === term.trim().toLowerCase()),
+    ),
+  );
+  const targetWordId = matchingEntry?.wordId;
+
+  const slipPairs: RhymeClashSlipPair[] = [];
+  const seenHeard = new Set<string>();
+  for (const p of clash.slipPairs) {
+    for (const candidate of [p.slipNative, p.slipPhonetic]) {
+      const heard = candidate?.trim();
+      if (!heard || seenHeard.has(heard) || slipPairs.length >= 20) continue;
+      seenHeard.add(heard);
+      slipPairs.push({
+        heard,
+        intended: heard === p.slipNative ? p.intendedNative : p.intendedPhonetic,
+        badgeTitle: p.badgeTitle,
+        badgeIcon: p.badgeIcon,
+        rumorText: p.rumorLine,
+      });
+    }
+  }
+
+  let chorusPlayedForVerdict = false;
+  const host = document.getElementById('modal')!;
+  activeRhymeClash = renderRhymeClash(host, {
+    clash: {
+      id: clash.id,
+      title: clash.title,
+      npcKey: clash.npcKey,
+      npcName: clash.npcName,
+      coach: clash.coach,
+      setupNative: clash.setupNative,
+      setupPhonetic: clash.setupPhonetic,
+      setupContext: `${clash.npcName} · Coach ${clash.coach} — finish the beat!`,
+      blankLineNative: clash.blankLineNative,
+      blankLinePhonetic: clash.blankLinePhonetic,
+      blankSlotHint: clash.blankSlotHint,
+      jugaadBluff: clash.jugaadBluff,
+      targetWordId,
+      targetNative: matchingEntry?.native ?? clash.acceptedTerms[0],
+    },
+    route,
+    lang: route.lang,
+    apnaState,
+    onSubmit: async (text, mode) => {
+      chorusPlayedForVerdict = false;
+      const hintStripped = Boolean(targetWordId && apnaState.logbook[targetWordId]?.hintStripped);
+      const res = await postTurnApi({
+        kind: 'rhyme_clash',
+        routeId: route.id,
+        lang: route.lang,
+        coach: normalizeCoach(clash.coach),
+        npc: clash.npcName,
+        hookPrompt: `${clash.setupNative}\n${clash.blankLineNative}`,
+        expectedHint: clash.blankSlotHint,
+        acceptedTerms: clash.acceptedTerms,
+        slipPairs,
+        playerText: text,
+        mode,
+        hintStripped,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = (await res.json()) as RhymeClashResult;
+
+      if (j.apna) {
+        mergeServerApna(apnaState, j.apna);
+      }
+      if (j.sealedWord) {
+        markSealedWordInApna(j.sealedWord);
+        toast(`✨ Sealed in gold! "${j.sealedWord}"`);
+      }
+      saveApnaState(route.id, apnaState);
+
+      if (j.newBadge) {
+        toast(`🏷️ Gossip Badge: ${j.newBadge.icon ? `${j.newBadge.icon} ` : ''}${j.newBadge.title}`);
+      }
+      if (j.newRumor) {
+        toast(`🗣️ Rumor spread: ${j.newRumor}`);
+      }
+
+      if (
+        j.chorusEvent === 'cheer' ||
+        j.chorusEvent === 'laugh' ||
+        j.chorusEvent === 'gasp' ||
+        j.chorusEvent === 'snap'
+      ) {
+        chorusPlayedForVerdict = true;
+        proximityVoices?.playChorus(j.chorusEvent as ChorusKind);
+        if (j.chorusEvent === 'snap' || j.sealedWord) {
+          sound?.epiphanySnap();
+        } else if (j.chorusEvent === 'cheer') {
+          sound?.chorusClap();
+        }
+      } else if (j.sealedWord) {
+        sound?.epiphanySnap();
+      }
+
+      return j;
+    },
+    onSpeak: (text) => speakForNpc(text, clash.npcName),
+    onWahWah: () => {
+      if (!chorusPlayedForVerdict) {
+        proximityVoices?.playChorus('cheer');
+        sound?.chorusClap();
+      }
+    },
+    onSwitchToChat: () => openDialogue(target),
+    onClose: () => {
+      activeRhymeClash = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+function openAksharaLab(
+  initialWord?: string,
+  initialScript?: string,
+  initialTab?: AksharaTab,
+): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  if (skillsOpen) {
+    const sd = document.getElementById('skills-drawer');
+    if (sd) sd.innerHTML = '';
+    skillsOpen = false;
+  }
+  modalOpen = true;
+  syncPauseState();
+  const host = document.getElementById('modal')!;
+  activeAkshara = renderAksharaCompanion(host, {
+    route,
+    initialTab: initialTab ?? 'decoder',
+    initialScript,
+    initialWord: initialWord ?? (initialScript ? undefined : currentPhrase?.native),
+    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Sarvi', lang),
+    onQuizComplete: (score, total) => {
+      const gained = score * 12;
+      state.xp = (state.xp ?? 0) + gained;
+      saveState(state);
+      updateSkillsBtn();
+      sound?.epiphanySnap();
+      proximityVoices?.playChorus(score >= total - 1 ? 'snap' : 'cheer');
+      toast(`✨ Sarvi cheers! ${score}/${total} Aksharas decoded (+${gained} XP)!`);
+    },
+    onForgeComplete: (score, total, scriptId) => {
+      const gained = score * 15;
+      state.xp = (state.xp ?? 0) + gained;
+      saveState(state);
+      updateSkillsBtn();
+      sound?.epiphanySnap();
+      proximityVoices?.playChorus('snap');
+      toast(`🧩 Shabd Forge cleared (${scriptId.toUpperCase()})! ${score}/${total} built (+${gained} XP)!`);
+    },
+    onClose: () => {
+      activeAkshara = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+function openAddaArcade(initialTab: AddaTab = 'meme-battle', initialMemeId?: string): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  if (skillsOpen) {
+    const sd = document.getElementById('skills-drawer');
+    if (sd) sd.innerHTML = '';
+    skillsOpen = false;
+  }
+  modalOpen = true;
+  syncPauseState();
+  const host = document.getElementById('modal')!;
+  activeAdda = renderAddaArcade(host, {
+    route,
+    initialTab,
+    initialMemeId,
+    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Card Squad', lang),
+    onCheer: (kind) => {
+      proximityVoices?.playChorus(kind);
+      if (kind === 'snap') sound?.epiphanySnap();
+      else if (kind === 'cheer') sound?.chorusClap();
+    },
+    onAwardXp: (xp, label) => {
+      state.xp = (state.xp ?? 0) + xp;
+      saveState(state);
+      updateSkillsBtn();
+      toast(`🎪 ${label} +${xp} XP`);
+    },
+    onOpenAkshara: (word, scriptKey) => openAksharaLab(word, scriptKey, 'decoder'),
+    onMemeVictory: (meme) => {
+      addBadge(apnaState, {
+        id: `meme-${meme.id}`,
+        title: meme.badgeTitle,
+        icon: meme.badgeIcon,
+        story: meme.gossipSeed,
+        triggeredBy: meme.name,
+      });
+      addRumor(apnaState, meme.gossipSeed);
+      saveApnaState(route.id, apnaState);
+      sound?.epiphanySnap();
+      proximityVoices?.playChorus('snap');
+      toast(`🏆 Meme Legend Cleared! ${meme.badgeIcon} ${meme.badgeTitle}`);
+    },
+    onClose: () => {
+      activeAdda = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+function handleNpcInteract(npc: NearestNpcInfo): void {
+  if (npc.memeId) {
+    openAddaArcade('meme-battle', npc.memeId);
+    return;
+  }
+  const gameKind = miniGameKindForNpc(npc);
+  if (gameKind) {
+    openMiniGame(gameKind, npc);
+    return;
+  }
+  openDialogue(npc);
+}
+
+function toast(msg: string): void {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  const clean = String(msg);
+  el.textContent = clean;
+  el.classList.add('show');
+  announce(clean);
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), 4200);
+}
+
+function syncPauseState(): void {
+  const paused = dialogueOpen || skillsOpen || modalOpen;
+  game?.setPaused(paused);
+  proximityVoices?.setPaused(paused);
+  chatterBed?.setPaused(paused);
+}
+
+function updateModePill(): void {
+  const pill = document.getElementById('mode-pill');
+  if (!pill) return;
+  pill.textContent = liveMode ? '● Live Sarvam' : 'Mock Rehearsal (₹0)';
+  pill.classList.toggle('is-live', liveMode);
+}
+
+function updateSkillsBtn(): void {
+  const btn = document.getElementById('btn-skills');
+  if (!btn || !state) return;
+  const stats = computeSpeechActStats(state, route, state.masteredActs);
+  btn.textContent = `Skills (${stats.completed}/${stats.total})`;
+}
+
+function normalizeBiome(kind: string): BiomeKind {
+  const k = kind.toLowerCase();
+  if (k === 'deccan' || k === 'ghats' || k === 'coast' || k === 'delta' || k === 'plains' || k === 'river') {
+    return k;
+  }
+  return 'deccan';
+}
+
+function updateCoachUi(coachZone: CoachZoneId, stats?: TopDownDebugStats): void {
+  const pill = document.getElementById('coach-pill');
+  if (pill) {
+    if (coachZone === 'D1') {
+      pill.textContent = 'D1 · MEME EXPRESS';
+    } else if (coachZone === 'PLATFORM') {
+      pill.textContent = `${route.halt} · Platform`;
+    } else {
+      const info = COACHES[coachIndex(coachZone)];
+      pill.textContent = info ? `${info.label} · ${info.register}` : coachZone;
+    }
+  }
+  const zoneEl = document.getElementById('zone-readout');
+  if (zoneEl) {
+    zoneEl.textContent =
+      coachZone === 'PLATFORM'
+        ? `${route.halt} Halt`
+        : coachZone === 'D1'
+          ? 'D1 · MEME EXPRESS'
+          : `Coach ${coachZone}`;
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-jump-coach]').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.jumpCoach === coachZone);
+  });
+  if (stats) {
+    const pDot = document.getElementById('mini-player-dot');
+    const hDot = document.getElementById('mini-hawker-dot');
+    if (pDot && Number.isFinite(stats.playerPct)) {
+      pDot.style.left = `${Math.max(2, Math.min(98, stats.playerPct))}%`;
+    }
+    if (hDot && Number.isFinite(stats.hawkerPct)) {
+      hDot.style.left = `${Math.max(2, Math.min(98, stats.hawkerPct))}%`;
+    }
+  }
+}
+
+function act(action: GameAction): void {
+  const res = applyAction(state, action);
+  state = res.state;
+  res.events.forEach((e) => toast(e));
+  saveState(state);
+  updateSkillsBtn();
+  if (state.stamps.every(Boolean)) {
+    victory();
+  }
+}
+
+function playAudio(url: string, rate = 1): void {
+  if (!url) return;
+  try {
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    const audio = new Audio(url);
+    audio.playbackRate = Math.max(0.6, Math.min(1.5, rate));
+    currentAudio = audio;
+    void audio.play().catch(() => {
+      // Autoplay blocked or unsupported codec — stay silent gracefully.
+    });
+  } catch {
+    // Ignore audio construction failures in non-audio environments.
+  }
+}
+
+function questText(): string {
+  const s = state.stamps;
+  if (!s[0]) return `Stamp 1 · Hawker Fluency — flag Chai Wallah (F), order + bargain in ${route.language}`;
+  if (!s[1]) return `Stamp 2 · Coach Diplomacy — ${route.dilemma.title} (talk in B2)`;
+  if (!s[2]) return `Stamp 3 · Show the TTE your ${route.language} — or dash for the ${route.halt} halt specialty`;
+  return 'Journey complete — all 3 stamps punched!';
+}
+
+function startHaltCountdown(): void {
+  if (haltTimerId !== null) clearInterval(haltTimerId);
+  haltLeft = 60;
+  game?.setHaltActive(true);
+  sound?.stationBell();
+  const badge = document.getElementById('halt-pill');
+  if (badge) {
+    badge.hidden = false;
+    badge.textContent = `⏱ ${route.halt} Halt · ${haltLeft}s`;
+  }
+  haltTimerId = window.setInterval(() => {
+    if (dialogueOpen || skillsOpen || modalOpen) return;
+    haltLeft = Math.max(0, haltLeft - 1);
+    const el = document.getElementById('halt-pill');
+    if (el) el.textContent = `⏱ ${route.halt} Halt · ${haltLeft}s`;
+    if (haltLeft <= 0) {
+      if (haltTimerId !== null) {
+        clearInterval(haltTimerId);
+        haltTimerId = null;
+      }
+      if (el) el.hidden = true;
+      game?.setHaltActive(false);
+      sound?.whistle();
+      sound?.locomotiveHorn();
+      toast('Guard whistle! Back aboard — the next halt is yours.');
+    }
+  }, 1000);
+}
+
+function stopHaltCountdown(): void {
+  if (haltTimerId !== null) {
+    clearInterval(haltTimerId);
+    haltTimerId = null;
+  }
+  haltLeft = 0;
+  game?.setHaltActive(false);
+}
+
+function destroyGame(): void {
+  stopHaltCountdown();
+  lastProximityUpdateAt = 0;
+  closeActiveOverlays();
+  if (mic.recording) mic.cancel();
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
+  if (proximityVoices) {
+    proximityVoices.destroy();
+    proximityVoices = null;
+  }
+  if (chatterBed) {
+    chatterBed.destroy();
+    chatterBed = null;
+  }
+  if (game) {
+    game.destroy();
+    game = null;
+  }
+}
+
+function showDeparture(): void {
+  started = false;
+  dialogueOpen = false;
+  skillsOpen = false;
+  modalOpen = false;
+  destroyGame();
+
+  app.innerHTML = `<div id="departure"></div><button type="button" id="dep-key-btn" style="position:fixed;top:12px;right:14px;z-index:80;appearance:none;padding:7px 14px;border-radius:999px;border:1.5px solid #c89a3d;background:#16283c;color:#f6df94;font-weight:800;font-size:0.78rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🔑 API Key</button>`;
+  document.getElementById('dep-key-btn')!.onclick = () => {
+    openByokGate(requireKeyMode && !serverKeyAvailable && !getStoredApiKey());
+  };
+  renderDepartureBoard(
+    document.getElementById('departure')!,
+    ROUTES,
+    (routeId, nativeTongue) => {
+      if (requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
+        openByokGate(true, 'Import your Sarvam API key first to board the live express!', () => {
+          route = routeById(routeId) ?? ROUTES[0];
+          const saved = loadState();
+          state = saved && saved.routeId === routeId ? saved : createState(routeId, nativeTongue);
+          state.nativeTongue = nativeTongue;
+          initApnaStateForRoute(route.id);
+          startGame();
+        });
+        return;
+      }
+      route = routeById(routeId) ?? ROUTES[0];
+      const saved = loadState();
+      state =
+        saved && saved.routeId === routeId
+          ? saved
+          : createState(routeId, nativeTongue);
+      state.nativeTongue = nativeTongue;
+      initApnaStateForRoute(route.id);
+      startGame();
+    },
+  );
+  if (requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
+    openByokGate(true);
+  }
+}
+
+function startGame(): void {
+  destroyGame();
+  started = true;
+  haltDone = false;
+  dialogueOpen = false;
+  skillsOpen = false;
+  modalOpen = false;
+  activeNpc = null;
+  nearestNpcInfo = null;
+  activeCoachZone = state.coach;
+  currentPhrase = null;
+  litKeys.clear();
+  initApnaStateForRoute(route.id);
+  void hydrateApnaStateFromServer(route.id);
+
+  app.innerHTML = `
+    <header id="toprail">
+      <div class="sve-brand-group">
+        <span class="sve-brand">12904 · SWARNA VANA</span>
+        <span id="coach-pill" class="sve-coach-pill">S2 · Sleeper</span>
+      </div>
+
+      <nav class="sve-minimap" aria-label="Jump to coach">
+        <div class="sve-minimap-btns">
+          <button type="button" class="sve-mini-btn" data-jump-coach="A1">A1</button>
+          <button type="button" class="sve-mini-btn" data-jump-coach="B2">B2</button>
+          <button type="button" class="sve-mini-btn is-active" data-jump-coach="S2">S2</button>
+          <button type="button" class="sve-mini-btn" data-jump-coach="D1">D1</button>
+          <button type="button" class="sve-mini-btn" data-jump-coach="PC">PC</button>
+          <button type="button" class="sve-mini-btn" data-jump-coach="PLATFORM">HALT</button>
+        </div>
+        <div class="sve-minimap-track" aria-hidden="true">
+          <span id="mini-hawker-dot" class="sve-mini-dot sve-mini-dot--hawker" style="left:55%"></span>
+          <span id="mini-player-dot" class="sve-mini-dot sve-mini-dot--player" style="left:52%"></span>
+        </div>
+      </nav>
+
+      <div class="sve-topbtns">
+        <span id="mode-pill" class="sve-mode-pill">Mock Rehearsal (₹0)</span>
+        <button type="button" id="btn-zoom" class="sve-rail-btn">Fit</button>
+        <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box</button>
+        <button type="button" id="btn-sound" class="sve-rail-btn">🔇 Sound</button>
+        <button type="button" id="btn-voice" class="sve-rail-btn sve-rail-btn--voice is-on" aria-pressed="true" title="Toggle spatial NPC voices & bogie chatter">🔊 Voices</button>
+        <button type="button" id="btn-logbook" class="sve-rail-btn sve-rail-btn--logbook">📓 Log</button>
+        <button type="button" id="btn-rhyme" class="sve-rail-btn sve-rail-btn--rhyme">⚡ Rhyme</button>
+        <button type="button" id="btn-akshara" class="sve-rail-btn sve-rail-btn--akshara" title="Sarvi Akshara-Mitra (क→A) [K]">✨ Sarvi</button>
+        <button type="button" id="btn-adda" class="sve-rail-btn sve-rail-btn--adda" title="Antakshari, Meme Dub, Sanskari & Music">🎪 Adda</button>
+        <button type="button" id="btn-skills" class="sve-rail-btn sve-rail-btn--accent">Skills (0/8)</button>
+        <button type="button" id="btn-journey" class="sve-rail-btn sve-rail-btn--accent" title="Heritage Halts & Mysteries" aria-label="Heritage Halts and Mysteries">🧭 Halt</button>
+        <button type="button" id="btn-twin" class="sve-rail-btn">Twin</button>
+        <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑</button>
+        <button type="button" id="btn-switch" class="sve-rail-btn" title="Switch Express" aria-label="Switch Express">⇄</button>
+      </div>
+    </header>
+
+    <main id="stage-wrap">
+      <canvas id="stage-canvas" aria-label="Top-down view of Swarna Vana Express. Walk with WASD or arrow keys, press E to talk, F for Chai Wallah."></canvas>
+      <div id="objective-pill" class="sve-objective-pill" role="region" aria-label="Current objective"></div>
+      <div id="halt-pill" class="sve-halt-pill" hidden></div>
+      <div id="toast" role="status" aria-live="polite"></div>
+
+      <div id="bottom-strip">
+        <div class="sve-wasd-card" aria-hidden="true">
+          <div class="sve-wasd-grid">
+            <span class="sve-keycap sve-keycap--w" data-keycap="w">W</span>
+            <span class="sve-keycap sve-keycap--a" data-keycap="a">A</span>
+            <span class="sve-keycap sve-keycap--s" data-keycap="s">S</span>
+            <span class="sve-keycap sve-keycap--d" data-keycap="d">D</span>
+          </div>
+          <div class="sve-zone-meta">
+            <strong id="zone-readout">Coach S2</strong>
+            <span>[E] Talk · [F] Chai</span>
+          </div>
+        </div>
+        <section id="lensbar" aria-label="Overheard phrase lens"></section>
+      </div>
+    </main>
+
+    <div id="drawer"></div>
+    <div id="skills-drawer"></div>
+    <div id="modal"></div>
+  `;
+
+  updateModePill();
+  updateSkillsBtn();
+  updateVoiceBtn();
+
+  // Direct spatial proximity voices + zero-shanti multilingual bogie chatter bed
+  proximityVoices = new ProximityVoiceEngine({
+    onDuck: (active) => sound?.duck(active),
+    onSpeakStart: (ev) => {
+      game?.setSpeakingNpc(ev.npc);
+      chatterBed?.setForegroundSpeaking(true);
+    },
+    onSpeakEnd: () => {
+      game?.setSpeakingNpc(null);
+      chatterBed?.setForegroundSpeaking(false);
+    },
+    sessionId,
+    enabled: voicesOn,
+  });
+  chatterBed = new BogieChatterBed({
+    sessionId,
+    coach: state.coach,
+    routeLang: route.lang,
+    maxUniqueFetches: 12,
+    enabled: voicesOn,
+  });
+  chatterBed.setRoute(route.id, route.lang);
+  chatterBed.setCoach(state.coach);
+  chatterBed.setStation(route.halt, route.trainName);
+  if (voicesOn) {
+    void proximityVoices.unlock();
+    void proximityVoices.prewarmChorus(route.lang, state.coach);
+    void chatterBed.unlock();
+    chatterBed.start();
+    void warmAmbientVoices(state.coach, route.halt);
+  }
+  sound?.locomotiveHorn();
+
+  // Wire top-rail buttons
+  document.getElementById('btn-switch')!.onclick = () => {
+    saveState(state);
+    showDeparture();
+  };
+
+  document.getElementById('btn-zoom')!.onclick = (e) => {
+    zoomMode = zoomMode === 'close' ? 'fit' : 'close';
+    game?.setZoom(zoomMode);
+    (e.currentTarget as HTMLButtonElement).textContent = zoomMode === 'close' ? 'Fit' : 'Close';
+  };
+
+  document.getElementById('btn-debug')!.onclick = (e) => {
+    debugOn = !debugOn;
+    game?.setDebug(debugOn);
+    (e.currentTarget as HTMLButtonElement).classList.toggle('is-on', debugOn);
+  };
+
+  document.getElementById('btn-sound')!.onclick = (e) => {
+    if (!sound) sound = new Soundscape();
+    soundOn = !soundOn;
+    const btn = e.currentTarget as HTMLButtonElement;
+    if (soundOn) {
+      sound.setMuted(false);
+      sound.start();
+      sound.setCoach(state.coach);
+      btn.textContent = '🔊 Sound';
+      btn.classList.add('is-on');
+    } else {
+      sound.setMuted(true);
+      sound.stop();
+      btn.textContent = '🔇 Sound';
+      btn.classList.remove('is-on');
+    }
+  };
+
+  document.getElementById('btn-voice')!.onclick = () => {
+    voicesOn = !voicesOn;
+    updateVoiceBtn();
+    if (voicesOn) {
+      void proximityVoices?.unlock();
+      void chatterBed?.unlock();
+      proximityVoices?.setEnabled(true);
+      chatterBed?.setEnabled(true);
+      chatterBed?.start();
+      void warmAmbientVoices(state.coach, route.halt);
+    } else {
+      proximityVoices?.setEnabled(false);
+      chatterBed?.setEnabled(false);
+    }
+  };
+
+  document.getElementById('btn-logbook')!.onclick = () => openLogbook();
+  document.getElementById('btn-rhyme')!.onclick = () => openRhymeClash();
+  document.getElementById('btn-akshara')!.onclick = () => openAksharaLab();
+  document.getElementById('btn-adda')!.onclick = () => openAddaArcade();
+  document.getElementById('btn-skills')!.onclick = () => openSkillsDrawer();
+  document.getElementById('btn-journey')!.onclick = () => openJourneyHub();
+  document.getElementById('btn-key')!.onclick = () => openByokGate(false);
+
+  document.getElementById('btn-twin')!.onclick = () => {
+    closeDialogue();
+    closeActiveOverlays();
+    modalOpen = true;
+    syncPauseState();
+    const opener = route.phrases[0];
+    renderTwinModal(document.getElementById('modal')!, {
+      liveMode,
+      lang: route.lang,
+      routeId: route.id,
+      sampleText: opener?.native ?? route.hawkerCry.native,
+      onAudioPlay: (url, rate) => playAudio(url, rate ?? 1),
+      onClose: () => {
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('[data-jump-coach]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const zone = normalizeCoachZone(btn.dataset.jumpCoach);
+      activeCoachZone = zone;
+      if (zone === 'PLATFORM' && haltLeft <= 0) {
+        startHaltCountdown();
+      }
+      game?.jumpToCoach(zone);
+      updateCoachUi(zone);
+    });
+  });
+
+  // Initialize Top-Down 3/4 Canvas Engine
+  const canvas = document.getElementById('stage-canvas') as HTMLCanvasElement;
+  const biomeKind = normalizeBiome(route.biomeKind);
+  game = new TopDownGame({
+    canvas,
+    spriteBaseUrl: '/sprites/',
+    initialRouteId: route.id,
+    initialBiome: biomeKind,
+    initialTrainName: route.trainName,
+    initialHaltName: route.halt,
+    initialHaltActive: false,
+    onNearestNpcChange: (npc) => {
+      nearestNpcInfo = npc;
+      updateLens(npc);
+      if (npc) {
+        recordOverheardFromPhrase(phraseForNpc(npc), npc, false);
+      }
+    },
+    onCoachChange: (coachInfo) => {
+      const zone = normalizeCoachZone(coachInfo.id);
+      const norm = normalizeCoach(zone);
+      const zoneChanged = zone !== activeCoachZone;
+      activeCoachZone = zone;
+      if (norm !== state.coach) {
+        state.coach = norm;
+        sound?.setCoach(norm);
+        chatterBed?.setCoach(norm);
+        sound?.vestibuleClank();
+        if (norm === 'PLATFORM' && haltLeft <= 0) {
+          startHaltCountdown();
+          chatterBed?.setStation(route.halt, route.trainName);
+          void chatterBed?.playPaAnnouncement(undefined, route.lang);
+          toast(`Platform halt: ${route.halt} — grab the ${route.haltSpecialty.name}!`);
+        }
+        void warmAmbientVoices(norm, route.halt);
+        updateCoachUi(zone);
+      } else if (zoneChanged) {
+        sound?.vestibuleClank();
+        updateCoachUi(zone);
+      }
+    },
+    onDebugStats: (stats) => {
+      updateCoachUi(activeCoachZone, stats);
+      // Drive spatial proximity voice updates inside the existing RAF telemetry tick (>=420ms throttle)
+      const now = performance.now();
+      if (
+        started &&
+        !dialogueOpen &&
+        !skillsOpen &&
+        !modalOpen &&
+        game &&
+        proximityVoices &&
+        now - lastProximityUpdateAt >= 420
+      ) {
+        lastProximityUpdateAt = now;
+        const pos = game.getPlayerPosition();
+        proximityVoices.update(pos.x, game.getProximityNpcs(), route.lang);
+      }
+    },
+    onDoorSlide: () => {
+      sound?.vestibuleClank();
+    },
+    onNpcClick: (npc) => {
+      handleNpcInteract(npc);
+    },
+    onSarviClick: () => {
+      openAksharaLab();
+    },
+  });
+  game.setRouteBiome(biomeKind, route.trainName, route.halt);
+  game.setRouteLanguage(route.id);
+  game.setZoom(zoomMode);
+  game.start();
+
+  updateCoachUi(activeCoachZone);
+  updateLens(null);
+  updateObjectiveUi();
+}
+
+function updateLens(npc: NearestNpcInfo | null): void {
+  const el = document.getElementById('lensbar');
+  if (!el) return;
+  const p = npc ? phraseForNpc(npc) : null;
+  const guest = npc ? findGuestForNpc(npc) : undefined;
+  const challengeLabel = guest ? CHALLENGE_LABELS[guest.miniChallenge] : undefined;
+
+  currentPhrase = p;
+  renderLens(el, p, {
+    clipped: !!(p && state.clipped[p.word.native]),
+    npcLabel: npc?.name,
+    challengeLabel,
+    onClip: (ph) => {
+      act({ type: 'clip', word: ph.word });
+      recordOverheardFromPhrase(ph, npc, true);
+      updateLens(npc);
+    },
+    onTalk: npc ? () => handleNpcInteract(npc) : undefined,
+  });
+}
+
+const journeyByRoute = new Map<string, JourneyProgress>();
+function getJourneyProgress(): JourneyProgress {
+  let jp = journeyByRoute.get(route.id);
+  if (!jp) {
+    try {
+      const raw = localStorage.getItem(`sve_journey_${route.id}`);
+      if (raw) jp = JSON.parse(raw) as JourneyProgress;
+    } catch { /* ignore storage errors */ }
+    if (!jp) {
+      jp = {
+        stationIdx: 0,
+        artifacts: [],
+        mysteryId: BOGIE_MYSTERIES[0].id,
+        mysteryStep: 0,
+        solvedMysteries: [],
+        paDecodedCount: 0,
+      };
+    }
+    journeyByRoute.set(route.id, jp);
+  }
+  return jp;
+}
+function saveJourneyProgress(): void {
+  try {
+    localStorage.setItem(`sve_journey_${route.id}`, JSON.stringify(getJourneyProgress()));
+  } catch { /* ignore */ }
+}
+
+function checkMysteryAdvance(npcName: string): void {
+  const jp = getJourneyProgress();
+  const mystery = BOGIE_MYSTERIES.find((m) => m.id === jp.mysteryId);
+  if (!mystery || jp.solvedMysteries.includes(mystery.id)) return;
+  const step = mystery.steps[jp.mysteryStep];
+  if (!step) return;
+  if (npcName.toLowerCase().includes(step.npcMatch)) {
+    jp.mysteryStep++;
+    state.xp = (state.xp ?? 0) + 50;
+    if (jp.mysteryStep >= mystery.steps.length) {
+      jp.solvedMysteries.push(mystery.id);
+      jp.artifacts.push({ name: mystery.souvenir, emoji: mystery.souvenirEmoji, station: 'Bogie Mystery' });
+      state.xp = (state.xp ?? 0) + 100;
+      toast(`🎉 Mystery Solved! ${mystery.souvenirEmoji} ${mystery.souvenir} added (+150 XP)!`);
+    } else {
+      toast(`🔍 Clue ${jp.mysteryStep}/${mystery.steps.length} unlocked! ${step.rewardLine}`);
+    }
+    saveJourneyProgress();
+    saveState(state);
+    updateSkillsBtn();
+  }
+}
+
+function openJourneyHub(): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  modalOpen = true;
+  syncPauseState();
+  const host = document.getElementById('modal')!;
+  renderJourneyHub(host, {
+    route,
+    state,
+    progress: getJourneyProgress(),
+    liveMode,
+    onTriggerHalt: (station) => {
+      modalOpen = false;
+      syncPauseState();
+      game?.setRouteBiome(normalizeBiome(route.biomeKind), route.trainName, station.name);
+      chatterBed?.setStation(station.name, route.trainName);
+      startHaltCountdown();
+      void chatterBed?.playPaAnnouncement(undefined, route.lang);
+      void warmAmbientVoices('PLATFORM', station.name);
+      game?.jumpToCoach('PLATFORM');
+      toast(`Arrived at ${station.name} (${station.nativeName})! Explore the platform & chai stall.`);
+    },
+    onJumpCoach: (coachId) => {
+      modalOpen = false;
+      syncPauseState();
+      const zone = normalizeCoachZone(coachId);
+      activeCoachZone = zone;
+      if (zone === 'PLATFORM' && haltLeft <= 0) startHaltCountdown();
+      game?.jumpToCoach(zone);
+      updateCoachUi(zone);
+    },
+    onAwardArtifact: (station, bonusXp) => {
+      const jp = getJourneyProgress();
+      jp.paDecodedCount++;
+      if (!jp.artifacts.some((a) => a.name === station.artifact)) {
+        jp.artifacts.push({ name: station.artifact, emoji: station.artifactEmoji, station: station.name });
+      }
+      jp.stationIdx++; // Endless loop forward to the next real heritage station!
+      state.xp = (state.xp ?? 0) + bonusXp;
+      saveJourneyProgress();
+      saveState(state);
+      updateSkillsBtn();
+      toast(`${station.artifactEmoji} Collected ${station.artifact}! Next stop queued.`);
+    },
+    onAdvanceMystery: (mysteryId, stepIdx) => {
+      const jp = getJourneyProgress();
+      jp.mysteryId = mysteryId;
+      if (stepIdx < 0) {
+        jp.mysteryStep = jp.solvedMysteries.includes(mysteryId) ? 3 : 0;
+      }
+      saveJourneyProgress();
+    },
+    onClose: () => {
+      host.innerHTML = '';
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+function openSkillsDrawer(): void {
+  closeDialogue();
+  closeActiveOverlays();
+  skillsOpen = true;
+  syncPauseState();
+  const host = document.getElementById('skills-drawer')!;
+  renderSkillsDrawer(host, {
+    state,
+    route,
+    extraMastered: state.masteredActs,
+    xp: state.xp,
+    onClose: () => {
+      host.innerHTML = '';
+      skillsOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+async function runNpcTurn(
+  npc: NearestNpcInfo,
+  playerText: string,
+  mode: 'domino' | 'type' | 'voice',
+): Promise<TurnResponse | null> {
+  const h = hist(npc.name);
+  h.push({ role: 'player', text: playerText, viaVoice: mode === 'voice' });
+
+  const coach = normalizeCoach(npc.coach);
+  const phrase = phraseForNpc(npc);
+
+  try {
+    const res = await postTurnApi({
+      routeId: route.id,
+      lang: route.lang,
+      coach,
+      npc: npc.name,
+      playerText,
+      mode,
+      clippedWords: Object.keys(state.clipped),
+      masteredWords: Object.entries(state.clipped)
+        .filter(([, w]) => w.mastered)
+        .map(([k]) => k),
+      history: h.slice(-12).map((item) => ({ role: item.role, text: item.text })),
+      questState: questText(),
+      inventory: state.inventory,
+      wallet: state.wallet,
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const j = (await res.json()) as TurnResponse;
+    if (j.apna) {
+      mergeServerApna(apnaState, j.apna);
+      saveApnaState(route.id, apnaState);
+    }
+    if (j.newBadge) {
+      toast(`🏷️ Gossip Badge: ${j.newBadge.icon ? `${j.newBadge.icon} ` : ''}${j.newBadge.title}`);
+    }
+    if (j.newRumor) {
+      toast(`🗣️ Rumor spread: ${j.newRumor}`);
+    }
+    if (j.sealedWord) {
+      markSealedWordInApna(j.sealedWord);
+      toast(`✨ Sealed in gold! "${j.sealedWord}"`);
+      sound?.epiphanySnap();
+      proximityVoices?.playChorus('snap');
+    }
+    checkMysteryAdvance(npc.name);
+    const lesson = (j.lesson ?? lessonForPhrase(route.id, phrase)) as TeachingLesson;
+
+    h.push({
+      role: 'npc',
+      text: j.npcGloss ? `${j.npcNative} — ${j.npcGloss}` : j.npcNative,
+      native: j.npcNative,
+      phonetic: j.npcPhonetic,
+      gloss: j.npcGloss,
+      reaction: j.reaction ?? 'nod',
+      audioUrl: j.audioUrl,
+      slowAudioUrl: j.slowAudioUrl,
+      lesson,
+      recast: j.recast,
+      evaluation: j.evaluation,
+      detectedMix: j.detectedMix,
+      modelUsed: j.modelUsed,
+      source: j.source,
+    });
+
+    // Real Bulbul audio playback
+    if (j.audioUrl) {
+      playAudio(j.audioUrl, 1);
+    }
+
+    // Track speech act mastery + XP locally if server returns evaluation
+    if (j.evaluation?.speechAct) {
+      state.masteredActs = state.masteredActs ?? {};
+      state.masteredActs[j.evaluation.speechAct] =
+        (state.masteredActs[j.evaluation.speechAct] ?? 0) + 1;
+    }
+    if (typeof j.evaluation?.score === 'number' && j.evaluation.score > 0) {
+      state.xp = (state.xp ?? 0) + Math.round(j.evaluation.score * 15);
+    }
+
+    return j;
+  } catch {
+    h.push({
+      role: 'npc',
+      text: liveMode
+        ? 'Tunnel noise swallowed that reply — live call did not finish. Nothing canned was shown; please try again.'
+        : 'Mock rehearsal engine did not respond just now — tap a phrase domino to continue.',
+      reaction: 'lean',
+      source: 'error',
+    });
+    return null;
+  }
+}
+
+function renderActiveDialogue(thinking = false): void {
+  if (!activeNpc) return;
+  const npc = activeNpc;
+  const drawer = document.getElementById('drawer')!;
+  const phrase = officerOpenerForRole(route, npc.archetypeId || npc.id || npc.name);
+  const gameKind = miniGameKindForNpc(npc);
+  const guest = findGuestForNpc(npc);
+  const coach = normalizeCoach(npc.coach);
+
+  const handleTurn = async (
+    playerText: string,
+    mode: 'domino' | 'type' | 'voice',
+    chosen?: Phrase,
+  ) => {
+    renderActiveDialogue(true);
+    const resp = await runNpcTurn(npc, playerText, mode);
+
+    if (chosen) {
+      act({ type: 'use', word: chosen.word, phrase: chosen.word, coach });
+    } else if (resp?.questSignals?.usedClippedWord || resp?.prism?.masteredWord) {
+      const targetWord = resp.questSignals?.usedClippedWord ?? resp.prism.masteredWord;
+      const matched = route.phrases.find((x) => x.word.native === targetWord);
+      if (matched) act({ type: 'use', word: matched.word, phrase: matched.word, coach });
+    }
+
+    if (coach === 'B2' && !state.stamps[1] && (chosen || (resp?.prism?.politeness ?? 0) >= 0.5)) {
+      const out = dilemmaChoice(route, 'help');
+      act({ type: 'dilemma', success: true, coach: 'B2' });
+      toast(`${route.dilemma.resolution} ${out.clue}`);
+    }
+
+    if (npc.archetypeId === 'tte' || npc.name.toLowerCase().includes('tte')) {
+      const v = tteCheck(state, chosen ?? null);
+      if (v.stampEligible || (resp?.prism?.politeness ?? 0) >= 0.6) {
+        act({ type: 'tte', success: true, coach });
+      }
+      toast(v.warmthLine);
+    }
+
+    if (coach === 'PLATFORM' && !haltDone) {
+      haltDone = true;
+      act({
+        type: 'halt-buy',
+        item: route.haltSpecialty.name,
+        price: route.haltSpecialty.price,
+        coach: 'PLATFORM',
+      });
+      toast(route.haltSpecialty.line);
+    }
+
+    sound?.coinClink();
+    renderActiveDialogue(false);
+  };
+
+  renderDialogue(drawer, {
+    npcName: npc.name,
+    cultureLabel: guest?.regionFlavor ?? `${coach} traveler`,
+    challengeLabel: guest ? CHALLENGE_LABELS[guest.miniChallenge] : undefined,
+    spriteUrl: npc.sprite
+      ? `/sprites/${npc.sprite.endsWith('.png') ? npc.sprite : `${npc.sprite}.png`}`
+      : undefined,
+    phrase,
+    choices: choicesForNpc(npc),
+    history: hist(npc.name),
+    thinking,
+    liveMode,
+    recording: isRecording,
+    micMessage,
+    micIsError,
+    onClose: () => closeDialogue(),
+    onPlayAudio: (url, rate) => playAudio(url, rate),
+    onEchoRecast: (text) => {
+      void handleTurn(text, 'type');
+    },
+    onChoose: (chosen) => {
+      void handleTurn(chosen.native, 'domino', chosen);
+    },
+    onFreeText: (text) => {
+      void handleTurn(text, 'type');
+    },
+    onMicDown: () => {
+      void startVoiceRecording(npc, (transcript) => handleTurn(transcript, 'voice'));
+    },
+    onMicUp: () => {
+      void finishVoiceRecording(npc, (transcript) => handleTurn(transcript, 'voice'));
+    },
+    onSwitchToGame: gameKind
+      ? () => {
+          closeDialogue();
+          openMiniGame(gameKind, npc);
+        }
+      : undefined,
+  });
+}
+
+function openDialogue(npc: NearestNpcInfo): void {
+  closeActiveOverlays();
+  activeNpc = npc;
+  dialogueOpen = true;
+  micMessage = '';
+  micIsError = false;
+  syncPauseState();
+  sound?.duck(true);
+  renderActiveDialogue(false);
+}
+
+function closeDialogue(): void {
+  if (mic.recording) mic.cancel();
+  isRecording = false;
+  dialogueOpen = false;
+  activeNpc = null;
+  const drawer = document.getElementById('drawer');
+  if (drawer) {
+    drawer.innerHTML = '';
+    drawer.classList.remove('sve-open');
+    drawer.removeAttribute('data-open');
+  }
+  sound?.duck(false);
+  syncPauseState();
+}
+
+function flagHawker(): void {
+  openMiniGame('chai-rush', syntheticNpcForKind('chai-rush'));
+}
+
+function openChatForHawker(): void {
+  const orderPhrases = choicesForRole(route, 'chai-wallah');
+  const hawkerNpc = syntheticNpcForKind('chai-rush');
+  activeNpc = hawkerNpc;
+  dialogueOpen = true;
+  sound?.cupClink();
+  syncPauseState();
+
+  const drawer = document.getElementById('drawer')!;
+  const cry: Phrase = {
+    id: 'hawker-cry',
+    act: 'order',
+    coach: 'S2',
+    native: route.hawkerCry.native,
+    phonetic: route.hawkerCry.phonetic,
+    gloss: route.hawkerCry.gloss,
+    word: {
+      native: route.foods[0].native,
+      phonetic: route.foods[0].name,
+      gloss: route.foods[0].name,
+    },
+    speaker: 'Chai Wallah',
+  };
+
+  const guest = findGuestForNpc(hawkerNpc);
+
+  renderDialogue(drawer, {
+    npcName: `Chai Wallah — ${route.foods.map((f) => `${f.name} ₹${f.price}`).join(' · ')}`,
+    cultureLabel: guest?.regionFlavor ?? 'S2 Aisle Hawker',
+    challengeLabel: 'Haggle Duel',
+    spriteUrl: '/sprites/chai_right_a.png',
+    phrase: cry,
+    choices: orderPhrases.slice(0, 4),
+    history: hist('Chai Wallah'),
+    liveMode,
+    recording: isRecording,
+    micMessage,
+    micIsError,
+    onClose: () => closeDialogue(),
+    onPlayAudio: (url, rate) => playAudio(url, rate),
+    onChoose: (chosen) => {
+      const negotiated = chosen.act === 'negotiate';
+      const items = [route.foods[0].name, route.foods[1]?.name ?? route.foods[0].name];
+      const res = hawkerOrder(route, items, negotiated);
+      const total = res.total ?? route.foods[0].price;
+      const saved = Math.max(0, res.discount ?? 0);
+      act({ type: 'order', item: route.foods[0].name, price: total, coach: 'S2', word: chosen.word });
+      if (negotiated) {
+        act({ type: 'negotiate', coach: 'S2', word: chosen.word, saved });
+      }
+      toast(res.warmthLine);
+      sound?.coinClink();
+      closeDialogue();
+    },
+    onFreeText: (text) => {
+      void (async () => {
+        renderActiveDialogue(true);
+        await runNpcTurn(hawkerNpc, text, 'type');
+        renderActiveDialogue(false);
+      })();
+    },
+    onMicDown: () => {
+      void startVoiceRecording(hawkerNpc, async (transcript) => {
+        renderActiveDialogue(true);
+        await runNpcTurn(hawkerNpc, transcript, 'voice');
+        renderActiveDialogue(false);
+      });
+    },
+    onMicUp: () => {
+      void finishVoiceRecording(hawkerNpc, async (transcript) => {
+        renderActiveDialogue(true);
+        await runNpcTurn(hawkerNpc, transcript, 'voice');
+        renderActiveDialogue(false);
+      });
+    },
+    onSwitchToGame: () => {
+      closeDialogue();
+      openMiniGame('chai-rush', hawkerNpc);
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Real Push-to-Talk Mic Capture -> POST /api/turn kind:'transcribe'   */
+/* ------------------------------------------------------------------ */
+
+async function startVoiceRecording(
+  npc: NearestNpcInfo,
+  onTranscript: (text: string) => Promise<void>,
+): Promise<void> {
+  if (isRecording) return;
+  try {
+    micMessage = 'Listening… release when done (max 28s).';
+    micIsError = false;
+    isRecording = true;
+    renderActiveDialogue(false);
+
+    await mic.start({
+      maxDurationSec: 28,
+      onLevel: (rms) => updateMicWaveform(rms),
+      onAutoStop: (rec) => {
+        isRecording = false;
+        void transcribeAndSend(npc, rec.audioBase64, rec.mimeType, rec.durationSec, onTranscript);
+      },
+      onError: (err) => {
+        isRecording = false;
+        micMessage = err.message;
+        micIsError = true;
+        renderActiveDialogue(false);
+      },
+    });
+  } catch (err) {
+    isRecording = false;
+    micMessage =
+      err instanceof MicError
+        ? err.message
+        : 'Could not open microphone — type freely or tap a domino instead.';
+    micIsError = true;
+    if (dialogueOpen) renderActiveDialogue(false);
+    else toast(micMessage);
+  }
+}
+
+async function finishVoiceRecording(
+  npc: NearestNpcInfo,
+  onTranscript: (text: string) => Promise<void>,
+): Promise<void> {
+  if (!isRecording && !mic.recording) return;
+  try {
+    const rec = await mic.stop();
+    isRecording = false;
+    updateMicWaveform(0);
+    await transcribeAndSend(npc, rec.audioBase64, rec.mimeType, rec.durationSec, onTranscript);
+  } catch (err) {
+    isRecording = false;
+    updateMicWaveform(0);
+    micMessage =
+      err instanceof MicError
+        ? err.message
+        : 'Did not catch that — try holding the mic a moment longer or type freely.';
+    micIsError = true;
+    if (dialogueOpen) renderActiveDialogue(false);
+  }
+}
+
+async function transcribeAndSend(
+  npc: NearestNpcInfo,
+  audioBase64: string,
+  mimeType: string,
+  durationSec: number,
+  onTranscript: (text: string) => Promise<void>,
+): Promise<void> {
+  micMessage = 'Transcribing your voice…';
+  micIsError = false;
+  if (dialogueOpen) renderActiveDialogue(false);
+
+  const vocabulary = Object.keys(state.clipped).slice(0, 20);
+  try {
+    const res = await postTurnApi({
+      kind: 'transcribe',
+      routeId: route.id,
+      lang: route.lang,
+      coach: normalizeCoach(npc.coach),
+      npc: npc.name,
+      audioBase64,
+      mimeType,
+      durationSec,
+      vocabulary,
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      micMessage = j?.error || `Could not transcribe (HTTP ${res.status}). Type or tap a domino!`;
+      micIsError = true;
+      if (dialogueOpen) renderActiveDialogue(false);
+      return;
+    }
+    const text = String(j?.transcript ?? j?.text ?? '').trim();
+    if (!text) {
+      micMessage = liveMode
+        ? 'Could not make out clear words — try speaking a touch closer, or type freely.'
+        : 'Mock mode (₹0): voice was captured safely, no live ASR key connected. Type or tap a domino to reply!';
+      micIsError = false;
+      if (dialogueOpen) renderActiveDialogue(false);
+      return;
+    }
+    micMessage = `Heard: “${text}”`;
+    micIsError = false;
+    await onTranscript(text);
+  } catch {
+    micMessage = 'Network error transcribing audio — type freely or tap a domino.';
+    micIsError = true;
+    if (dialogueOpen) renderActiveDialogue(false);
+  }
+}
+
+function victory(): void {
+  modalOpen = true;
+  syncPauseState();
+  const m = document.getElementById('modal')!;
+  const mastered = Object.values(state.clipped).filter((w) => w.mastered).length;
+  m.innerHTML = `
+    <div class="sve-modal-backdrop">
+      <div class="sve-modal">
+        <h2 class="sve-modal-title">🏆 ${route.to} reached — journey complete</h2>
+        <p>All three stamps punched. Words mastered: <strong>${mastered} brass-gold</strong> of ${Object.keys(state.clipped).length} clipped. Wallet ₹${state.wallet}.</p>
+        <p>No flashcards were harmed. You listened, clipped, learned, and talked your way down the train.</p>
+        <div class="sve-modal-actions">
+          <button type="button" class="sve-btn sve-btn--vermilion" id="v-again">Board another express</button>
+          <button type="button" class="sve-btn" id="v-stay">Keep riding</button>
+        </div>
+      </div>
+    </div>`;
+  document.getElementById('v-again')!.onclick = () => {
+    m.innerHTML = '';
+    modalOpen = false;
+    showDeparture();
+  };
+  document.getElementById('v-stay')!.onclick = () => {
+    m.innerHTML = '';
+    modalOpen = false;
+    syncPauseState();
+  };
+  sound?.stampThud();
+}
+
+/* ------------------------------------------------------------------ */
+/* Global keyboard handling (P1-2 fixed: isTypingTarget + e.repeat)    */
+/* ------------------------------------------------------------------ */
+
+function syncKeycapLights(): void {
+  document.querySelectorAll<HTMLElement>('[data-keycap]').forEach((el) => {
+    const key = el.dataset.keycap ?? '';
+    el.classList.toggle('is-lit', litKeys.has(key));
+  });
+}
+
+window.addEventListener('keydown', (e) => {
+  if (!started) return;
+
+  // Always allow Escape to close drawers/modals even from inputs
+  if (e.key === 'Escape') {
+    if (skillsOpen) {
+      document.getElementById('skills-drawer')!.innerHTML = '';
+      skillsOpen = false;
+      syncPauseState();
+      return;
+    }
+    if (modalOpen) {
+      closeMiniGame();
+      return;
+    }
+    if (dialogueOpen) {
+      closeDialogue();
+      return;
+    }
+    return;
+  }
+
+  // P1-2: Never hijack typing inside INPUT / TEXTAREA / SELECT / contentEditable
+  if (isTypingTarget(e.target)) return;
+  if (e.repeat) return;
+
+  const k = e.key.toLowerCase();
+
+  // Light up WASD keycaps when moving on stage
+  if (!dialogueOpen && !skillsOpen && !modalOpen) {
+    if (k === 'w' || k === 'arrowup') litKeys.add('w');
+    if (k === 'a' || k === 'arrowleft') litKeys.add('a');
+    if (k === 's' || k === 'arrowdown') litKeys.add('s');
+    if (k === 'd' || k === 'arrowright') litKeys.add('d');
+    syncKeycapLights();
+  }
+
+  if (k === 'e' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    if (nearestNpcInfo) handleNpcInteract(nearestNpcInfo);
+    else toast('Walk a little closer to a passenger to talk!');
+    return;
+  }
+
+  if (k === 'f' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    flagHawker();
+    return;
+  }
+
+  if (k === 'k' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    openAksharaLab();
+    return;
+  }
+
+  if (k === ' ') {
+    e.preventDefault();
+    if (!spaceHeldForMic) {
+      spaceHeldForMic = true;
+      const target = activeNpc ?? nearestNpcInfo;
+      if (target) {
+        if (!dialogueOpen) openDialogue(target);
+        void startVoiceRecording(target, async (transcript) => {
+          renderActiveDialogue(true);
+          await runNpcTurn(target, transcript, 'voice');
+          renderActiveDialogue(false);
+        });
+      } else {
+        toast('Walk near a passenger first, then hold Space to speak!');
+      }
+    }
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'w' || k === 'arrowup') litKeys.delete('w');
+  if (k === 'a' || k === 'arrowleft') litKeys.delete('a');
+  if (k === 's' || k === 'arrowdown') litKeys.delete('s');
+  if (k === 'd' || k === 'arrowright') litKeys.delete('d');
+  syncKeycapLights();
+
+  if (k === ' ' && spaceHeldForMic) {
+    spaceHeldForMic = false;
+    const target = activeNpc ?? nearestNpcInfo;
+    if (target) {
+      void finishVoiceRecording(target, async (transcript) => {
+        renderActiveDialogue(true);
+        await runNpcTurn(target, transcript, 'voice');
+        renderActiveDialogue(false);
+      });
+    }
+  }
+});
+
+// Boot on the archival Indian Railways departure board!
+showDeparture();
