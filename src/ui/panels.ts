@@ -337,11 +337,19 @@ function updatedCoachRoadmap(): HTMLElement {
   return wrap;
 }
 
+export interface DepartureBoardOptions {
+  onAuditionRoute?: (route: RoutePack, btn: HTMLButtonElement) => void;
+  dueSrsCount?: number;
+  totalSrsCount?: number;
+  onOpenChaiQuiz?: () => void;
+}
+
 /* ---------------- departure board ---------------- */
 export function renderDepartureBoard(
   el: HTMLElement,
   routes: RoutePack[],
   onBoard: (routeId: string, nativeTongue: string) => void,
+  opts?: DepartureBoardOptions,
 ): void {
   ensureStyles();
   el.replaceChildren();
@@ -407,6 +415,17 @@ export function renderDepartureBoard(
   select.value = tongue;
   select.addEventListener('change', () => { tongue = select.value; refresh(); });
   tongueRow.append(tongueLabel, select, h('span', 'sve-jx-tongue-note', 'Meanings gloss into this language · mic optional anytime.'));
+  if (opts?.onOpenChaiQuiz && (opts.totalSrsCount ?? 0) > 0) {
+    const due = opts.dueSrsCount ?? 0;
+    const quizBtn = h(
+      'button',
+      'sve-jx-srs-btn',
+      due > 0 ? `☕ 30-sec Chai Quiz (${due} due)` : `☕ Chai Quiz (${opts.totalSrsCount} saved)`,
+      { type: 'button' },
+    );
+    quizBtn.addEventListener('click', () => opts.onOpenChaiQuiz?.());
+    tongueRow.append(quizBtn);
+  }
 
   // 10 scenic route cards
   const grid = h('div', 'sve-p-routes sve-jx-routes', undefined, { role: 'group', 'aria-label': 'Choose your route' });
@@ -436,6 +455,23 @@ export function renderDepartureBoard(
     const meta = h('span', 'sve-jx-route-meta', `${route.language} · ${route.trainName}`);
     const leg = h('span', 'sve-jx-route-leg', `${route.from} → ${route.to}`);
     const cry = h('span', 'sve-jx-route-cry', `“${route.hawkerCry.gloss}”`);
+    if (opts?.onAuditionRoute) {
+      const hear = h('span', 'sve-jx-hear-btn', '🔊 Hear', {
+        role: 'button',
+        tabindex: '0',
+        title: `Hear "${route.hawkerCry.native}" in a real Bulbul v4 Flash voice`,
+      });
+      const trigger = (ev: Event) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        opts.onAuditionRoute?.(route, hear as unknown as HTMLButtonElement);
+      };
+      hear.addEventListener('click', trigger);
+      hear.addEventListener('keydown', (ke) => {
+        if ((ke as KeyboardEvent).key === 'Enter' || (ke as KeyboardEvent).key === ' ') trigger(ke);
+      });
+      banner.append(hear);
+    }
     body.append(native, meta, leg, cry);
     card.append(banner, body);
 

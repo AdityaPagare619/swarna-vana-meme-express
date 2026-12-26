@@ -37,6 +37,8 @@ export interface QuestNotebookOptions {
   onOpenSarvi: () => void;
   onOpenAdda: () => void;
   onOpenHalt: () => void;
+  onAuditionNpc?: (npc: string, text: string) => void;
+  onOpenPostcard?: () => void;
   onClose: () => void;
 }
 
@@ -181,6 +183,7 @@ export function renderQuestNotebook(
               <button type="button" class="sve-btn sve-btn--sm${q.done ? '' : ' sve-btn--vermilion'}" data-nb-act="${q.action}" data-nb-coach="${q.coach}">
                 ${esc(q.actionLabel)}
               </button>
+              ${opts.onAuditionNpc ? `<button type="button" class="sve-btn sve-btn--sm" data-nb-sample="${esc(q.coach)}" title="Hear a real Bulbul v4 Flash voice sample">🔊</button>` : ''}
             </article>
           `).join('')}
         </div>
@@ -188,6 +191,15 @@ export function renderQuestNotebook(
     } else if (tab === 'achievements') {
       const badges = opts.apnaState.badges;
       bodyHtml = `
+        ${opts.onOpenPostcard ? `
+          <div class="sve-nb-progress">
+            <div>
+              <strong>🖼️ Souvenir Journey Postcard</strong>
+              <small>Download a shareable PNG stamped with your clipped words, badges &amp; 8-API Sarvam seal.</small>
+            </div>
+            <button type="button" class="sve-btn sve-btn--vermilion sve-btn--sm" data-nb-postcard>Download PNG</button>
+          </div>
+        ` : ''}
         <h3 class="sve-nb-subhead">🎫 Journey Stamps (${opts.state.stamps.filter(Boolean).length}/3)</h3>
         <div class="sve-nb-chip-grid">
           ${['Hawker Fluency', 'Coach Diplomacy', 'TTE / Platform Halt'].map((lbl, i) => `
@@ -291,6 +303,18 @@ export function renderQuestNotebook(
         opts.onClose();
         opts.onJumpCoach(zone);
       };
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-nb-sample]').forEach((b) => {
+      b.onclick = () => {
+        const z = b.dataset.nbSample ?? 'S2';
+        const npc = z === 'A1' ? 'TTE' : z === 'B2' ? 'Ajji' : 'Chai Wallah';
+        opts.onAuditionNpc?.(npc, opts.route.hawkerCry.native);
+      };
+    });
+    host.querySelector('[data-nb-postcard]')?.addEventListener('click', () => {
+      destroy();
+      opts.onClose();
+      opts.onOpenPostcard?.();
     });
     host.querySelectorAll<HTMLButtonElement>('[data-nb-act]').forEach((b) => {
       b.onclick = () => {

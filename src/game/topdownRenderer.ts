@@ -30,6 +30,7 @@ import {
 } from './topdownAtmosphere';
 import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
 import { drawCustomCrowdNpc, drawSarviCompanion } from './crowdArt';
+import { voiceForNpc, type VoiceLangCode } from '../content/voices';
 
 const INK = '#33241a';
 
@@ -82,6 +83,9 @@ export interface RenderFrameState {
   hawkerLine?: string;
   hawkerGloss?: string;
   speakingNpc?: string | null;
+  xRayMode?: boolean;
+  voiceLang?: VoiceLangCode;
+  npcVoiceMeta?: Record<string, { speaker?: string; latencyMs?: number; source?: string; models?: string }>;
 }
 
 const BUBBLE_INDIC_FONT =
@@ -143,7 +147,7 @@ export class TrainRenderer {
     const {
       t, trainScroll, camera, player, npcs, hawker,
       debug, atmosphere, biomeKind, haltActive, haltName, objectiveNpcId,
-      hawkerLine, hawkerGloss, speakingNpc,
+      hawkerLine, hawkerGloss, speakingNpc, xRayMode, voiceLang, npcVoiceMeta,
     } = state;
 
     const pal = BIOME_PALETTES[biomeKind] || BIOME_PALETTES.deccan;
@@ -209,6 +213,9 @@ export class TrainRenderer {
 
     // 9b. Subtle stereo acoustic soundwave ring above whichever NPC is speaking
     this.drawSpeakingRing(npcs, hawker, speakingNpc, t);
+
+    // 9c. Live Sarvam Model / Bulbul Voice Profile head badges (auto on speaking/nearest, all in [X] X-Ray mode)
+    this.drawSarvamBadges(player, npcs, hawker, speakingNpc, xRayMode, voiceLang, npcVoiceMeta, camera, vpW, vpH);
 
     // 10. Floating golden objective diamond + "PLAY!" badge above target NPC
     this.drawObjectiveMarker(npcs, hawker, objectiveNpcId, t, camera, vpH);
@@ -1650,6 +1657,120 @@ export class TrainRenderer {
     ctx.restore();
   }
 
+  private drawSarvamBadges(
+    player: PlayerState,
+    npcs: NpcPlacement[],
+    hawker: HawkerState,
+    speakingNpc: string | null | undefined,
+    xRayMode?: boolean,
+    voiceLang?: VoiceLangCode,
+    npcVoiceMeta?: Record<string, { speaker?: string; latencyMs?: number; source?: string; models?: string }>,
+    camera?: CameraState,
+    vpW = 1280,
+    vpH = 640,
+  ): void {
+    const lang: VoiceLangCode = voiceLang ?? 'hi-IN';
+    const ctx = this.ctx;
+    const halfW = camera ? (vpW / 2) / camera.zoom + 80 : 1200;
+    const minVisX = camera ? camera.x - halfW : 0;
+    const maxVisX = camera ? camera.x + halfW : WORLD.width;
+
+    // Identify nearest NPC within interaction range (used when X-Ray is off)
+    let nearestId: string | null = null;
+    let nearestDist = 175;
+    for (const n of npcs) {
+      const d = Math.hypot(player.x - n.x, player.y - n.y);
+      if (d < nearestDist) { nearestDist = d; nearestId = n.id; }
+    }
+    const hDist = Math.hypot(player.x - hawker.x, player.y - hawker.y);
+    if (hDist < nearestDist) { nearestId = 'hawker'; }
+
+    const items: Array<{ id: string; name: string; x: number; y: number; h: number; side: 'north' | 'south' | 'center'; isSpeaking: boolean }> = [
+      ...npcs
+        .filter((n) => n.x >= minVisX && n.x <= maxVisX)
+        .map((n) => ({
+          id: n.id,
+          name: n.name,
+          x: n.x,
+          y: n.y,
+          h: n.h,
+          side: n.side,
+          isSpeaking: matchObjectiveNpc(speakingNpc, n.id, n.archetypeId, n.name),
+        })),
+      ...(hawker.x >= minVisX && hawker.x <= maxVisX
+        ? [{
+            id: 'hawker',
+            name: 'Chai Wallah',
+            x: hawker.x,
+            y: hawker.y,
+            h: 132,
+            side: 'north' as const,
+            isSpeaking: matchObjectiveNpc(speakingNpc, 'hawker', 'chai-wallah', 'Chai Wallah'),
+          }]
+        : []),
+    ];
+
+    const placed: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
+    ctx.save();
+    for (const it of items) {
+      const show = xRayMode ? true : (it.isSpeaking || it.id === nearestId);
+      if (!show) continue;
+
+      const meta = npcVoiceMeta?.[it.name] ?? npcVoiceMeta?.[it.id];
+      const profile = voiceForNpc(it.name, lang);
+      const speaker = meta?.speaker ?? profile.speaker;
+      const line1 = xRayMode
+        ? `${meta?.models ?? '105B · bulbul:v4'}${meta?.source ? ` [${meta.source.toUpperCase()}${meta.latencyMs ? ` ${meta.latencyMs}ms` : ''}]` : ''}`
+        : `bulbul · ${speaker}`;
+      const line2 = xRayMode
+        ? `${speaker}  ·  ${profile.pace.toFixed(2)}× / ${profile.pitch >= 0 ? '+' : ''}${profile.pitch.toFixed(2)}`
+        : '';
+
+      ctx.font = '700 8.5px "JetBrains Mono", Consolas, monospace';
+      const w1 = ctx.measureText(line1).width;
+      ctx.font = '600 8px "JetBrains Mono", Consolas, monospace';
+      const w2 = line2 ? ctx.measureText(line2).width : 0;
+      const bw = Math.max(w1, w2) + 14;
+      const bh = xRayMode ? 24 : 14;
+
+      const bx = it.x - bw / 2;
+      // Place neatly below feet on south row or above nameplate/head when X-Ray is on
+      const baseTop = xRayMode
+        ? (it.side === 'south' ? Math.min(WORLD.height - bh - 6, it.y + 18) : Math.max(76, it.y - it.h - 24))
+        : (it.side === 'south' ? Math.min(WORLD.height - bh - 6, it.y + 10) : Math.max(88, it.y - it.h - 14));
+
+      // Gentle vertical stagger in X-Ray mode so neighbors never collide
+      let by = baseTop;
+      if (xRayMode) {
+        for (let bump = 0; bump < 3; bump++) {
+          const hit = placed.some((r) => !(bx + bw < r.x0 || bx > r.x1 || by + bh < r.y0 || by > r.y1));
+          if (!hit) break;
+          by += (it.side === 'south' ? bh + 4 : -(bh + 4));
+        }
+      }
+      placed.push({ x0: bx, x1: bx + bw, y0: by, y1: by + bh });
+
+      ctx.fillStyle = it.isSpeaking ? 'rgba(192, 57, 31, 0.92)' : 'rgba(16, 28, 48, 0.88)';
+      ctx.strokeStyle = it.isSpeaking ? '#ffd97a' : (xRayMode ? '#65d6ad' : 'rgba(242, 184, 75, 0.85)');
+      ctx.lineWidth = it.isSpeaking ? 1.5 : 1.1;
+      rr(ctx, bx, by, bw, bh, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = it.isSpeaking ? '#fff9e6' : (xRayMode ? '#a8f5d6' : '#fce39c');
+      ctx.font = '700 8.5px "JetBrains Mono", Consolas, monospace';
+      ctx.fillText(line1, it.x, by + (xRayMode ? 7.5 : bh / 2 + 0.5));
+      if (xRayMode && line2) {
+        ctx.fillStyle = '#f3e7cf';
+        ctx.font = '600 8px "JetBrains Mono", Consolas, monospace';
+        ctx.fillText(line2, it.x, by + 17.5);
+      }
+    }
+    ctx.restore();
+  }
+
   private drawSpeakingRing(
     npcs: NpcPlacement[],
     hawker: HawkerState,
@@ -1749,10 +1870,10 @@ export class TrainRenderer {
     ctx.arc(mx - 18, py, 3, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#fdf3d0';
-    ctx.font = '800 9.5px Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fdf3d0';
+    ctx.font = '800 9.5px Inter, sans-serif';
     ctx.fillText('PLAY!', mx + 4, py + 0.5);
 
     // Golden floating diamond pointer

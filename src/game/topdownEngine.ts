@@ -28,6 +28,7 @@ import { createAtmosphereState, stepAtmosphere } from './topdownAtmosphere';
 import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
 import { TrainRenderer } from './topdownRenderer';
 import type { CameraState, HawkerState, PlayerState } from './topdownRenderer';
+import type { VoiceLangCode } from '../content/voices';
 import { isClickOnSarvi } from './crowdArt';
 
 export type { CoachZoneId, CoachZoneInfo, BiomeKind, NpcPlacement };
@@ -226,6 +227,9 @@ export class TopDownGame {
   private hawkerVoiceText = '';
   private speakingNpc: string | null = null;
   private objectiveNpcId: string | null = null;
+  private xRayMode = false;
+  private voiceLang: VoiceLangCode = 'kn-IN';
+  private npcVoiceMeta: Record<string, { speaker?: string; latencyMs?: number; source?: string; models?: string }> = {};
 
   private rafId: number | null = null;
   private destroyed = false;
@@ -402,6 +406,26 @@ export class TopDownGame {
 
   public setSpeakingNpc(npc: string | null): void {
     this.speakingNpc = npc && npc.trim() ? npc.trim() : null;
+  }
+
+  public setXRayMode(enabled: boolean): void {
+    this.xRayMode = enabled;
+  }
+
+  public getXRayMode(): boolean {
+    return this.xRayMode;
+  }
+
+  public setVoiceLang(lang: VoiceLangCode): void {
+    this.voiceLang = lang;
+  }
+
+  public setNpcVoiceMeta(
+    npc: string,
+    meta: { speaker?: string; latencyMs?: number; source?: string; models?: string },
+  ): void {
+    if (!npc.trim()) return;
+    this.npcVoiceMeta[npc] = { ...this.npcVoiceMeta[npc], ...meta };
   }
 
   public getProximityNpcs(): {
@@ -942,6 +966,9 @@ export class TopDownGame {
         hawkerLine: this.hawkerLine,
         hawkerGloss: this.hawkerGloss,
         speakingNpc: this.speakingNpc,
+        xRayMode: this.xRayMode,
+        voiceLang: this.voiceLang,
+        npcVoiceMeta: this.npcVoiceMeta,
       },
       this.geom,
       this.vpW,

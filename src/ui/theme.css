@@ -3260,3 +3260,201 @@ canvas#stage {
   .sve-nb-quest { grid-template-columns: 28px 1fr; }
   .sve-nb-quest button { grid-column: 1 / -1; }
 }
+
+/* ============================================================================
+   JUDGE & LEARNER SUITE — Flight Recorder, Guided Tour, Postcard,
+   Voice Style Lab, Coach Audio Drama, Chai Quiz SRS, Pronunciation Diff
+   ============================================================================ */
+
+/* ---------- Live Sarvam Flight Recorder ---------- */
+.sve-flight {
+  position: absolute; bottom: 84px; right: 14px; z-index: 56;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  pointer-events: none;
+}
+.sve-flight > * { pointer-events: auto; }
+.sve-flight-pill {
+  appearance: none; display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 11px; border-radius: 999px;
+  background: rgba(16, 28, 48, 0.92); color: #fce8a8;
+  border: 1.5px solid rgba(242, 184, 75, 0.85);
+  font-family: var(--sve-font-mono); font-size: 0.67rem; font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); cursor: pointer;
+}
+.sve-flight-dot { width: 7px; height: 7px; border-radius: 50%; background: #c2b290; flex: 0 0 7px; }
+.sve-flight-dot.is-live { background: #38e08a; box-shadow: 0 0 0 3px rgba(56, 224, 138, 0.25); }
+.sve-flight-panel {
+  width: min(370px, 92vw); max-height: min(360px, 55vh);
+  display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 14px; border: 2px solid #f2b84b;
+  background: rgba(13, 22, 40, 0.96); color: #f4ebd4;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6);
+}
+.sve-flight-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  padding: 10px 12px; border-bottom: 1px solid rgba(242, 184, 75, 0.28);
+}
+.sve-flight-head strong { display: block; font-size: 0.82rem; color: #fce39c; }
+.sve-flight-head small { display: block; font-size: 0.66rem; color: #b9c5d8; }
+.sve-flight-close {
+  appearance: none; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.28); background: transparent; color: #fff; cursor: pointer;
+}
+.sve-flight-list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.sve-flight-empty { margin: 12px 6px; font-size: 0.74rem; color: #b8c2d2; line-height: 1.4; }
+.sve-flight-row {
+  padding: 7px 9px; border-radius: 8px; background: rgba(255, 255, 255, 0.05);
+  border-left: 3px solid #9aa9be;
+}
+.sve-flight-row.is-live { border-left-color: #38e08a; }
+.sve-flight-row.is-cache { border-left-color: #38b2ac; }
+.sve-flight-row.is-error { border-left-color: #f87171; }
+.sve-flight-row-top { display: flex; align-items: center; gap: 6px; font-size: 0.72rem; }
+.sve-flight-row-top b { color: #fff6dc; }
+.sve-flight-src { font-size: 0.58rem; padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.12); font-weight: 800; }
+.sve-flight-row-top em { margin-left: auto; font-style: normal; font-family: var(--sve-font-mono); font-size: 0.66rem; color: #a7f3d0; }
+.sve-flight-models { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sve-flight-models code { font-size: 0.6rem; padding: 1px 5px; border-radius: 4px; background: rgba(242,184,75,0.16); color: #fce39c; }
+.sve-flight-models code.is-spk { background: rgba(56,178,172,0.2); color: #99f6e4; }
+.sve-flight-row small { display: block; margin-top: 3px; font-size: 0.62rem; color: #b8c2d2; }
+
+/* ---------- 60-Second Guided Tour ---------- */
+.sve-tour {
+  position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 44;
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  padding: 5px 10px; border-radius: 999px; max-width: min(760px, 95vw);
+  background: rgba(252, 245, 227, 0.96); border: 1.5px solid #c9973f;
+  box-shadow: 0 8px 22px rgba(10, 20, 32, 0.3); color: #16283c;
+}
+.sve-tour[hidden] { display: none; }
+.sve-tour-steps { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.sve-tour-step {
+  appearance: none; display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 999px; border: 1px solid #d5be90;
+  background: #fffaf0; color: #5c462b; font-size: 0.67rem; font-weight: 700;
+  cursor: pointer; white-space: nowrap;
+}
+.sve-tour-step.is-active { background: #16283c; color: #fce39c; border-color: #16283c; }
+.sve-tour-step.is-done { background: #d8f3dc; color: #1b4332; border-color: #52b788; text-decoration: line-through; }
+.sve-tour-hint { font-size: 0.66rem; font-weight: 600; color: #7d5514; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sve-tour-skip { appearance: none; border: none; background: transparent; color: #7d5514; font-weight: 900; cursor: pointer; padding: 0 4px; }
+@media (max-width: 900px) { .sve-tour-hint { display: none; } }
+
+/* ---------- Departure Board Route Audition & Chai Quiz CTA ---------- */
+.sve-jx-hear-btn {
+  position: absolute; bottom: 5px; left: 6px; z-index: 2;
+  padding: 2px 7px; border-radius: 999px;
+  background: rgba(16, 28, 48, 0.88); color: #fce39c;
+  border: 1px solid rgba(242, 184, 75, 0.85);
+  font-size: 0.6rem; font-weight: 800; cursor: pointer; white-space: nowrap;
+}
+.sve-jx-hear-btn:hover { background: #c0391f; color: #fff; border-color: #fff; }
+.sve-jx-srs-btn {
+  appearance: none; margin-left: auto;
+  padding: 5px 12px; border-radius: 999px;
+  background: linear-gradient(180deg, #ffdf7a, #d9971e); color: #16283c;
+  border: 1.5px solid #6f4609; font-weight: 900; font-size: 0.72rem;
+  cursor: pointer; white-space: nowrap; box-shadow: 0 2px 0 #6f4609;
+}
+
+/* ---------- Pronunciation Diff & Sarvam Receipts in Dialogue ---------- */
+.sve-sarvam-chip { background: #e0f2fe; color: #0c4a6e; border: 1px solid #7dd3fc; }
+.sve-embed-chip { background: #ede9fe; color: #4c1d95; border: 1px solid #c4b5fd; }
+.sve-vlab-head-btn { background: rgba(255,255,255,0.12); color: #fce39c; border-color: rgba(242,184,75,0.55); }
+.sve-pron-card {
+  margin-top: 6px; padding: 8px 10px; border-radius: 10px;
+  background: #f8fafc; border: 1.5px solid #cbd5e1; color: #16283c;
+}
+.sve-pron-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.74rem; }
+.sve-pron-btns { display: flex; gap: 5px; }
+.sve-pron-bar { height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 6px 0; }
+.sve-pron-bar > i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #10b981); }
+.sve-pron-tokens { display: flex; flex-wrap: wrap; gap: 4px; }
+.sve-pron-tok { font-size: 0.74rem; padding: 2px 7px; border-radius: 6px; font-weight: 700; }
+.sve-pron-tok.is-hit { background: #dcfce7; color: #166534; }
+.sve-pron-tok.is-miss { background: #fef3c7; color: #92400e; border: 1px dashed #d97706; }
+
+/* ---------- Postcard, Voice Lab, Chai Quiz Modals ---------- */
+.sve-pc-backdrop, .sve-vlab-backdrop, .sve-srs-backdrop {
+  position: fixed; inset: 0; z-index: 108;
+  display: grid; place-items: center; padding: 16px;
+  background: rgba(10, 16, 30, 0.74); backdrop-filter: blur(4px);
+}
+#modal > .sve-pc-backdrop, #modal > .sve-vlab-backdrop, #modal > .sve-srs-backdrop {
+  max-width: none; max-height: none; width: 100vw; height: 100vh;
+  background: rgba(10, 16, 30, 0.74); overflow: hidden;
+}
+.sve-pc-shell, .sve-vlab-shell, .sve-srs-card {
+  width: min(860px, 95vw); max-height: 90vh; overflow-y: auto;
+  border-radius: 16px; border: 3px solid #241911;
+  background: linear-gradient(180deg, #fcf5e3, #eedcb7);
+  box-shadow: 0 26px 68px rgba(0, 0, 0, 0.55); color: #241911; padding: 16px;
+}
+.sve-srs-card { width: min(460px, 94vw); }
+.sve-pc-head, .sve-vlab-head, .sve-srs-top {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px;
+}
+.sve-pc-eyebrow, .sve-vlab-eyebrow, .sve-srs-eyebrow {
+  font-family: var(--sve-font-mono); font-size: 0.62rem; font-weight: 800; letter-spacing: 0.14em; color: #b83b14;
+}
+.sve-pc-head h2, .sve-vlab-head h2, .sve-srs-card h2 { margin: 2px 0 0; font-family: var(--sve-font-display); font-size: 1.24rem; color: #16283c; }
+.sve-pc-canvas { width: 100%; height: auto; border-radius: 10px; box-shadow: 0 10px 26px rgba(0,0,0,0.22); }
+.sve-pc-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+.sve-vlab-label { display: flex; flex-direction: column; gap: 5px; font-size: 0.78rem; font-weight: 700; color: #16283c; margin-bottom: 12px; }
+.sve-vlab-input { padding: 9px 12px; border-radius: 10px; border: 1.5px solid #bfa474; background: #fffaf0; font-size: 1rem; color: #16283c; }
+.sve-vlab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 7px; margin-bottom: 12px; }
+.sve-vlab-spk {
+  appearance: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 8px 10px; border-radius: 10px; border: 1.5px solid #c9b07e; background: #fffaf0;
+  color: #16283c; cursor: pointer; text-align: left;
+}
+.sve-vlab-spk strong { font-size: 0.76rem; text-transform: capitalize; }
+.sve-vlab-spk code { font-size: 0.62rem; color: #6e5225; }
+.sve-vlab-spk small { font-size: 0.62rem; color: #8c7040; }
+.sve-vlab-spk.is-on { background: #16283c; color: #fce39c; border-color: #16283c; }
+.sve-vlab-spk.is-on code, .sve-vlab-spk.is-on small { color: #e2e8f0; }
+.sve-vlab-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px; font-size: 0.76rem; font-weight: 700; }
+.sve-vlab-sliders input[type="range"] { width: 100%; accent-color: #c0391f; }
+.sve-vlab-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sve-vlab-status { font-size: 0.72rem; color: #5c462b; }
+
+.sve-srs-x { appearance: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #241911; background: #fffaf0; font-weight: 900; cursor: pointer; }
+.sve-srs-word {
+  text-align: center; padding: 14px; border-radius: 12px;
+  background: #fffaf0; border: 1.5px solid #d5be90; margin-bottom: 12px;
+}
+.sve-srs-word strong { display: block; font-size: 1.65rem; color: #16283c; }
+.sve-srs-word em { display: block; font-size: 0.85rem; color: #6e5225; margin: 4px 0 10px; }
+.sve-srs-audio-row { display: flex; justify-content: center; gap: 8px; }
+.sve-srs-choices { display: grid; gap: 7px; }
+.sve-srs-choice {
+  appearance: none; padding: 10px 12px; border-radius: 10px;
+  border: 1.5px solid #c9b07e; background: #fffaf0; color: #16283c;
+  font-weight: 700; font-size: 0.84rem; text-align: left; cursor: pointer;
+}
+.sve-srs-choice.is-correct { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+.sve-srs-choice.is-wrong { background: #fee2e2; border-color: #dc2626; color: #7f1d1d; }
+.sve-srs-choice.is-muted { opacity: 0.55; }
+.sve-srs-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 0.82rem; font-weight: 700; }
+.sve-srs-tip { display: block; margin-top: 10px; font-size: 0.68rem; color: #6e5225; text-align: center; }
+
+/* ---------- Coach Audio Drama Floating Bar ---------- */
+.sve-drama-bar {
+  position: absolute; bottom: 112px; left: 50%; transform: translateX(-50%); z-index: 62;
+  width: min(520px, 92vw); padding: 10px 14px; border-radius: 14px;
+  background: rgba(16, 28, 48, 0.96); color: #fff8eb;
+  border: 2px solid #f2b84b; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.sve-drama-meta { display: flex; align-items: center; gap: 8px; font-size: 0.68rem; color: #fce39c; }
+.sve-drama-meta strong { color: #fff; font-size: 0.78rem; }
+.sve-drama-meta code { font-size: 0.6rem; padding: 1px 5px; border-radius: 4px; background: rgba(56,178,172,0.25); color: #99f6e4; }
+.sve-drama-stop { appearance: none; margin-left: auto; border: 1px solid rgba(255,255,255,0.3); background: transparent; color: #fff; border-radius: 999px; padding: 2px 8px; font-size: 0.65rem; cursor: pointer; }
+.sve-drama-text { font-size: 1.08rem; font-weight: 800; color: #fff9e6; }
+.sve-drama-gloss {
+  appearance: none; width: 100%; text-align: left; padding: 6px 10px; border-radius: 8px;
+  background: rgba(255,255,255,0.1); border: 1px dashed rgba(242,184,75,0.55);
+  color: #fce39c; font-size: 0.78rem; cursor: pointer;
+}
+.sve-drama-gloss.is-clear { background: rgba(56,224,138,0.14); border-style: solid; border-color: #38e08a; color: #dcfce7; }

@@ -345,6 +345,7 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         lang,
         npc: str(body.npc) ?? 'Passenger',
         coach,
+        speaker: str(body.speaker),
         pace: typeof body.pace === 'number' && Number.isFinite(body.pace) ? body.pace : undefined,
         pitch: typeof body.pitch === 'number' && Number.isFinite(body.pitch) ? body.pitch : undefined,
         sessionId: logSession,

@@ -75,6 +75,9 @@ export interface DialogueHistoryEntry {
   modelUsed?: string;
   source?: string;
   viaVoice?: boolean;
+  speakerUsed?: string;
+  reviewWords?: string[];
+  transcribeProduct?: 'dictate' | 'saaras';
 }
 
 export interface TwinModalOptions {
@@ -457,6 +460,9 @@ export interface DialogueRenderOptions {
   onMicDown?: () => void;
   onMicUp?: () => void;
   onSwitchToGame?: () => void;
+  onOpenVoiceLab?: () => void;
+  pronunciation?: { heard: string; target: string; ratio: number; slowText?: string; product?: 'dictate' | 'saaras' };
+  onPlaySlowTarget?: (text: string) => void;
   onClose: () => void;
 }
 
@@ -573,6 +579,9 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
     onMicDown,
     onMicUp,
     onSwitchToGame,
+    onOpenVoiceLab,
+    pronunciation,
+    onPlaySlowTarget,
     onClose,
   } = opts;
 
@@ -637,6 +646,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
           </div>
         </div>
         <div class="sve-head-side">
+          ${onOpenVoiceLab ? `<button type="button" class="sve-btn sve-btn-sm sve-vlab-head-btn" data-sve-voice-lab title="Swap Bulbul v4 Flash voice styles live">🎛 Voice</button>` : ''}
           ${onSwitchToGame ? `<button type="button" class="sve-play-game-btn" data-sve-switch-game>🎮 Play Game</button>` : ''}
           <span class="sve-live-badge${liveMode ? ' sve-live-badge--live' : ''}"
                 title="${liveMode ? 'Live Sarvam AI conversation' : 'Keyless mock rehearsal (₹0 spent)'}">
@@ -689,10 +699,12 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                       : `<div lang="auto">${esc(h.text)}</div>`
                   }
                   ${
-                    (h.audioUrl || h.slowAudioUrl || (h.detectedMix && h.detectedMix.length))
+                    (h.audioUrl || h.slowAudioUrl || (h.detectedMix && h.detectedMix.length) || h.speakerUsed || (h.reviewWords && h.reviewWords.length) || h.transcribeProduct)
                       ? `<div class="sve-audio-row">
                           ${h.audioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="1">▶ Listen</button>` : ''}
-                          ${h.audioUrl || h.slowAudioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="0.78" data-slow="${h.slowAudioUrl ? '1' : '0'}">🐢 Slow</button>` : ''}
+                          ${h.audioUrl || h.slowAudioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="0.72" data-slow="${h.slowAudioUrl ? '1' : '0'}">🐢 Slow 0.7×</button>` : ''}
+                          ${h.speakerUsed ? `<span class="sve-mix-badge sve-sarvam-chip">🔊 ${esc(h.speakerUsed)}</span>` : ''}
+                          ${h.reviewWords?.length ? `<span class="sve-mix-badge sve-embed-chip" title="Recalled via Sarvam EmbeddingGemma-2">🧠 EmbedGemma: ${esc(h.reviewWords.slice(0, 2).join(', '))}</span>` : ''}
                           ${h.detectedMix?.length ? `<span class="sve-mix-badge">Mix: ${esc(h.detectedMix.join(' + '))}</span>` : ''}
                         </div>`
                       : ''
@@ -758,6 +770,27 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
           <button type="submit" class="sve-btn sve-btn-primary" ${thinking ? 'disabled' : ''}>Send</button>
         </form>
         ${micMessage ? `<div class="sve-mic-status${micIsError ? ' is-error' : ''}" role="status">${esc(micMessage)}</div>` : ''}
+        ${pronunciation ? (() => {
+          const pct = Math.round(Math.max(0, Math.min(1, pronunciation.ratio)) * 100);
+          const tTokens = pronunciation.target.split(/\s+/).filter(Boolean);
+          const hLow = pronunciation.heard.toLowerCase();
+          const chips = tTokens.map((w) => {
+            const norm = w.toLowerCase().replace(/[.,!?।]/g, '');
+            const hit = norm.length > 0 && hLow.includes(norm);
+            return `<span class="sve-pron-tok${hit ? ' is-hit' : ' is-miss'}">${esc(w)}</span>`;
+          }).join('');
+          return `<div class="sve-pron-card">
+            <div class="sve-pron-head">
+              <strong>${pronunciation.product === 'dictate' ? '🎙 Dictate' : '🎙 Saaras'} Match · ${pct}%</strong>
+              <div class="sve-pron-btns">
+                ${onPlaySlowTarget ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-pron-slow>🐢 0.7× Slow</button>` : ''}
+                ${onMicDown ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-pron-retry>🎤 Try Again</button>` : ''}
+              </div>
+            </div>
+            <div class="sve-pron-bar"><i style="width:${pct}%"></i></div>
+            <div class="sve-pron-tokens">${chips}</div>
+          </div>`;
+        })() : ''}
 
         <div class="sve-domino-label">
           <span>Phrase dominoes — tap any to say it</span>
@@ -809,6 +842,13 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
   });
 
   // 1-click "Echo It!" recast practice / cultural try-saying button
+  el.querySelector('[data-sve-voice-lab]')?.addEventListener('click', () => onOpenVoiceLab?.());
+  el.querySelector('[data-sve-pron-slow]')?.addEventListener('click', () => {
+    if (pronunciation) onPlaySlowTarget?.(pronunciation.slowText || pronunciation.target);
+  });
+  el.querySelector('[data-sve-pron-retry]')?.addEventListener('click', () => {
+    el.querySelector<HTMLButtonElement>('[data-sve-mic]')?.focus();
+  });
   el.querySelectorAll<HTMLButtonElement>('[data-sve-echo]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const text = btn.dataset.sveEcho ?? '';

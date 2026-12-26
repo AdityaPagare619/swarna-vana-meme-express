@@ -43,7 +43,7 @@ import {
   recordRhymeClashOutcome, recordTelegram, resetGossipForTests,
 } from './gossipGraph.js';
 import { getActiveApiKey, hasServerApiKey, redact, sarvamPostJson, SarvamValidationError } from './sarvam/guard.js';
-import { resolveBulbulTransportLang, voiceForNpc, type VoiceLangCode } from '../src/content/voices.js';
+import { resolveBulbulTransportLang, VERIFIED_NPC_SPEAKER_IDS, voiceForNpc, type VoiceLangCode } from '../src/content/voices.js';
 
 export { getApnaSnapshot, gossipPromptSummary, resetGossipForTests };
 
@@ -66,6 +66,8 @@ export type MemoryfulTurnResponse = TurnResponse & {
   questSignals: QuestSignals;
   /** Verified Bulbul v4 Flash speaker persona ID used for this NPC turn. */
   speakerUsed?: string;
+  /** Words recalled by EmbeddingGemma-2 spaced repetition for this turn. */
+  reviewWords?: string[];
 };
 /** Live mode could not deliver a genuine Sarvam reply. api/turn.ts maps
  *  this to HTTP 502 { error:'live_call_failed', retryable:true } so the
@@ -1488,6 +1490,7 @@ async function adapterTurn(
     ...(ped.detectedMix.length ? { detectedMix: ped.detectedMix } : {}),
     modelUsed,
     ...(speakerUsed ? { speakerUsed } : {}),
+    ...(reviewWords.length ? { reviewWords } : {}),
     ...(audioUrl ? { audioUrl } : {}),
     apna: gossip.snapshot,
     ...(gossip.newBadge ? { newBadge: gossip.newBadge } : {}),
@@ -1572,6 +1575,8 @@ export interface SpeakRequest {
   lang: LangCode;
   npc: string;
   coach: CoachId;
+  /** Optional verified Bulbul v4 Flash speaker persona ID override (Voice Style Lab). */
+  speaker?: string;
   pace?: number;
   pitch?: number;
   sessionId?: string;
@@ -1593,7 +1598,9 @@ export async function speakText(input: SpeakRequest): Promise<SpeakResponse> {
   if (!text) throw new SarvamValidationError('speak: text is required');
   const mode = getSarvamMode();
   const live = mode === 'live';
-  const voice = voiceForNpc(input.npc, input.lang);
+  const baseVoice = voiceForNpc(input.npc, input.lang);
+  const validOverride = input.speaker && VERIFIED_NPC_SPEAKER_IDS.has(input.speaker) ? input.speaker : undefined;
+  const voice = validOverride ? { ...baseVoice, speaker: validOverride } : baseVoice;
   const pace = clampRange(input.pace, 0.5, 2.0, voice.pace);
   const pitch = clampRange(input.pitch, -0.5, 0.5, voice.pitch);
   const key = shaKey('spk', `${mode}|${input.lang}|${voice.speaker}|${pace}|${pitch}|${text}`);

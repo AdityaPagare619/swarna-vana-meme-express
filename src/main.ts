@@ -44,6 +44,16 @@ import {
 import {
   mainQuestProgressCount, renderQuestNotebook, type NotebookTab, type QuestNotebookHandle,
 } from './ui/questNotebook';
+import {
+  mountFlightRecorder,
+  mountGuidedTour,
+  recordSarvamCall,
+  type FlightRecorderHandle,
+  type GuidedTourHandle,
+} from './ui/sarvamHud';
+import { addWordToSrs, getAllSrsWords, getDueSrsWords, openChaiQuizModal } from './game/spacedRepetition';
+import { openPostcardModal } from './ui/postcard';
+import { openVoiceLabModal, playCoachDrama } from './ui/voiceLab';
 import type { ScriptLangCode } from './content/aksharaData';
 import { BOGIE_MYSTERIES } from './content/mysteries';
 import {
@@ -157,6 +167,10 @@ let activeAkshara: AksharaCompanionHandle | null = null;
 let activeAdda: AddaArcadeHandle | null = null;
 let activeKhidki: KhidkiWindowHandle | null = null;
 let activeNotebook: QuestNotebookHandle | null = null;
+let flightRecorder: FlightRecorderHandle | null = null;
+let guidedTour: GuidedTourHandle | null = null;
+let activeDramaStop: (() => void) | null = null;
+let lastPronunciation: { heard: string; target: string; ratio: number; slowText?: string; product?: 'dictate' | 'saaras' } | undefined;
 let docMenuClickHandler: ((ev: MouseEvent) => void) | null = null;
 const completedObjectivesByRoute = new Map<string, Set<string>>();
 let isRecording = false;
@@ -439,15 +453,232 @@ function openByokGate(required: boolean, reason?: string, onReady?: () => void):
 }
 
 async function postTurnApi(payload: Record<string, unknown>): Promise<Response> {
+  const t0 = performance.now();
+  const kind = typeof payload.kind === 'string' ? payload.kind : 'turn';
+  const npc = typeof payload.npc === 'string' ? payload.npc : undefined;
   const res = await fetch('/api/turn', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...sarvamAuthHeaders() },
     body: JSON.stringify({ ...payload, sessionId }),
   });
+  const latencyMs = Math.round(performance.now() - t0);
   if (res.status === 401) {
+    recordSarvamCall({ kind, models: ['auth'], npc, source: 'error', latencyMs, creditsSpent: 0, note: 'API key required' });
     openByokGate(requireKeyMode, 'Your Sarvam API key is missing or rejected — import a valid key to continue.');
+    return res;
   }
+  void res.clone().json().then((j: Record<string, unknown>) => {
+    const models = new Set<string>();
+    if (typeof j.modelUsed === 'string' && j.modelUsed) models.add(j.modelUsed);
+    if (kind === 'turn') {
+      if (j.prism) models.add('sarvam-prism');
+      if (j.audioUrl || j.speakerUsed) models.add('bulbul:v4-flash');
+      if (Array.isArray(j.reviewWords) && j.reviewWords.length) models.add('embeddinggemma-2');
+      if (!models.size) models.add('sarvam-105b-conversations');
+    } else if (kind === 'speak') {
+      models.add('bulbul:v4-flash');
+    } else if (kind === 'transcribe') {
+      models.add(j.product === 'dictate' ? 'dictate:v1' : 'saaras:v4');
+    } else if (kind === 'khidki_explain' || kind === 'khidki_verse' || kind === 'ambient_voices' || kind === 'ambient') {
+      models.add('sarvam-105b-conversations');
+    } else if (kind === 'ivc_clone' || kind === 'ivc_speak' || kind === 'ivc_delete') {
+      models.add('ivc');
+    }
+    const rawSrc = j.cached === true ? 'cache' : j.source === 'live' ? 'live' : j.source === 'mock' ? 'mock' : res.ok ? 'mock' : 'error';
+    const speaker = typeof j.speakerUsed === 'string' ? j.speakerUsed : undefined;
+    const creditsSpent = typeof j.creditsSpent === 'number' ? j.creditsSpent : 0;
+    recordSarvamCall({
+      kind,
+      models: [...models],
+      speaker,
+      npc,
+      source: rawSrc,
+      latencyMs,
+      creditsSpent,
+      note: Array.isArray(j.reviewWords) && j.reviewWords.length
+        ? `EmbedGemma recalled ${j.reviewWords.length} word(s)`
+        : j.product === 'dictate'
+          ? 'Dictate vocabulary-cleaned'
+          : undefined,
+    });
+    if (npc && (speaker || models.size > 0)) {
+      game?.setNpcVoiceMeta(npc, {
+        speaker,
+        latencyMs,
+        source: rawSrc,
+        models: [...models].slice(0, 2).join(' + '),
+      });
+    }
+  }).catch(() => { /* ignore non-JSON body */ });
   return res;
+}
+
+async function auditionVoiceLine(input: {
+  text: string;
+  lang: ScriptLangCode;
+  npc: string;
+  coach: CoachId;
+  speaker?: string;
+  pace?: number;
+  pitch?: number;
+}): Promise<{ audioUrl?: string; speakerUsed?: string; latencyMs: number; source: string } | null> {
+  const t0 = performance.now();
+  try {
+    const res = await postTurnApi({
+      kind: 'speak',
+      text: input.text,
+      lang: resolveBulbulTransportLang(input.lang),
+      npc: input.npc,
+      coach: input.coach,
+      speaker: input.speaker,
+      pace: input.pace,
+      pitch: input.pitch,
+    });
+    if (!res.ok) return null;
+    const j = (await res.json()) as { audioUrl?: string; speakerUsed?: string; source?: string; cached?: boolean };
+    if (j.audioUrl) playAudio(j.audioUrl, 1);
+    return {
+      audioUrl: j.audioUrl,
+      speakerUsed: j.speakerUsed,
+      latencyMs: Math.round(performance.now() - t0),
+      source: j.cached ? 'cache' : (j.source ?? 'mock'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function openVoiceLab(initialNpc?: string, initialText?: string): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  modalOpen = true;
+  syncPauseState();
+  const host = document.getElementById('modal')!;
+  const cleanup = openVoiceLabModal(host, {
+    route,
+    initialNpc,
+    initialText,
+    onAudition: async ({ text, speakerId, npcLabel, pace, pitch }) => {
+      const r = await auditionVoiceLine({
+        text,
+        lang: route.lang,
+        npc: npcLabel,
+        coach: normalizeCoach(activeCoachZone),
+        speaker: speakerId,
+        pace,
+        pitch,
+      });
+      return r ? { speakerUsed: r.speakerUsed, latencyMs: r.latencyMs, source: r.source } : null;
+    },
+    onClose: () => {
+      activeMiniGameCleanup = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+  activeMiniGameCleanup = cleanup;
+}
+
+function openPostcard(): void {
+  if (!started) return;
+  closeDialogue();
+  closeActiveOverlays();
+  modalOpen = true;
+  syncPauseState();
+  const host = document.getElementById('modal')!;
+  activeMiniGameCleanup = openPostcardModal(host, {
+    state,
+    route,
+    apnaState,
+    onClose: () => {
+      activeMiniGameCleanup = null;
+      modalOpen = false;
+      syncPauseState();
+    },
+  });
+}
+
+function openChaiQuiz(hostEl?: HTMLElement): void {
+  const words = [...getDueSrsWords(), ...getAllSrsWords().filter((w) => !getDueSrsWords().some((d) => d.id === w.id))];
+  if (words.length === 0) {
+    toast('Clip a word off any fogged window first — then your 30-sec Chai Quiz unlocks!');
+    return;
+  }
+  const host = hostEl ?? document.getElementById('modal');
+  if (!host) return;
+  if (started) {
+    closeDialogue();
+    closeActiveOverlays();
+    modalOpen = true;
+    syncPauseState();
+  }
+  const cleanup = openChaiQuizModal(host, {
+    words,
+    onPlayWord: (w, pace) => {
+      void auditionVoiceLine({
+        text: w.native,
+        lang: w.lang,
+        npc: 'Ajji',
+        coach: 'B2',
+        pace: pace ?? 1,
+      });
+    },
+    onComplete: (score, total) => {
+      if (started) {
+        state.xp = (state.xp ?? 0) + score * 15;
+        saveState(state);
+        updateSkillsBtn();
+      }
+      toast(`☕ Chai Quiz done: ${score}/${total} recalled (+${score * 15} XP)!`);
+    },
+    onClose: () => {
+      if (started) {
+        activeMiniGameCleanup = null;
+        modalOpen = false;
+        syncPauseState();
+      }
+    },
+  });
+  if (started) activeMiniGameCleanup = cleanup;
+}
+
+function toggleCoachDrama(): void {
+  if (!started) return;
+  if (activeDramaStop) {
+    activeDramaStop();
+    activeDramaStop = null;
+    return;
+  }
+  const stage = document.getElementById('stage-wrap');
+  if (!stage) return;
+  const coach = normalizeCoach(activeCoachZone);
+  void playCoachDrama({
+    host: stage,
+    route,
+    coach,
+    fetchAudioUrl: async (line) => {
+      const res = await auditionVoiceLine({
+        text: line.native,
+        lang: route.lang,
+        npc: line.npc,
+        coach,
+      });
+      return { audioUrl: res?.audioUrl, speakerUsed: res?.speakerUsed };
+    },
+    onSpeakerChange: (npc) => game?.setSpeakingNpc(npc),
+    onStop: () => { activeDramaStop = null; },
+  }).then((stop) => {
+    activeDramaStop = stop;
+  });
+}
+
+function toggleXRayMode(): void {
+  if (!game) return;
+  const next = !game.getXRayMode();
+  game.setXRayMode(next);
+  document.getElementById('btn-xray')?.classList.toggle('is-on', next);
+  toast(next ? '🔬 Sarvam X-Ray ON — showing every NPC’s live model & Bulbul voice!' : 'Sarvam X-Ray OFF — auto-badges on active speaker only.');
 }
 
 async function warmAmbientVoices(coach: CoachId, stationName?: string): Promise<void> {
@@ -1029,6 +1260,7 @@ function openAddaArcade(initialTab: AddaTab = 'meme-battle', initialMemeId?: str
 
 function openKhidkiWindow(): void {
   if (!started) return;
+  guidedTour?.markDone('khidki');
   closeDialogue();
   closeActiveOverlays();
   if (skillsOpen) {
@@ -1098,6 +1330,12 @@ function openQuestNotebook(initialTab: NotebookTab = 'quests'): void {
     onOpenSarvi: () => openAksharaLab(),
     onOpenAdda: () => openAddaArcade(),
     onOpenHalt: () => openJourneyHub(),
+    onAuditionNpc: (npcName, text) => {
+      void auditionVoiceLine({ text, lang: route.lang, npc: npcName, coach: normalizeCoach(activeCoachZone) }).then((r) => {
+        if (r?.speakerUsed) toast(`🔊 ${npcName} · bulbul:v4-flash (${r.speakerUsed}) · ${r.latencyMs}ms`);
+      });
+    },
+    onOpenPostcard: () => openPostcard(),
     onClose: () => {
       activeNotebook = null;
       modalOpen = false;
@@ -1297,6 +1535,18 @@ function destroyGame(): void {
     trainRadio.destroy();
     trainRadio = null;
   }
+  if (flightRecorder) {
+    flightRecorder.destroy();
+    flightRecorder = null;
+  }
+  if (guidedTour) {
+    guidedTour.destroy();
+    guidedTour = null;
+  }
+  if (activeDramaStop) {
+    activeDramaStop();
+    activeDramaStop = null;
+  }
   radioPanelOpen = false;
   if (game) {
     game.destroy();
@@ -1357,6 +1607,29 @@ function showDeparture(): void {
       state.nativeTongue = nativeTongue;
       initApnaStateForRoute(route.id);
       startGame();
+    },
+    {
+      dueSrsCount: getDueSrsWords().length,
+      totalSrsCount: getAllSrsWords().length,
+      onOpenChaiQuiz: () => openChaiQuiz(app),
+      onAuditionRoute: (rt, btn) => {
+        if (requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
+          openByokGate(true, 'Import your Sarvam API key to audition live Bulbul v4 voices!');
+          return;
+        }
+        const orig = btn.textContent;
+        btn.textContent = '…';
+        void auditionVoiceLine({
+          text: rt.hawkerCry.native,
+          lang: rt.lang,
+          npc: 'Chai Wallah',
+          coach: 'S2',
+        }).then((res) => {
+          btn.textContent = res ? `🔊 ${res.speakerUsed?.split('_')[0] ?? 'OK'}` : '🔊 Retry';
+          if (res?.speakerUsed) toast(`Heard ${rt.language} hawker via bulbul:v4-flash (${res.speakerUsed}) · ${res.latencyMs}ms`);
+          window.setTimeout(() => { if (btn.isConnected) btn.textContent = orig; }, 2600);
+        });
+      },
     },
   );
   if (requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
@@ -1419,6 +1692,12 @@ function startGame(): void {
             <button type="button" id="btn-sound" class="sve-rail-btn">🔇 Sound</button>
             <button type="button" id="btn-twin" class="sve-rail-btn">🎙 Native Twin (IVC)</button>
             <button type="button" id="btn-zoom" class="sve-rail-btn">Fit View</button>
+            <button type="button" id="btn-xray" class="sve-rail-btn" title="Show Sarvam model & Bulbul voice over every NPC [X]">🔬 Sarvam X-Ray [X]</button>
+            <button type="button" id="btn-flight" class="sve-rail-btn" title="Open Live Sarvam Flight Recorder">📡 Flight Log</button>
+            <button type="button" id="btn-drama" class="sve-rail-btn" title="Play a 3-speaker stereo mini-drama for this coach">🎭 Coach Drama</button>
+            <button type="button" id="btn-voicelab" class="sve-rail-btn" title="Swap any NPC's verified Bulbul v4 Flash voice live">🎛 Voice Lab</button>
+            <button type="button" id="btn-chaiquiz" class="sve-rail-btn" title="30-sec spaced-repetition Chai Quiz">☕ Chai Quiz</button>
+            <button type="button" id="btn-postcard" class="sve-rail-btn" title="Download souvenir PNG Journey Postcard">🖼️ Postcard</button>
             <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box (Debug)</button>
             <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑 Sarvam API Key</button>
             <button type="button" id="btn-switch" class="sve-rail-btn" title="Switch Express" aria-label="Switch Express">⇄ Switch Express</button>
@@ -1653,6 +1932,12 @@ function startGame(): void {
   document.getElementById('btn-adda')!.onclick = () => openAddaArcade();
   document.getElementById('btn-skills')!.onclick = () => openSkillsDrawer();
   document.getElementById('btn-journey')!.onclick = () => openJourneyHub();
+  document.getElementById('btn-xray')!.onclick = () => toggleXRayMode();
+  document.getElementById('btn-flight')!.onclick = () => flightRecorder?.toggle();
+  document.getElementById('btn-drama')!.onclick = () => toggleCoachDrama();
+  document.getElementById('btn-voicelab')!.onclick = () => openVoiceLab(activeNpc?.name ?? nearestNpcInfo?.name);
+  document.getElementById('btn-chaiquiz')!.onclick = () => openChaiQuiz();
+  document.getElementById('btn-postcard')!.onclick = () => openPostcard();
   document.getElementById('btn-key')!.onclick = () => openByokGate(false);
 
   document.getElementById('btn-twin')!.onclick = () => {
@@ -1757,8 +2042,26 @@ function startGame(): void {
   });
   game.setRouteBiome(biomeKind, route.trainName, route.halt);
   game.setRouteLanguage(route.id);
+  game.setVoiceLang(route.lang);
   game.setZoom(zoomMode);
   game.start();
+
+  const stageWrap = document.getElementById('stage-wrap');
+  if (stageWrap) {
+    flightRecorder = mountFlightRecorder(stageWrap);
+    guidedTour = mountGuidedTour(stageWrap, {
+      onTalk: () => {
+        if (nearestNpcInfo) handleNpcInteract(nearestNpcInfo);
+        else { game?.jumpToCoach('B2'); toast('Walk near Ajji in B2 and press [E]!'); }
+      },
+      onKhidki: () => openKhidkiWindow(),
+      onSpeak: () => {
+        const target = activeNpc ?? nearestNpcInfo;
+        if (target) { if (!dialogueOpen) openDialogue(target); toast('Hold 🎙 Hold or [Space] to speak via Saaras!'); }
+        else toast('Walk near any passenger first, then hold [Space] to speak!');
+      },
+    });
+  }
 
   updateCoachUi(activeCoachZone);
   updateLens(null);
@@ -1779,6 +2082,13 @@ function updateLens(npc: NearestNpcInfo | null): void {
     challengeLabel,
     onClip: (ph) => {
       act({ type: 'clip', word: ph.word });
+      addWordToSrs({
+        routeId: route.id,
+        lang: route.lang,
+        native: ph.word.native,
+        phonetic: ph.word.phonetic,
+        gloss: ph.word.gloss,
+      });
       recordOverheardFromPhrase(ph, npc, true);
       updateLens(npc);
     },
@@ -1983,6 +2293,11 @@ async function runNpcTurn(
     }
     checkMysteryAdvance(npc.name);
     const lesson = (j.lesson ?? lessonForPhrase(route.id, phrase)) as TeachingLesson;
+    const jExtra = j as TurnResponse & { speakerUsed?: string; reviewWords?: string[] };
+    guidedTour?.markDone('talk');
+    if (jExtra.reviewWords?.length) {
+      toast(`🧠 EmbeddingGemma-2 recalled: ${jExtra.reviewWords.slice(0, 2).join(', ')}`);
+    }
 
     h.push({
       role: 'npc',
@@ -1999,6 +2314,8 @@ async function runNpcTurn(
       detectedMix: j.detectedMix,
       modelUsed: j.modelUsed,
       source: j.source,
+      speakerUsed: jExtra.speakerUsed,
+      reviewWords: jExtra.reviewWords,
     });
 
     // Real Bulbul audio playback
@@ -2099,6 +2416,11 @@ function renderActiveDialogue(thinking = false): void {
     recording: isRecording,
     micMessage,
     micIsError,
+    pronunciation: lastPronunciation,
+    onPlaySlowTarget: (txt) => {
+      void auditionVoiceLine({ text: txt, lang: route.lang, npc: npc.name, coach, pace: 0.72 });
+    },
+    onOpenVoiceLab: () => openVoiceLab(npc.name, phrase.native),
     onClose: () => closeDialogue(),
     onPlayAudio: (url, rate) => playAudio(url, rate),
     onEchoRecast: (text) => {
@@ -2193,6 +2515,11 @@ function openChatForHawker(): void {
     recording: isRecording,
     micMessage,
     micIsError,
+    pronunciation: lastPronunciation,
+    onPlaySlowTarget: (txt) => {
+      void auditionVoiceLine({ text: txt, lang: route.lang, npc: hawkerNpc.name, coach: 'S2', pace: 0.72 });
+    },
+    onOpenVoiceLab: () => openVoiceLab(hawkerNpc.name, cry.native),
     onClose: () => closeDialogue(),
     onPlayAudio: (url, rate) => playAudio(url, rate),
     onChoose: (chosen) => {
@@ -2332,6 +2659,7 @@ async function transcribeAndSend(
       return;
     }
     const text = String(j?.transcript ?? j?.text ?? '').trim();
+    const product: 'dictate' | 'saaras' = j?.product === 'dictate' ? 'dictate' : 'saaras';
     if (!text) {
       micMessage = liveMode
         ? 'Could not make out clear words — try speaking a touch closer, or type freely.'
@@ -2340,7 +2668,19 @@ async function transcribeAndSend(
       if (dialogueOpen) renderActiveDialogue(false);
       return;
     }
-    micMessage = `Heard: “${text}”`;
+    guidedTour?.markDone('speak');
+    const targetPhrase = phraseForNpc(npc).word.native;
+    const tToks = targetPhrase.toLowerCase().split(/\s+/).map((w) => w.replace(/[.,!?।]/g, '')).filter(Boolean);
+    const hLow = text.toLowerCase();
+    const hits = tToks.filter((w) => hLow.includes(w)).length;
+    lastPronunciation = {
+      heard: text,
+      target: targetPhrase,
+      ratio: tToks.length ? hits / tToks.length : 1,
+      slowText: targetPhrase,
+      product,
+    };
+    micMessage = `${product === 'dictate' ? '🎙 Dictate' : '🎙 Saaras'} heard: “${text}”`;
     micIsError = false;
     await onTranscript(text);
   } catch {
@@ -2446,6 +2786,11 @@ window.addEventListener('keydown', (e) => {
 
   if (k === 'm' && !dialogueOpen && !skillsOpen && !modalOpen) {
     openQuestNotebook('map');
+    return;
+  }
+
+  if (k === 'x' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    toggleXRayMode();
     return;
   }
 
