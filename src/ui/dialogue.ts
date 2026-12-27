@@ -8,6 +8,7 @@
 import type { LangCode, Phrase } from '../../shared/contracts';
 import { MicCapture, MicError } from '../audio/mic';
 import { sarvamAuthHeaders } from './byok';
+import { mountTwinUploadControl } from './voiceLab';
 import { scenarioForGuest } from '../content/culturalScenarios';
 import {
   authoredChunksFor,
@@ -215,8 +216,8 @@ function injectStyles(): void {
 }
 
 /* ---- Teaching Dialogue Drawer (viewport-fixed modal sheet) ---- */
-.sve-drawer-backdrop{position:fixed;inset:0;z-index:90;background:rgba(15,28,42,.48);backdrop-filter:blur(2px);pointer-events:auto}
-.sve-drawer{position:fixed;left:0;right:0;bottom:14px;z-index:91;visibility:visible;width:min(920px,calc(100vw - 24px));max-height:min(80dvh,calc(100dvh - 76px));display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;margin:0 auto;background:linear-gradient(175deg,#fffaf0,#f6ecd9);border:1.5px solid #c9973f;border-top:5px solid #c0391f;border-radius:16px;box-shadow:0 24px 64px rgba(10,20,32,.46);pointer-events:auto;animation:sve-rise .24s cubic-bezier(.16,1,.3,1)}
+.sve-drawer-backdrop{position:fixed;inset:0;z-index:96;background:rgba(15,28,42,.48);backdrop-filter:blur(2px);pointer-events:auto}
+.sve-drawer{position:fixed;left:0;right:0;bottom:14px;z-index:97;visibility:visible;width:min(920px,calc(100vw - 24px));max-height:min(80dvh,calc(100dvh - 76px));display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;margin:0 auto;background:linear-gradient(175deg,#fffaf0,#f6ecd9);border:1.5px solid #c9973f;border-top:5px solid #c0391f;border-radius:16px;box-shadow:0 24px 64px rgba(10,20,32,.46);pointer-events:auto;animation:sve-rise .24s cubic-bezier(.16,1,.3,1)}
 #drawer>section.sve-drawer{margin:0 auto;max-width:min(920px,calc(100vw - 24px))}
 @keyframes sve-rise{from{transform:translateY(20px);opacity:.3}to{transform:none;opacity:1}}
 
@@ -238,6 +239,10 @@ function injectStyles(): void {
 .sve-head-side{display:flex;align-items:center;gap:7px;flex:none;flex-wrap:nowrap}
 .sve-play-game-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;border:1.5px solid #e3b45c;background:linear-gradient(180deg,#f5c451,#d79c28);color:#16283c;border-radius:999px;padding:4px 11px;min-height:30px;font-size:.72rem;font-weight:800;white-space:nowrap;box-shadow:0 2px 0 rgba(0,0,0,.22);transition:transform .12s ease,filter .12s ease}
 .sve-play-game-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.sve-dialogue-tabs{display:inline-flex;align-items:center;gap:3px;background:rgba(255,255,255,.08);border:1px solid rgba(243,231,207,.35);border-radius:999px;padding:3px}
+.sve-dialogue-tab{appearance:none;border:0;background:transparent;color:#f3e7cf;border-radius:999px;padding:4px 11px;min-height:26px;font-size:.72rem;font-weight:800;white-space:nowrap}
+.sve-dialogue-tab.is-active{background:#fdf6e3;color:#16283c;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.sve-dialogue-tabs .sve-play-game-btn{box-shadow:none}
 .sve-play-game-btn:active{transform:translateY(1px)}
 .sve-live-badge{display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(243,231,207,.35);border-radius:999px;padding:3px 9px;font-size:.68rem;font-weight:700;white-space:nowrap;color:#f3e7cf;background:rgba(255,255,255,.08)}
 .sve-live-badge--live{color:#d8f8de;border-color:#78c98a;background:rgba(46,107,52,.45)}
@@ -827,7 +832,10 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
         </div>
         <div class="sve-head-side">
           ${onOpenVoiceLab ? `<button type="button" class="sve-btn sve-btn-sm sve-vlab-head-btn" data-sve-voice-lab title="Swap Bulbul v4 Flash voice styles live">🎛 Voice</button>` : ''}
-          ${onSwitchToGame ? `<button type="button" class="sve-play-game-btn" data-sve-switch-game>🎮 Play Game</button>` : ''}
+          <span class="sve-dialogue-tabs" role="tablist" aria-label="Conversation or game">
+            <button type="button" class="sve-dialogue-tab is-active" role="tab" aria-selected="true" data-sve-tab-chat>💬 Chat</button>
+            ${onSwitchToGame ? `<button type="button" class="sve-dialogue-tab sve-play-game-btn" role="tab" aria-selected="false" data-sve-switch-game>🎮 Play Game</button>` : ''}
+          </span>
           ${(() => { const b = dialogueLiveBadge(liveMode, history); return `<span class="sve-live-badge${b.live ? ' sve-live-badge--live' : ''}" title="${esc(b.title)}">${esc(b.label)}</span>`; })()}
           <button type="button" class="sve-close" data-sve-close aria-label="Close conversation">✕</button>
         </div>
@@ -1033,15 +1041,15 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
           </div>`;
         })() : ''}
 
-        <div class="sve-domino-label">
+        <div class="sve-domino-label" data-sve-domino-label>
           <span>${
             hintLevel === 4
-              ? 'Cold recall — no crutches needed'
+              ? 'Phrase Dominoes — tucked away for cold recall, peek with the lifeline'
               : hintLevel === 3
-                ? 'Phrase dominoes — listen first, peek hint if needed'
+                ? 'Phrase Dominoes — listen first, peek hint if needed'
                 : hintLevel === 2
-                  ? 'Phrase dominoes — meaning blurred until you tap'
-                  : 'Phrase dominoes — tap any to say it'
+                  ? 'Phrase Dominoes — meaning blurred until you tap'
+                  : 'Phrase Dominoes — tap any to say it'
           }</span>
           <span>Esc to close</span>
         </div>
@@ -1304,7 +1312,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
       ? { liveMode: false, lang: 'hi-IN', routeId: 'hindi', sampleText: 'नमस्ते!', onClose: opts }
       : opts;
 
-  let activeVoiceHandle: string | null = null;
+  let activeVoiceHandle: string | null = (() => { try { return localStorage.getItem('sve-twin-handle'); } catch { return null; } })();
   let sampleAudioBase64: string | null = null;
   let sampleMimeType = 'audio/webm';
   let sampleDurationSec = 0;
@@ -1339,6 +1347,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
               ${recordingSample ? '■ Stop Sample' : sampleAudioBase64 ? `✓ Sample ready (${sampleDurationSec.toFixed(1)}s) — Re-record` : '🎙 Record Voice Sample (3–15s)'}
             </button>
           </div>
+          <div data-sve-twin-upload></div>
 
           <label class="sve-consent">
             <input type="checkbox" data-sve-consent ${consented ? 'checked' : ''} ${busy ? 'disabled' : ''} />
@@ -1434,6 +1443,19 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
       }
     });
 
+    const uploadHost = el.querySelector<HTMLElement>('[data-sve-twin-upload]');
+    if (uploadHost) {
+      mountTwinUploadControl(uploadHost, {
+        heading: 'No mic? Upload a voice sample instead (3–15s)',
+        onSample: (s) => {
+          sampleAudioBase64 = s.audioBase64;
+          sampleMimeType = s.mimeType;
+          sampleDurationSec = s.durationSec;
+          consented = true;
+          paint(`Uploaded sample ready (${s.durationSec.toFixed(1)}s). Click "Create Twin" when ready.`, 'ok');
+        },
+      });
+    }
     const consentBox = el.querySelector<HTMLInputElement>('[data-sve-consent]');
     consentBox?.addEventListener('change', () => {
       consented = consentBox.checked;
@@ -1488,6 +1510,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
           return;
         }
         activeVoiceHandle = handle;
+        try { localStorage.setItem('sve-twin-handle', handle); } catch { /* private */ }
         const src = j?.meta?.source ?? j?.source ?? 'mock';
         busy = false;
         paint(
@@ -1515,6 +1538,8 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
             routeId: cfg.routeId,
             lang: cfg.lang,
             voiceHandle: activeVoiceHandle,
+            refAudioBase64: sampleAudioBase64 ?? undefined,
+            consent: { explicit: true, consentedAt: new Date().toISOString() },
             text: cfg.sampleText,
           }),
         });
@@ -1570,6 +1595,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
         }
         const src = j?.meta?.source ?? j?.source ?? 'mock';
         activeVoiceHandle = null;
+        try { localStorage.removeItem('sve-twin-handle'); } catch { /* private */ }
         sampleAudioBase64 = null;
         consented = false;
         paint(

@@ -34,7 +34,8 @@ import {
   type AmbientRequest, type TranscribeRequest,
 } from '../server/orchestrator.js';
 import { cloneVoice, deleteVoice, IVC_MAX_SPEAK_CHARS, speakAsTwin } from '../server/sarvam/ivc.js';
-import { getActiveApiKey, hasServerApiKey, redact, runWithApiKey, sarvamFetch, sarvamMode, SarvamValidationError } from '../server/sarvam/guard.js';
+import { forceMockForRequest, getActiveApiKey, hasServerApiKey, keyPayer, redact, runWithApiKey, sarvamFetch, sarvamMode, SarvamValidationError } from '../server/sarvam/guard.js';
+import { capConfig, CAPPED_MESSAGE, chargeHostCall, decodeSession } from '../server/caps.js';
 import { assignAbVariant, logPlaytestEvent, summarizePlaytestLogs } from '../server/playtestLog.js';
 
 type Req = IncomingMessage & { body?: unknown };
@@ -50,8 +51,18 @@ function safeMsg(err: unknown): string {
   return redact(raw).replace(/\bsvc-[A-Za-z0-9_-]+\b/g, '[redacted-voice]');
 }
 
+// Hybrid caps: set per-request (on res, concurrency-safe) before dispatch;
+// send() merges it into JSON payloads so the client badge can say "Capped".
+type CapRes = Res & {
+  capNotice?: { capped: true; capReason: string; message: string };
+  capCookie?: string;
+};
 function send(res: Res, status: number, payload: unknown): void {
-  const body = JSON.stringify(payload);
+  const r = res as CapRes;
+  if (r.capCookie) res.setHeader('Set-Cookie', r.capCookie);
+  const merged = r.capNotice && payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>), ...r.capNotice } : payload;
+  const body = JSON.stringify(merged);
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -175,10 +186,18 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
       const health = await getHealth();
       // Honest status for the HUD: `live` already reflects BYOK header +
       // mode; say whose key would pay so the UI never guesses.
+      const cfg = capConfig();
+      const sess = decodeSession(
+        typeof req.headers?.cookie === 'string' ? req.headers.cookie : undefined, Date.now());
+      const capped = !headerKey && health.live && sess.used >= cfg.sessionTurns;
       send(res, 200, {
         ...health,
         byokKeyPresent: !!headerKey,
-        liveVia: health.live ? (headerKey ? 'byok' : 'server') : null,
+        liveVia: health.live ? (headerKey ? 'byok' : 'host') : null,
+        payer: keyPayer(),
+        capped,
+        ...(capped ? { message: CAPPED_MESSAGE } : {}),
+        cap: { sessionUsed: sess.used, sessionLimit: cfg.sessionTurns, ipPerMin: cfg.ipPerMin, dailyLimit: cfg.dailyTurns },
       });
       return;
     }
@@ -231,6 +250,27 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
         message: 'Import your own Sarvam API key to board and run live AI agents, voices, and evaluations.',
       });
       return;
+    }
+
+    // HYBRID CAPS: BYOK bypasses entirely. Host-paid live calls charge
+    // per-IP/min + per-session + global daily; exceeded → this request
+    // degrades to honest scripted fallback (forceMock), never a wall.
+    if (keyPayer() === 'host' && sarvamMode() === 'live') {
+      const ip = (typeof req.headers?.['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim() : '')
+        || req.socket?.remoteAddress || 'unknown';
+      const decision = chargeHostCall({
+        kind: typeof body.kind === 'string' ? body.kind : undefined,
+        ip,
+        cookieHeader: typeof req.headers?.cookie === 'string' ? req.headers.cookie : undefined,
+      });
+      (res as CapRes).capCookie = decision.setCookie;
+      if (!decision.allowed) {
+        forceMockForRequest();
+        (res as CapRes).capNotice = {
+          capped: true, capReason: decision.reason ?? 'session', message: CAPPED_MESSAGE,
+        };
+      }
     }
 
     logSession = sessionIdOf(body.sessionId) ?? 'local-player';
@@ -531,6 +571,9 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
         },
         sessionId: sessionIdOf(body.sessionId),
       });
+      if (sarvamMode() === 'live' && cloned.meta.source === 'seed-fallback') {
+        send(res, 502, { error: 'Voice cloning failed on Sarvam (live call did not complete). Nothing was saved — check your key/credits and retry.' }); return;
+      }
       send(res, 200, cloned);
       return;
     }
@@ -539,20 +582,33 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
       const voiceHandle = str(body.voiceHandle);
       const text = str(body.text);
       const lang = body.lang as LangCode | 'as-IN';
-      if (!voiceHandle || !text || (lang !== 'as-IN' && !LANGS.includes(lang))) {
+      if ((!voiceHandle && !str(body.refAudioBase64)) || !text || (lang !== 'as-IN' && !LANGS.includes(lang))) {
         send(res, 400, { error: 'ivc_speak requires voiceHandle, text, and valid lang' }); return;
       }
       if (text.length > IVC_MAX_SPEAK_CHARS) {
         send(res, 400, { error: `ivc_speak text exceeds ${IVC_MAX_SPEAK_CHARS} chars` }); return;
       }
+      if (str(body.refAudioBase64) && (str(body.refAudioBase64) as string).length > MAX_IVC_AUDIO_B64) {
+        send(res, 413, { error: 'ivc_speak ref audio exceeds size limit' }); return;
+      }
+      if (str(body.refAudioBase64)) {
+        const c = isRecord(body.consent) ? body.consent : null;
+        if (!c || c.explicit !== true || typeof c.consentedAt !== 'string' || !Number.isFinite(Date.parse(c.consentedAt))) {
+          send(res, 400, { error: 'ivc_speak with ref audio requires explicit consent with valid ISO consentedAt timestamp' }); return;
+        }
+      }
       const spoken = await speakAsTwin({
-        voiceHandle,
+        voiceHandle: voiceHandle ?? '',
+        refAudioBase64: str(body.refAudioBase64) && (str(body.refAudioBase64) as string).length <= MAX_IVC_AUDIO_B64 ? str(body.refAudioBase64) : undefined,
         text,
         lang,
         pace: typeof body.pace === 'number' && Number.isFinite(body.pace) ? Math.min(2, Math.max(0.5, body.pace)) : undefined,
         pitch: typeof body.pitch === 'number' && Number.isFinite(body.pitch) ? Math.min(0.5, Math.max(-0.5, body.pitch)) : undefined,
         sessionId: sessionIdOf(body.sessionId),
       });
+      if (sarvamMode() === 'live' && spoken.meta.source === 'seed-fallback') {
+        send(res, 502, { error: 'Twin speech failed on Sarvam (live call did not complete). No audio was generated.' }); return;
+      }
       send(res, 200, spoken);
       return;
     }

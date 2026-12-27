@@ -123,6 +123,10 @@ import {
 
 export type { AdhuriBaatRecord, RelayLedgerEntry, SqueezeChoice };
 
+/** Visible + announced when Carry/Return is submitted empty (never silent). */
+export const EMPTY_UTTERANCE_HINT =
+  'Nothing to carry yet — type the sentence, or tap the borrowed chunks above, then say it.';
+
 export type RelayLegPhase = 'carry' | 'return';
 export type InputMode = 'typed' | 'chips' | 'mixed' | 'empty';
 export type SignpostKind = Relay['signposts'][number]['kind'];
@@ -669,7 +673,9 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
       </div>
       <label class="rp-label" for="rp-input">Say it to ${esc(toName)}</label>
       <input id="rp-input" class="rp-input" type="text" autocomplete="off" spellcheck="false"
-             placeholder="as you'd say it…" value="${esc(lastUtterance)}" />
+             placeholder="as you'd say it…" value="${esc(lastUtterance)}"
+             aria-describedby="rp-empty-hint" aria-invalid="false" />
+      <p id="rp-empty-hint" class="rp-empty-hint" role="status" aria-live="polite" hidden></p>
       <div class="rp-row">
         <button type="button" class="rp-btn rp-btn-gold" data-act="speak">${leg === 'carry' ? `Say it to ${esc(toName)}` : `Carry it back to ${esc(toName)}`} →</button>
         <button type="button" class="rp-btn rp-btn-ghost" data-act="clear">Clear</button>
@@ -866,6 +872,7 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
     const input = container.querySelector<HTMLInputElement>('#rp-input');
     if (!input) return;
     input.addEventListener('input', () => {
+      if (input.value.trim()) clearEmptyHint();
       if (!input.value.trim()) {
         formTyped = false;
         formChips = false;
@@ -886,6 +893,7 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
     chips.forEach((chip) => {
       chip.addEventListener('click', () => {
         input.value = `${input.value} ${chip.dataset.insert ?? ''}`.trim();
+        if (input.value) clearEmptyHint();
         formChips = true;
         chip.classList.add('used');
         chip.setAttribute('aria-pressed', 'true');
@@ -896,15 +904,38 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
     });
   }
 
+  /** Empty submit: visible inline hint + aria-live, never a silent no-op. */
+  function showEmptyHint(): void {
+    const hint = container.querySelector<HTMLElement>('#rp-empty-hint');
+    if (hint) {
+      hint.textContent = EMPTY_UTTERANCE_HINT;
+      hint.hidden = false;
+    }
+    const input = container.querySelector<HTMLInputElement>('#rp-input');
+    input?.setAttribute('aria-invalid', 'true');
+    const live = container.querySelector('.rp-live');
+    if (live) live.textContent = EMPTY_UTTERANCE_HINT;
+    input?.focus();
+  }
+
+  function clearEmptyHint(): void {
+    const hint = container.querySelector<HTMLElement>('#rp-empty-hint');
+    if (hint) {
+      hint.textContent = '';
+      hint.hidden = true;
+    }
+    container.querySelector<HTMLInputElement>('#rp-input')?.setAttribute('aria-invalid', 'false');
+  }
+
   function submitUtterance(leg: RelayLegPhase, value: string): void {
     const utterance = value.trim();
     if (!utterance) {
-      // Silence costs no train-minute and earns no verdict: nudge only.
-      const live = container.querySelector('.rp-live');
-      if (live) live.textContent = 'Say it in words first — type, or tap the borrowed chunks.';
-      container.querySelector<HTMLInputElement>('#rp-input')?.focus();
+      // Silence costs no train-minute and earns no verdict: nudge only,
+      // but visibly — the sr-only live region alone read as a dead button.
+      showEmptyHint();
       return;
     }
+    clearEmptyHint();
     const mode = inputModeFor({ typed: formTyped, chips: formChips });
     preservedMode = mode;
     lastUtterance = utterance;
@@ -1014,6 +1045,7 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
     } else if (act === 'clear') {
       const input = container.querySelector<HTMLInputElement>('#rp-input');
       if (input) input.value = '';
+      clearEmptyHint();
       lastUtterance = '';
       formTyped = false;
       formChips = false;
@@ -1109,6 +1141,10 @@ const CSS = `
 .rp-label{display:block;font-size:.76rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;margin:10px 0 6px}
 .rp-input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:2px solid var(--sve-navy,#16283c);
  background:#fffdf7;font-size:1.05rem;color:var(--sve-ink,#22303f)}
+.rp-input[aria-invalid="true"]{border-color:var(--sve-vermilion,#c93e16)}
+.rp-empty-hint{margin:8px 0 0;padding:9px 12px;border-radius:10px;background:var(--sve-vermilion-wash,#f7ddcd);
+ border:1.5px solid var(--sve-vermilion,#c93e16);color:var(--sve-vermilion-deep,#a52f0e);font-weight:700;line-height:1.45}
+.rp-empty-hint[hidden]{display:none}
 .rp-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .rp-btn{padding:12px 20px;border-radius:999px;border:2px solid var(--sve-navy,#16283c);background:var(--sve-navy,#16283c);
  color:var(--sve-on-navy,#f3e7cf);font-weight:800;font-size:.95rem;cursor:pointer}

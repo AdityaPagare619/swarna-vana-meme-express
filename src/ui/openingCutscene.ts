@@ -318,8 +318,15 @@ export function renderOpeningCutscene(
   // the same gate, ANDed with the viewer's own FX toggle.
   let fxOn = true;
   const applySongMute = (muted: boolean): void => {
-    audio.muted = muted;
-    foley.enabled = fxOn && !muted;
+    const silenced = muted || bgmGate.isMasterMuted;
+    audio.muted = silenced;
+    foley.enabled = fxOn && !silenced;
+    const btn = container.querySelector<HTMLButtonElement>('#film-master-mute');
+    if (btn) {
+      btn.textContent = bgmGate.isMasterMuted ? '🔇' : '🔊';
+      btn.setAttribute('aria-pressed', String(bgmGate.isMasterMuted));
+      btn.classList.toggle('is-active', !bgmGate.isMasterMuted);
+    }
   };
   applySongMute(bgmGate.isMuted);
   const unsubscribeBgm = bgmGate.subscribe((st) => applySongMute(st.muted));
@@ -383,6 +390,7 @@ export function renderOpeningCutscene(
             </div>
           </div>
           <span class="sve-film-hud-time" id="film-dur">${fmtTime(DURATION_FALLBACK)}</span>
+          <button type="button" class="sve-film-hud-btn is-active" id="film-master-mute" title="Master mute — silence everything" aria-pressed="false">🔊</button>
           <button type="button" class="sve-film-hud-btn is-active" id="film-fx-btn" title="Toggle paper-turn & chime foley">FX</button>
           <button type="button" class="sve-film-hud-btn is-active" id="film-cc" title="Toggle lyric captions">CC</button>
           <button type="button" class="sve-film-hud-btn" id="film-restart" title="Replay">↺</button>
@@ -405,6 +413,7 @@ export function renderOpeningCutscene(
   const subGloss = container.querySelector<HTMLElement>('#film-sub-gloss')!;
   const toggleBtn = container.querySelector<HTMLButtonElement>('#film-toggle')!;
   const fxBtn = container.querySelector<HTMLButtonElement>('#film-fx-btn')!;
+  applySongMute(bgmGate.isMuted); // sync master-mute glyph with persisted state
   const ccBtn = container.querySelector<HTMLButtonElement>('#film-cc')!;
   const timeEl = container.querySelector<HTMLElement>('#film-time')!;
   const durEl = container.querySelector<HTMLElement>('#film-dur')!;
@@ -888,6 +897,7 @@ export function renderOpeningCutscene(
   container.querySelector('#film-skip')?.addEventListener('click', exitGracefully);
   container.querySelector('#film-key')?.addEventListener('click', () => opts.onOpenByok?.());
   toggleBtn.addEventListener('click', togglePlay);
+  container.querySelector('#film-master-mute')?.addEventListener('click', () => bgmGate.toggleMasterMuted());
   fxBtn.addEventListener('click', () => { fxOn = !fxOn; applySongMute(bgmGate.isMuted); updateHudAndLyrics(virtualTime); });
   ccBtn.addEventListener('click', () => { showLyrics = !showLyrics; updateHudAndLyrics(virtualTime); });
   container.querySelector('#film-restart')?.addEventListener('click', restartFilm);

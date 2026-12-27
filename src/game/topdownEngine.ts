@@ -15,6 +15,7 @@ import {
   buildNpcs,
   coachAtPos,
   ambientLineForRoute,
+  bubbleCoachMatches,
 } from './topdownLayout';
 import type {
   CoachZoneId,
@@ -794,9 +795,29 @@ export class TopDownGame {
     return null;
   }
 
+  /**
+   * Clear any proximity speech bubble / overheard-phrase lens NOW
+   * (bug 4). Canvas bubbles are coach-gated per frame in the renderer,
+   * so they already vanish on coach change; this drops the DOM-side
+   * nearest-NPC state immediately. Safe to call from main.ts
+   * onCoachChange (see report) — the next frame re-emits the nearest
+   * NPC of the NEW coach only.
+   */
+  public clearSpeechBubbles(): void {
+    if (this.lastNearestId !== '') {
+      this.lastNearestId = '';
+      this.opts.onNearestNpcChange?.(null);
+    }
+  }
+
   private computeNearestNpc(): NearestNpcInfo | null {
+    // Same-coach gate (bug 4): nearest/lens/proximity-voice must clear
+    // when the player crosses into another coach, even if the previous
+    // coach's NPC is still within radius through the vestibule.
+    const playerCoach = coachAtPos(this.player.x, this.player.y).id;
     let best: NearestNpcInfo | null = null;
     for (const n of this.npcs) {
+      if (!bubbleCoachMatches(playerCoach, n.coach)) continue;
       const dist = Math.hypot(this.player.x - n.x, this.player.y - n.y);
       if (dist < n.radius && (!best || dist < best.dist)) {
         best = {
@@ -817,7 +838,11 @@ export class TopDownGame {
       }
     }
     const hd = Math.hypot(this.player.x - this.hawker.x, this.player.y - this.hawker.y);
-    if (hd < 170 && (!best || hd < best.dist)) {
+    const hawkerSameCoach = bubbleCoachMatches(
+      playerCoach,
+      coachAtPos(this.hawker.x, this.hawker.y).id,
+    );
+    if (hawkerSameCoach && hd < 170 && (!best || hd < best.dist)) {
       best = {
         id: 'hawker',
         archetypeId: 'chai-wallah',
@@ -840,6 +865,7 @@ export class TopDownGame {
     const coach = coachAtPos(this.player.x, this.player.y);
     if (coach.id !== this.lastCoachId) {
       this.lastCoachId = coach.id;
+      this.clearSpeechBubbles();
       this.opts.onCoachChange?.(coach);
     }
     const nearest = this.computeNearestNpc();

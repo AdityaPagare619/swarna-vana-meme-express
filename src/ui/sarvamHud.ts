@@ -189,7 +189,7 @@ export function mountFlightRecorder(host: HTMLElement): FlightRecorderHandle {
  *   offline     health check unreachable
  *   checking    first check in flight
  */
-export type LiveStatusKind = 'checking' | 'live' | 'live-error' | 'key-mock' | 'scripted' | 'offline';
+export type LiveStatusKind = 'checking' | 'live' | 'live-host' | 'live-byok' | 'capped' | 'live-error' | 'key-mock' | 'scripted' | 'offline';
 
 export interface LiveStatus {
   kind: LiveStatusKind;
@@ -199,7 +199,7 @@ export interface LiveStatus {
 }
 
 export function deriveLiveStatus(input: {
-  health: { live: boolean } | null | undefined; // undefined = not checked yet, null = unreachable
+  health: { live: boolean; liveVia?: string | null; capped?: boolean } | null | undefined;
   hasKey: boolean;
   lastSource?: FlightEvent['source'];
 }): LiveStatus {
@@ -207,10 +207,16 @@ export function deriveLiveStatus(input: {
   if (input.health === null) {
     return { kind: 'offline', label: 'Offline — scripted journey only', offerKey: !input.hasKey };
   }
+  if (input.health.capped && !input.hasKey) {
+    return { kind: 'capped', label: 'Live limit reached — add your key for unlimited', offerKey: true };
+  }
   if (input.health.live) {
-    return input.lastSource === 'error'
-      ? { kind: 'live-error', label: 'Live key · last call failed — retry', offerKey: false }
-      : { kind: 'live', label: '● Live Sarvam voices', offerKey: false };
+    if (input.lastSource === 'error') {
+      return { kind: 'live-error', label: 'Live key · last call failed — retry', offerKey: false };
+    }
+    return input.health.liveVia === 'byok' || input.hasKey
+      ? { kind: 'live-byok', label: '● Live (your key)', offerKey: false }
+      : { kind: 'live-host', label: '● Live (host)', offerKey: false };
   }
   if (input.hasKey) {
     return { kind: 'key-mock', label: 'Key saved · server still mock', offerKey: false };
@@ -219,7 +225,8 @@ export function deriveLiveStatus(input: {
 }
 
 const STATUS_DOT: Record<LiveStatusKind, string> = {
-  checking: '#c2b290', live: '#38e08a', 'live-error': '#f5a623',
+  checking: '#c2b290', live: '#38e08a', 'live-host': '#38e08a', 'live-byok': '#38e08a',
+  capped: '#f5a623', 'live-error': '#f5a623',
   'key-mock': '#f5a623', scripted: '#c2b290', offline: '#f87171',
 };
 
@@ -247,7 +254,7 @@ export function mountLiveStatusBar(host?: HTMLElement): void {
   ].join(';');
   parent.appendChild(bar);
 
-  let health: { live: boolean } | null | undefined;
+  let health: { live: boolean; liveVia?: string | null; capped?: boolean } | null | undefined;
   let refreshSeq = 0;
 
   const render = () => {
@@ -293,9 +300,14 @@ export function mountLiveStatusBar(host?: HTMLElement): void {
     const seq = ++refreshSeq;
     try {
       const r = await fetch('/api/turn', { headers: { ...sarvamAuthHeaders() } });
-      const j = (await r.json().catch(() => null)) as { live?: unknown } | null;
+      const j = (await r.json().catch(() => null)) as
+        { live?: unknown; liveVia?: unknown; capped?: unknown } | null;
       if (seq !== refreshSeq) return;
-      health = r.ok && j ? { live: j.live === true } : null;
+      health = r.ok && j ? {
+        live: j.live === true,
+        liveVia: typeof j.liveVia === 'string' ? j.liveVia : null,
+        capped: j.capped === true,
+      } : null;
     } catch {
       if (seq !== refreshSeq) return;
       health = null;

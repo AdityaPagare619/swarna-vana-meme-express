@@ -59,7 +59,7 @@ describe('voices-off has no bypass', () => {
   });
   it('main wires the live voicesOn check into Rhyme Clash', () => {
     const open = main.slice(main.indexOf('function openRhymeClash'));
-    expect(open.slice(0, 6000)).toContain('voicesEnabled: () => voicesOn,');
+    expect(open.slice(0, 6000)).toContain('voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,');
   });
   it('Coach Drama checks voices mute per line before panned playback', () => {
     const drama = voiceLab.slice(voiceLab.indexOf('export async function playCoachDrama'));
@@ -70,8 +70,8 @@ describe('voices-off has no bypass', () => {
   it('main wires voicesOn into drama and skips synthesis while muted', () => {
     const toggle = main.slice(main.indexOf('function toggleCoachDrama'));
     const body = toggle.slice(0, 1400);
-    expect(body).toContain('voicesEnabled: () => voicesOn,');
-    expect(body).toContain('if (!voicesOn) return {};');
+    expect(body).toContain('voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,');
+    expect(body).toContain('if (!voicesOn || bgmGate.isMasterMuted) return {};');
   });
   it('drama does not double-play: audition returns URL without playing it', () => {
     const toggle = main.slice(main.indexOf('function toggleCoachDrama'));

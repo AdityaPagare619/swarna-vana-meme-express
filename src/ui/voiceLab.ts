@@ -12,6 +12,326 @@ function esc(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Visible + announced when Perform is submitted with an empty line. */
+export const EMPTY_PERFORM_HINT =
+  'Nothing to perform yet — type a line above first, then hit Perform Live.';
+
+/* ---------------- Native Twin: upload a sample (no mic needed) ----------------
+ * Mic-denied / no-mic users were stuck: the twin modal (dialogue.ts) only
+ * accepted a MediaRecorder capture. This is the upload alternative, living
+ * here per lane scope: a self-contained consent-gated control plus the pure
+ * validation/conversion helpers, so the twin modal can drop it next to its
+ * Record button and feed the result into the exact same state the recorder
+ * feeds (sampleAudioBase64 / sampleMimeType / sampleDurationSec), and the
+ * Voice Lab modal can surface it via opts.onTwinSample.
+ *
+ * Payload parity with recording (src/audio/mic.ts MicRecording):
+ *   { audioBase64, mimeType, durationSec }
+ * audioBase64 is raw base64 with NO data: prefix — exactly what
+ * MicCapture.blobToBase64 produces and what ivc_clone expects. */
+
+export const TWIN_SAMPLE_MIN_SEC = 3;
+export const TWIN_SAMPLE_MAX_SEC = 15;
+/** api/turn.ts caps ivc_clone audioBase64 at 4 Mi chars (~3 MiB binary). */
+export const MAX_TWIN_UPLOAD_BYTES = 3 * 1024 * 1024;
+
+/** Same shape as MicRecording — drop-in for the record flow's state. */
+export interface TwinSamplePayload {
+  audioBase64: string;
+  mimeType: string;
+  durationSec: number;
+}
+
+export interface TwinUploadSample extends TwinSamplePayload {
+  source: 'upload';
+  fileName: string;
+  /** Same consent object the record flow sends to ivc_clone. */
+  consent: { explicit: true; consentedAt: string };
+}
+
+export type TwinUploadValidation = { ok: true } | { ok: false; error: string };
+
+const TWIN_EXT_MIME: Record<string, string> = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav',
+  ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm',
+  flac: 'audio/flac', aac: 'audio/aac', caf: 'audio/x-caf', amr: 'audio/amr',
+};
+
+function twinExt(name?: string): string {
+  return (name ?? '').split('.').pop()?.toLowerCase() ?? '';
+}
+
+/** Mime to report for an upload: the file's own audio/* type, else by extension. */
+export function twinUploadMimeType(file: { type?: string; name?: string }): string {
+  const type = (file.type ?? '').trim().toLowerCase();
+  if (type.startsWith('audio/')) return type;
+  return TWIN_EXT_MIME[twinExt(file.name)] ?? 'audio/webm';
+}
+
+/** Type/size gate, checked before any duration probe or encoding. */
+export function validateTwinUploadMeta(file: {
+  type?: string; size: number; name?: string;
+}): TwinUploadValidation {
+  const type = (file.type ?? '').trim().toLowerCase();
+  const knownExt = twinExt(file.name) in TWIN_EXT_MIME;
+  if (type && !type.startsWith('audio/')) {
+    return { ok: false, error: 'That is not an audio file — pick a voice clip (mp3, m4a, wav, ogg, webm…).' };
+  }
+  if (!type && !knownExt) {
+    return { ok: false, error: 'Could not tell that file is audio — pick an mp3, m4a, wav, ogg or webm clip.' };
+  }
+  if (!file.size) {
+    return { ok: false, error: 'That file is empty — pick a clip with your voice in it.' };
+  }
+  if (file.size > MAX_TWIN_UPLOAD_BYTES) {
+    return {
+      ok: false,
+      error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB — twin samples must be under 3 MB. A 3–15s mp3/m4a is plenty.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * 3–15s gate (same window the record button advertises). Compared at 0.1s
+ * granularity so a clip authored as exactly 15s whose container metadata
+ * reads 15.04s is not rejected on a rounding artefact.
+ */
+export function validateTwinSampleDuration(durationSec: number): TwinUploadValidation {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    return {
+      ok: false,
+      error: 'Could not read that clip’s length — try an mp3, m4a or wav export of 3–15 seconds.',
+    };
+  }
+  const rounded = Math.round(durationSec * 10) / 10;
+  if (rounded < TWIN_SAMPLE_MIN_SEC) {
+    return {
+      ok: false,
+      error: `That clip is ${rounded.toFixed(1)}s — your twin needs at least ${TWIN_SAMPLE_MIN_SEC}s of voice. A full sentence or two is perfect.`,
+    };
+  }
+  if (rounded > TWIN_SAMPLE_MAX_SEC) {
+    return {
+      ok: false,
+      error: `That clip is ${rounded.toFixed(1)}s — twin samples cap at ${TWIN_SAMPLE_MAX_SEC}s. Trim it and upload again; no microphone needed.`,
+    };
+  }
+  return { ok: true };
+}
+
+async function blobToBase64Raw(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Duration via <audio> metadata first (cheap, no decode); some webm/opus
+ * files report Infinity there, so fall back to WebAudio decodeAudioData.
+ */
+export async function probeAudioDurationSec(blob: Blob): Promise<number> {
+  const viaMetadata = await new Promise<number | null>((resolve) => {
+    if (typeof Audio === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio();
+    const done = (v: number | null) => { URL.revokeObjectURL(url); resolve(v); };
+    const timer = setTimeout(() => done(null), 10_000);
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      clearTimeout(timer);
+      done(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null);
+    };
+    audio.onerror = () => { clearTimeout(timer); done(null); };
+    audio.src = url;
+  });
+  if (viaMetadata !== null) return viaMetadata;
+
+  const Ctx = typeof window !== 'undefined'
+    ? window.AudioContext
+      || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    : undefined;
+  if (!Ctx) return Number.NaN;
+  const ctx = new Ctx();
+  try {
+    const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+    return decoded.duration;
+  } catch {
+    return Number.NaN;
+  } finally {
+    try { void ctx.close(); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * Validate + convert an uploaded file into the recording-identical payload.
+ * Throws Error with a user-facing message on any rejection.
+ * deps.probeDurationSec is injectable for tests (no DOM audio in vitest).
+ */
+export async function twinSampleFromUpload(
+  file: Blob & { name?: string },
+  deps: { probeDurationSec?: (blob: Blob) => Promise<number> } = {},
+): Promise<TwinSamplePayload> {
+  const meta = validateTwinUploadMeta({ type: file.type, size: file.size, name: file.name });
+  if (!meta.ok) throw new Error(meta.error);
+  const durationSec = await (deps.probeDurationSec ?? probeAudioDurationSec)(file);
+  const dur = validateTwinSampleDuration(durationSec);
+  if (!dur.ok) throw new Error(dur.error);
+  return {
+    audioBase64: await blobToBase64Raw(file),
+    mimeType: twinUploadMimeType({ type: file.type, name: file.name }),
+    // MicCapture rounds durationSec to 2dp; match it.
+    durationSec: Math.round(durationSec * 100) / 100,
+  };
+}
+
+let twinUploadSeq = 0;
+
+export interface TwinUploadControlOptions {
+  /** Fired only with a validated sample AND consent checked. */
+  onSample: (sample: TwinUploadSample) => void;
+  onError?: (message: string) => void;
+  /** Heading above the control; pass false when the host already titles it. */
+  heading?: string | false;
+  submitLabel?: string;
+}
+
+/**
+ * Self-contained, consent-gated upload control. Drop into any host element
+ * (e.g. the twin modal beside Record, or the Voice Lab section below):
+ *   const ctl = mountTwinUploadControl(hostEl, {
+ *     heading: false,
+ *     onSample: (s) => { sampleAudioBase64 = s.audioBase64;
+ *       sampleMimeType = s.mimeType; sampleDurationSec = s.durationSec; paint(...); },
+ *   });
+ * The submit button stays disabled until a 3–15s audio file validates AND
+ * the explicit-consent checkbox (same copy/gate as the record flow) is on.
+ */
+export function mountTwinUploadControl(
+  host: HTMLElement,
+  opts: TwinUploadControlOptions,
+): { destroy: () => void; setDisabled: (disabled: boolean) => void } {
+  const uid = `sve-twin-up-${++twinUploadSeq}`;
+  let payload: TwinSamplePayload | null = null;
+  let fileName = '';
+  let consented = false;
+  let checking = false;
+  let externallyDisabled = false;
+  let destroyed = false;
+
+  host.innerHTML = `
+    <div class="sve-twin-upload" style="border:1.5px dashed #bfa474;border-radius:12px;padding:14px;margin-top:14px;background:#fffaf0">
+      ${opts.heading === false ? '' : `<h3 style="margin:0 0 6px;color:#16283c">${esc(opts.heading ?? '🎙 Native Twin — no microphone? Upload a sample')}</h3>`}
+      <p style="margin:0 0 10px;line-height:1.5;color:#4c5a68">
+        Mic off or unavailable? Upload a <strong>3–15 second</strong> clip of your own voice
+        (mp3, m4a, wav, ogg, webm) instead of recording — it feeds the same Native Twin
+        clone flow as a recording.
+      </p>
+      <label for="${uid}-file" style="display:block;font-weight:700;color:#16283c;margin-bottom:6px">
+        Voice sample file (3–15s)
+      </label>
+      <input id="${uid}-file" type="file" accept="audio/*" data-twin-file
+             aria-describedby="${uid}-status" style="display:block;max-width:100%" />
+      <label style="display:flex;gap:11px;align-items:flex-start;margin:14px 0;padding:11px 13px;border:1.5px solid #d8c49a;border-radius:11px;background:#fff;cursor:pointer">
+        <input type="checkbox" data-twin-consent
+               style="width:20px;height:20px;accent-color:#c0391f;flex:none;margin-top:2px;cursor:pointer" />
+        <span>
+          <b>Yes, I explicitly consent to create my Native Twin</b>
+          <small style="display:block;color:#4c5a68;margin-top:2px;line-height:1.4;font-size:.78rem">
+            Unchecked by default. You can delete your voice handle in one click at any time.
+          </small>
+        </span>
+      </label>
+      <button type="button" class="sve-btn sve-btn--vermilion" data-twin-submit disabled>
+        ${esc(opts.submitLabel ?? 'Use this uploaded sample')}
+      </button>
+      <p id="${uid}-status" data-twin-status role="status" aria-live="polite"
+         style="margin:10px 0 0;line-height:1.5;color:#4c5a68"></p>
+    </div>`;
+
+  const fileInput = host.querySelector<HTMLInputElement>('[data-twin-file]')!;
+  const consentBox = host.querySelector<HTMLInputElement>('[data-twin-consent]')!;
+  const submitBtn = host.querySelector<HTMLButtonElement>('[data-twin-submit]')!;
+  const statusEl = host.querySelector<HTMLElement>('[data-twin-status]')!;
+
+  const paint = (msg: string, isError = false) => {
+    statusEl.textContent = msg;
+    statusEl.style.color = isError ? '#a52f0e' : '#4c5a68';
+    statusEl.style.fontWeight = isError ? '700' : '400';
+    submitBtn.disabled = !(payload && consented && !checking && !externallyDisabled);
+    fileInput.disabled = checking || externallyDisabled;
+    consentBox.disabled = externallyDisabled;
+  };
+  paint('Choose a 3–15s audio file, then check consent to enable the button.');
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    payload = null;
+    fileName = '';
+    if (!file) {
+      paint('Choose a 3–15s audio file, then check consent to enable the button.');
+      return;
+    }
+    checking = true;
+    paint(`Checking “${file.name}”…`);
+    try {
+      payload = await twinSampleFromUpload(file);
+      if (destroyed) return;
+      fileName = file.name;
+      checking = false;
+      paint(
+        `Sample ready (${payload.durationSec.toFixed(1)}s, ${fileName}). ` +
+        (consented ? 'Hit the button when ready.' : 'Now check consent to enable the button.'),
+      );
+    } catch (err) {
+      if (destroyed) return;
+      checking = false;
+      payload = null;
+      fileInput.value = ''; // let the same file be re-picked after a fix
+      const msg = err instanceof Error ? err.message : 'That file could not be used as a voice sample.';
+      paint(msg, true);
+      opts.onError?.(msg);
+    }
+  });
+
+  consentBox.addEventListener('change', () => {
+    consented = consentBox.checked;
+    paint(
+      consented
+        ? payload
+          ? 'Consent checked. Hit the button when you are ready.'
+          : 'Consent checked. Choose a 3–15s audio file first.'
+        : 'Consent off — your voice will not be cloned.',
+    );
+  });
+
+  submitBtn.addEventListener('click', () => {
+    if (!payload || !consented || checking || externallyDisabled) return;
+    opts.onSample({
+      ...payload,
+      source: 'upload',
+      fileName,
+      consent: { explicit: true, consentedAt: new Date().toISOString() },
+    });
+    paint(`Uploaded sample sent to the Native Twin flow (${payload.durationSec.toFixed(1)}s).`);
+  });
+
+  return {
+    destroy: () => { destroyed = true; host.innerHTML = ''; },
+    setDisabled: (disabled: boolean) => {
+      externallyDisabled = disabled;
+      paint(statusEl.textContent ?? '');
+    },
+  };
+}
+
 export interface VoiceLabOptions {
   route: RoutePack;
   initialNpc?: string;
@@ -24,6 +344,14 @@ export interface VoiceLabOptions {
     pitch: number;
   }) => Promise<{ speakerUsed?: string; latencyMs: number; source: string } | null>;
   onClose: () => void;
+  /**
+   * Optional Native Twin upload alternative to mic recording. When provided,
+   * a consent-gated upload section renders in the lab and a validated 3–15s
+   * sample is handed here in the recording-identical payload shape, ready
+   * for the same ivc_clone call the record flow makes. Omit → no section
+   * (existing flow untouched).
+   */
+  onTwinSample?: (sample: TwinUploadSample) => void;
 }
 
 export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () => void {
@@ -46,12 +374,23 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
   let pitch = 0.0;
   let status = 'Pick any verified Bulbul v4 Flash speaker and hear this line transform live.';
   let busy = false;
+  let emptyHint = false;
 
   const wrap = document.createElement('div');
   wrap.className = 'sve-vlab-backdrop';
 
+  // Persistent node so upload state (chosen file, consent) survives the
+  // modal's innerHTML re-renders on speaker/pace changes.
+  let twinHost: HTMLElement | null = null;
+  let twinCtl: { destroy: () => void } | null = null;
+  if (opts.onTwinSample) {
+    twinHost = document.createElement('div');
+    twinCtl = mountTwinUploadControl(twinHost, { onSample: opts.onTwinSample });
+  }
+
   const destroy = () => {
     window.removeEventListener('keydown', onKey);
+    twinCtl?.destroy();
     wrap.remove();
   };
 
@@ -68,8 +407,14 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
         <div class="sve-vlab-body">
           <label class="sve-vlab-label">
             <span>Line to perform aloud (${esc(opts.route.language)})</span>
-            <input type="text" class="sve-vlab-input" data-vl-text value="${esc(text)}" maxlength="180" />
+            <input type="text" class="sve-vlab-input" data-vl-text value="${esc(text)}" maxlength="180"
+                   aria-describedby="sve-vlab-empty-hint" aria-invalid="${emptyHint}" />
           </label>
+          <p id="sve-vlab-empty-hint" data-vl-empty-hint role="status" aria-live="polite"
+             ${emptyHint ? '' : 'hidden'}
+             style="margin:-4px 0 12px;padding:9px 12px;border-radius:10px;background:#f7ddcd;border:1.5px solid #c93e16;color:#a52f0e;font-weight:700;line-height:1.45">
+            ${emptyHint ? esc(EMPTY_PERFORM_HINT) : ''}
+          </p>
           <div class="sve-vlab-grid">
             ${speakers.map((s) => `
               <button type="button" class="sve-vlab-spk${s.id === selectedSpeaker ? ' is-on' : ''}" data-vl-spk="${esc(s.id)}">
@@ -88,19 +433,32 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
             </label>
           </div>
           <div class="sve-vlab-foot">
-            <span class="sve-vlab-status">${esc(status)}</span>
+            <span class="sve-vlab-status" role="status" aria-live="polite">${esc(status)}</span>
             <button type="button" class="sve-btn sve-btn--vermilion" data-vl-play ${busy ? 'disabled' : ''}>
               ${busy ? 'Synthesizing…' : '🔊 Perform Live'}
             </button>
           </div>
+          ${twinHost ? '<div data-vl-twin></div>' : ''}
         </div>
       </section>
     `;
 
+    if (twinHost) wrap.querySelector('[data-vl-twin]')?.replaceWith(twinHost);
     wrap.querySelector('[data-vl-close]')?.addEventListener('click', () => { destroy(); opts.onClose(); });
     wrap.addEventListener('click', (e) => { if (e.target === wrap) { destroy(); opts.onClose(); } });
-    wrap.querySelector<HTMLInputElement>('[data-vl-text]')?.addEventListener('input', (e) => {
+    const textInput = wrap.querySelector<HTMLInputElement>('[data-vl-text]');
+    textInput?.addEventListener('input', (e) => {
       text = (e.target as HTMLInputElement).value;
+      if (emptyHint && text.trim()) {
+        // Clear in place — a full render() would steal focus/caret mid-typing.
+        emptyHint = false;
+        const hint = wrap.querySelector<HTMLElement>('[data-vl-empty-hint]');
+        if (hint) { hint.textContent = ''; hint.hidden = true; }
+        textInput.setAttribute('aria-invalid', 'false');
+      }
+    });
+    textInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') void perform();
     });
     wrap.querySelectorAll<HTMLButtonElement>('[data-vl-spk]').forEach((b) => {
       b.onclick = () => { selectedSpeaker = b.dataset.vlSpk!; render(); };
@@ -117,8 +475,17 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
       const lbl = b.parentElement?.querySelector('b');
       if (lbl) lbl.textContent = `${pitch >= 0 ? '+' : ''}${pitch.toFixed(2)}`;
     });
-    wrap.querySelector('[data-vl-play]')?.addEventListener('click', async () => {
-      if (busy || !text.trim()) return;
+    const perform = async () => {
+      if (busy) return;
+      if (!text.trim()) {
+        // Never a silent no-op: visible inline hint + aria-live + refocus.
+        emptyHint = true;
+        status = EMPTY_PERFORM_HINT;
+        render();
+        wrap.querySelector<HTMLInputElement>('[data-vl-text]')?.focus();
+        return;
+      }
+      emptyHint = false;
       busy = true;
       status = `Calling bulbul:v4-flash (${selectedSpeaker})…`;
       render();
@@ -135,7 +502,8 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
         ? `Played ${res.speakerUsed ?? selectedSpeaker} · ${res.source.toUpperCase()} · ${res.latencyMs}ms`
         : 'Could not synthesize — check your Sarvam API key.';
       render();
-    });
+    };
+    wrap.querySelector('[data-vl-play]')?.addEventListener('click', () => { void perform(); });
   };
 
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { destroy(); opts.onClose(); } };

@@ -27,6 +27,8 @@ export interface BgmStorage {
 
 export interface BgmGateState {
   muted: boolean;
+  /** Master mute: silences EVERY layer (song, soundscape, film, ambient). */
+  masterMuted: boolean;
   /** True while at least one duck hold is active (speech over BGM). */
   ducked: boolean;
   /** True while at least one suspend hold is active (Khidki open). */
@@ -38,6 +40,7 @@ export interface BgmGateState {
 }
 
 export const SONG_MUTED_KEY = 'sve_song_muted_v1';
+export const MASTER_MUTED_KEY = 'sve_master_muted_v1';
 /** Pre-gate radio prefs; read once to migrate a saved mute. */
 export const LEGACY_RADIO_PREFS_KEY = 'sve_radio_prefs_v1';
 export const DUCK_FACTOR = 0.22;
@@ -52,6 +55,7 @@ function defaultStorage(): BgmStorage | null {
 
 export class BgmGate {
   private muted: boolean;
+  private masterMuted: boolean;
   private duckHolds = new Set<string>();
   /** Refcount for legacy boolean duck(active) callers (edge-triggered). */
   private legacyDuckCount = 0;
@@ -62,6 +66,7 @@ export class BgmGate {
   constructor(storage: BgmStorage | null = defaultStorage()) {
     this.storage = storage;
     this.muted = this.loadMuted();
+    try { this.masterMuted = this.storage?.getItem(MASTER_MUTED_KEY) === '1'; } catch { this.masterMuted = false; }
   }
 
   private loadMuted(): boolean {
@@ -82,9 +87,10 @@ export class BgmGate {
   get state(): BgmGateState {
     const ducked = this.duckHolds.size > 0 || this.legacyDuckCount > 0;
     const suspended = this.suspendHolds.size > 0;
-    const shouldPlay = !this.muted && !suspended;
+    const shouldPlay = !this.muted && !this.masterMuted && !suspended;
     return {
       muted: this.muted,
+      masterMuted: this.masterMuted,
       ducked,
       suspended,
       shouldPlay,
@@ -103,6 +109,20 @@ export class BgmGate {
       this.storage?.setItem(SONG_MUTED_KEY, muted ? '1' : '0');
     } catch { /* persistence best-effort */ }
     this.emit();
+  }
+
+  get isMasterMuted(): boolean { return this.masterMuted; }
+
+  setMasterMuted(muted: boolean): void {
+    if (this.masterMuted === muted) return;
+    this.masterMuted = muted;
+    try { this.storage?.setItem(MASTER_MUTED_KEY, muted ? '1' : '0'); } catch { /* best-effort */ }
+    this.emit();
+  }
+
+  toggleMasterMuted(): boolean {
+    this.setMasterMuted(!this.masterMuted);
+    return this.masterMuted;
   }
 
   /** Flip mute; returns the new muted state. */

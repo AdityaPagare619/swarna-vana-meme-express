@@ -16,6 +16,9 @@
 //
 // `questStage` on PlayerState is a bitmask of completed sub-steps
 // (see QUEST_FLAGS); `stamps` is the human-facing [stamp1, stamp2, stamp3].
+// Stamps punch strictly in order, one honest step per action: an action may
+// earn only its own quest's stamp, and stamp N never lands before 1..N-1
+// (see awardStamps). Banked flags alone never punch a stamp.
 
 import type { CoachId, PlayerState, WordClip } from '../../shared/contracts';
 
@@ -332,20 +335,49 @@ function tryMaster(state: PlayerState, word: string | WordClip, events: string[]
   return true;
 }
 
-/** Award any stamps whose steps are now complete. */
-function awardStamps(state: PlayerState, events: string[]): void {
+/** Which stamp (if any) an action type belongs to. Non-quest actions: none. */
+const ACTION_STAMP: Partial<Record<GameAction['type'], number>> = {
+  order: 0,
+  negotiate: 0,
+  dilemma: 1,
+  tte: 2,
+  'halt-buy': 2,
+};
+
+/**
+ * Award at most ONE stamp: the stamp of the quest this action belongs to,
+ * and only once every earlier stamp is already punched.
+ *
+ * Stamps advance one honest step at a time. questStage flags may be banked
+ * out of order (a dilemma resolved or a TTE passed before the chai haggle,
+ * or flags restored from a save without their stamps), but banked flags
+ * never cascade: completing the haggle punches Stamp 1 only, re-haggling
+ * after Stamp 1 punches nothing, and Stamp N waits until its own quest
+ * action is honestly replayed after stamps 1..N-1 are on the ticket.
+ * (Playtest defect: objective jumped 1/3 -> 3/3 after one chai haggle,
+ * skipping Stamp 2/3, because every completed flag was awarded at once.)
+ */
+function awardStamps(state: PlayerState, events: string[], actionType: GameAction['type']): void {
+  const i = ACTION_STAMP[actionType];
+  if (i === undefined || state.stamps[i]) return;
   const f = state.questStage;
-  const earned: boolean[] = [
+  const stepsDone: boolean[] = [
     Boolean(f & QUEST_FLAGS.ordered) && Boolean(f & QUEST_FLAGS.negotiated),
     Boolean(f & QUEST_FLAGS.dilemma),
     Boolean(f & QUEST_FLAGS.tteOrHalt),
   ];
-  earned.forEach((done, i) => {
-    if (done && !state.stamps[i]) {
-      state.stamps[i] = true;
-      events.push(`[stamp] THUD. Stamp ${i + 1} of ${STAMP_COUNT}: ${QUESTS[i].title} — pressed onto your ticket.`);
-    }
-  });
+  if (!stepsDone[i]) return;
+  const earlierMissing = state.stamps.slice(0, i).findIndex((s) => !s);
+  if (earlierMissing !== -1) {
+    events.push(
+      `[hint] ${QUESTS[i].title} is in the bag — Stamp ${i + 1} will be punched ` +
+        `once Stamp ${earlierMissing + 1} (${QUESTS[earlierMissing].title}) is on your ticket. ` +
+        `Come back and show them again then.`,
+    );
+    return;
+  }
+  state.stamps[i] = true;
+  events.push(`[stamp] THUD. Stamp ${i + 1} of ${STAMP_COUNT}: ${QUESTS[i].title} — pressed onto your ticket.`);
 }
 
 function coachOk(attempt: Attempt, state: PlayerState, allowed: CoachId[]): boolean {
@@ -546,7 +578,7 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
     }
   }
 
-  awardStamps(state, events);
+  awardStamps(state, events, action.type);
   if (stampsBefore < STAMP_COUNT && stampsEarned(state) >= STAMP_COUNT) {
     events.push('[complete] All three stamps! Your ticket is brass-gold end to end. Swarna Vana Express, conquered kindly.');
   }

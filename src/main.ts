@@ -12,6 +12,7 @@ import {
 import { ROUTES, routeById } from './content/index';
 import { CULTURAL_GUESTS, lessonForPhrase, type CulturalGuest } from './content/lessons';
 import { Soundscape } from './audio/soundscape';
+import { bgmGate } from './audio/bgmGate';
 import {
   BogieChatterBed,
   ProximityVoiceEngine,
@@ -174,6 +175,14 @@ let nearestNpcInfo: NearestNpcInfo | null = null;
 let activeCoachZone: CoachZoneId = 'S2';
 let currentPhrase: Phrase | null = null;
 let currentAudio: HTMLAudioElement | null = null;
+// Master mute silences live voices/chatter instantly, not just BGM layers.
+bgmGate.subscribe((gate) => {
+  if (!gate.masterMuted) { syncPauseState(); return; }
+  try { window.speechSynthesis?.cancel(); } catch { /* no synth */ }
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  proximityVoices?.setPaused(true);
+  chatterBed?.setPaused(true);
+});
 let dialogueOpen = false;
 let skillsOpen = false;
 let modalOpen = false;
@@ -322,7 +331,7 @@ function objectivePillLabel(obj: JourneyObjective): string {
   switch (obj.gameKind) {
     case 'card-duel': return 'Beat Card Squad (S2)';
     case 'tiffin': return "Ajji's Tiffin Feast (B2)";
-    case 'chai-rush': return 'Chai Rush Haggle (Aisle)';
+    case 'chai-rush': return 'Hawker Haggle (Aisle)';
     case 'tte-check': return 'TTE Ticket Stamp (PC)';
     default: return obj.shortTitle;
   }
@@ -379,7 +388,7 @@ function fallbackSpeechSynth(
   npcName?: string,
   langOverride?: ScriptLangCode,
 ): void {
-  if (!voicesOn) return; // Voices-off must never trigger speech synthesis.
+  if (!voicesOn || bgmGate.isMasterMuted) return;
   try {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const targetLang: ScriptLangCode = langOverride ?? route.lang;
@@ -651,11 +660,11 @@ function toggleCoachDrama(): void {
     host: stage,
     route,
     coach,
-    voicesEnabled: () => voicesOn,
+    voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,
     fetchAudioUrl: async (line) => {
       // Voices-off: don't synthesize (or spend) for a line that must
       // stay silent; the drama bar still shows the line as text.
-      if (!voicesOn) return {};
+      if (!voicesOn || bgmGate.isMasterMuted) return {};
       const res = await auditionVoiceLine({
         text: line.native,
         lang: route.lang,
@@ -781,7 +790,7 @@ async function speakForNpc(
   langOverride?: ScriptLangCode,
 ): Promise<void> {
   const clean = text.trim();
-  if (!clean || !voicesOn) return;
+  if (!clean || !voicesOn || bgmGate.isMasterMuted) return;
 
   const requestedLang: ScriptLangCode = langOverride ?? route.lang;
   const transportLang = resolveBulbulTransportLang(requestedLang);
@@ -800,7 +809,7 @@ async function speakForNpc(
     );
     if (ok) return;
   }
-
+  if (bgmGate.isMasterMuted) return; // muted mid-fetch: stay silent
   fallbackSpeechSynth(clean, npcName, requestedLang);
 }
 
@@ -960,12 +969,13 @@ function openMiniGame(kind: MiniGameKind, npc?: NearestNpcInfo): void {
         saveState(state);
         updateSkillsBtn();
         markObjectiveComplete('chai-rush');
-        toast(`☕ Chai Rush won! Saved ₹${res.saved} · +${res.xp} XP`);
+        toast(`☕ Haggle won! Saved ₹${res.saved} · +${res.xp} XP`);
       },
     });
   } else if (kind === 'tte-check') {
     activeMiniGameCleanup = renderTteCheckGame(host, {
       ...baseOpts,
+      coach: 'PC',
       onComplete: (res) => {
         if (!res.won) return;
         state.xp = (state.xp ?? 0) + res.xp;
@@ -1151,7 +1161,7 @@ function openRhymeClash(npc?: NearestNpcInfo): void {
       return j;
     },
     onSpeak: (text) => speakForNpc(text, clash.npcName),
-    voicesEnabled: () => voicesOn,
+    voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,
     onWahWah: () => {
       if (!chorusPlayedForVerdict) {
         proximityVoices?.playChorus('cheer');
@@ -1358,11 +1368,7 @@ function handleNpcInteract(npc: NearestNpcInfo): void {
     openAddaArcade('meme-battle', npc.memeId);
     return;
   }
-  const gameKind = miniGameKindForNpc(npc);
-  if (gameKind) {
-    openMiniGame(gameKind, npc);
-    return;
-  }
+  // Talk defaults to chat; mini-game is the dialogue's Play Game tab.
   openDialogue(npc);
 }
 
@@ -1379,10 +1385,11 @@ function toast(msg: string): void {
 
 function syncPauseState(): void {
   const paused = dialogueOpen || skillsOpen || modalOpen;
+  const voicePaused = paused || bgmGate.isMasterMuted;
   game?.setPaused(paused);
   game?.setSarviHint(paused || !state ? null : sarviNextStepText(state, route, normalizeCoach(activeCoachZone)));
-  proximityVoices?.setPaused(paused);
-  chatterBed?.setPaused(paused);
+  proximityVoices?.setPaused(voicePaused);
+  chatterBed?.setPaused(voicePaused);
 }
 
 function updateModePill(): void {
@@ -1463,7 +1470,7 @@ function act(action: GameAction): void {
 function playAudio(url: string, rate = 1): void {
   // All playAudio callers are voice lines (dialogue replies, audition,
   // twin/voice-lab playback): Voices-off silences them too.
-  if (!url || !voicesOn) return;
+  if (!url || !voicesOn || bgmGate.isMasterMuted) return;
   try {
     if (currentAudio) {
       currentAudio.pause();
@@ -1580,7 +1587,11 @@ function showDeparture(): void {
   if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
   destroyGame();
 
-  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:min(96vw,860px);"><button type="button" id="dep-voicemail-btn" title="Nani's voicemail — the 90-second Adhuri Baat intro. Optional, skippable anytime (Skip / Esc); the route board stays right here." style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#c93e16;color:#fff;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎙️ Nani's voicemail · 90s</button><button type="button" id="dep-relay-btn" title="Adhuri Baat — carry a sentence for someone" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">💌 Adhuri Baat</button><button type="button" id="dep-diary-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">📔 Diary</button><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
+  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:min(96vw,860px);"><button type="button" id="dep-master-mute" title="Master mute — silence everything" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🔊 Sound</button><button type="button" id="dep-voicemail-btn" title="Nani's voicemail — the 90-second Adhuri Baat intro. Optional, skippable anytime (Skip / Esc); the route board stays right here." style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#c93e16;color:#fff;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎙️ Nani's voicemail · 90s</button><button type="button" id="dep-relay-btn" title="Adhuri Baat — carry a sentence for someone" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">💌 Adhuri Baat</button><button type="button" id="dep-diary-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">📔 Diary</button><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
+  const depMute = document.getElementById('dep-master-mute')!;
+  const syncDepMute = () => { depMute.textContent = bgmGate.isMasterMuted ? '🔇 Muted' : '🔊 Sound'; };
+  syncDepMute();
+  depMute.onclick = () => { bgmGate.toggleMasterMuted(); syncDepMute(); };
   document.getElementById('dep-voicemail-btn')!.onclick = () => showColdOpenOverlay();
   document.getElementById('dep-relay-btn')!.onclick = () => showRelay(0);
   document.getElementById('dep-diary-btn')!.onclick = () => openDiaryOverlay('Swarna Vana Express · first journey');
@@ -1646,7 +1657,7 @@ function startGame(): void {
   app.innerHTML = `
     <header id="toprail">
       <div class="sve-brand-group">
-        <span class="sve-brand">12904 · SWARNA VANA</span>
+        <span class="sve-brand">${route.trainNo} · ${route.trainName.toUpperCase()}</span>
         <span id="coach-pill" class="sve-coach-pill">S2 · Sleeper</span>
       </div>
 
@@ -2946,6 +2957,7 @@ function showRelay(index: number): void {
         localStorage.setItem('adhuri-relay-ledger', JSON.stringify(led));
       } catch { /* private mode */ }
     },
+    onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
     onAdhuri: (record) => { saveAdhuri(localStorage, record); },
     onDone: (result) => {
       relayCleanup = null;
@@ -2982,7 +2994,17 @@ function openDiaryOverlay(label: string): void {
     const led = localStorage.getItem('adhuri-relay-ledger');
     if (led) data.ledger = JSON.parse(led);
   } catch { /* private mode */ }
-  renderDiary(host, data, { onClose: () => host.remove() });
+  // Real can-dos from completed relays (honest: only what was carried).
+  data.canDos = (Array.isArray(data.ledger) ? data.ledger : []).map((e: any, i: number) => ({
+    id: `cando-${e.id ?? i}`, statement: `Carry a sentence for ${e.fromName ?? 'a passenger'} in ${e.fromLanguage ?? 'Kannada'}`,
+    language: e.fromLanguage ?? 'Kannada', lang: e.fromLang ?? 'kn-IN',
+    sceneId: e.id ?? `relay-${i}`, sceneLabel: e.station ?? 'on the train',
+    phraseUsed: e.amitSentence ?? '', whenLabel: e.whenLabel === 'today' ? 'this journey' : (e.whenLabel ?? 'this journey'),
+  }));
+  renderDiary(host, data, {
+    onClose: () => host.remove(),
+    onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
+  });
 }
 function showColdOpenOverlay(): void {
   coldOpenCleanup?.();

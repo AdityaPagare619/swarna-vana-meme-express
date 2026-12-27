@@ -118,7 +118,7 @@ describe('honest status derivation', () => {
   it('deriveLiveStatus covers live / error / key-mock / scripted / offline', () => {
     expect(deriveLiveStatus({ health: undefined, hasKey: false }).kind).toBe('checking');
     expect(deriveLiveStatus({ health: null, hasKey: false })).toMatchObject({ kind: 'offline', offerKey: true });
-    expect(deriveLiveStatus({ health: { live: true }, hasKey: true }).kind).toBe('live');
+    expect(deriveLiveStatus({ health: { live: true }, hasKey: true }).kind).toBe('live-byok');
     expect(deriveLiveStatus({ health: { live: true }, hasKey: true, lastSource: 'error' }).kind).toBe('live-error');
     const keyMock = deriveLiveStatus({ health: { live: false }, hasKey: true });
     expect(keyMock.kind).toBe('key-mock');

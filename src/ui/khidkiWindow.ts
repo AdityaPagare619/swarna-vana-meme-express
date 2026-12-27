@@ -41,6 +41,29 @@ export interface KhidkiWindowHandle {
 
 type KhidkiTab = 'lyrics' | 'cloze' | 'companion';
 
+const KHIDKI_UI_KEY = 'sve_khidki_ui_v1';
+interface KhidkiUiState {
+  songId?: RadioStationId; tab?: KhidkiTab; shutter?: number; clozeIdx?: number;
+  wipe?: Record<string, number[]>;
+}
+function loadKhidkiUi(): KhidkiUiState {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KHIDKI_UI_KEY) || '{}') as KhidkiUiState;
+    const out: KhidkiUiState = {};
+    if (raw.songId && KHIDKI_SONGS[raw.songId]) out.songId = raw.songId;
+    if (raw.tab === 'lyrics' || raw.tab === 'cloze' || raw.tab === 'companion') out.tab = raw.tab;
+    if (Number.isFinite(raw.shutter)) out.shutter = Math.max(0.08, Math.min(1, raw.shutter!));
+    if (Number.isInteger(raw.clozeIdx) && raw.clozeIdx! >= 0) out.clozeIdx = raw.clozeIdx;
+    if (raw.wipe && typeof raw.wipe === 'object') {
+      out.wipe = {};
+      for (const [k, v] of Object.entries(raw.wipe)) {
+        if (Array.isArray(v)) out.wipe[k] = v.filter((n) => Number.isInteger(n) && n >= 0);
+      }
+    }
+    return out;
+  } catch { return {}; }
+}
+
 /** Unique suspend-hold reason per Khidki instance (rapid open/close safe). */
 let khidkiInstanceSeq = 0;
 
@@ -63,8 +86,11 @@ export function renderKhidkiWindow(
   opts: KhidkiWindowOptions,
 ): KhidkiWindowHandle {
   let destroyed = false;
-  let songId: RadioStationId = opts.initialSongId;
-  let tab: KhidkiTab = 'lyrics';
+  const savedUi = loadKhidkiUi();
+  // Reopen restores language/tab/shutter/wipe — never resets to defaults.
+  let songId: RadioStationId =
+    savedUi.songId && KHIDKI_SONGS[savedUi.songId] ? savedUi.songId : opts.initialSongId;
+  let tab: KhidkiTab = savedUi.tab ?? 'lyrics';
   let shutterOpen = 0.0; // 0 = fogged shutter closed, 1 = wide open scenic view!
   let targetShutter = 0.88; // gently open on arrival only after user drags or clicks (starts at 0.18 peek!)
   let duckedForSpeech = false;
@@ -75,7 +101,7 @@ export function renderKhidkiWindow(
   /** Bumped on every play/pause/destroy so stale play() promises can't resurrect audio. */
   let playGen = 0;
   const suspendReason = `khidki:${++khidkiInstanceSeq}`;
-  let clozeIdx = 0;
+  let clozeIdx = savedUi.clozeIdx ?? 0;
   let clozeFeedback: { ok: boolean; text: string } | null = null;
   let explainState: { word: KhidkiWordToken; note: string; exNative: string; exRom: string; exGloss: string; loading: boolean; source?: string } | null = null;
   let verseState: { reply: string; native: string; rom: string; gloss: string; loading: boolean; source?: string } | null = null;
@@ -91,9 +117,18 @@ export function renderKhidkiWindow(
   audio.preload = 'metadata';
   audio.volume = 0;
 
-  // Start peeked closed at 0.16 so the user gets the tactile joy of scrolling/dragging it open!
-  shutterOpen = 0.16;
-  targetShutter = 0.16;
+  shutterOpen = Math.max(0.08, Math.min(1, savedUi.shutter ?? 0.16));
+  targetShutter = shutterOpen;
+  const wipeBySong: Record<string, Set<number>> = {};
+  for (const [k, v] of Object.entries(savedUi.wipe ?? {})) wipeBySong[k] = new Set(v);
+  function saveUi(): void {
+    try {
+      const wipe: Record<string, number[]> = {};
+      for (const [k, v] of Object.entries(wipeBySong)) wipe[k] = [...v];
+      localStorage.setItem(KHIDKI_UI_KEY, JSON.stringify(
+        { songId, tab, shutter: targetShutter, clozeIdx, wipe } satisfies KhidkiUiState));
+    } catch { /* best-effort */ }
+  }
 
   host.innerHTML = `
     <div class="sve-khidki-backdrop" id="khd-backdrop">
@@ -119,6 +154,7 @@ export function renderKhidkiWindow(
               <div class="sve-khd-scenery" id="khd-scenery"></div>
               <canvas class="sve-khd-weather" id="khd-weather" aria-hidden="true"></canvas>
               <div class="sve-khd-fog" id="khd-fog"></div>
+              <canvas class="sve-khd-fogwipe" id="khd-fogwipe" aria-label="Fogged glass — drag to wipe it clear"></canvas>
               <div class="sve-khd-shutter" id="khd-shutter">
                 <div class="sve-khd-slats" aria-hidden="true"></div>
                 <div class="sve-khd-handle" id="khd-handle">
@@ -158,6 +194,8 @@ export function renderKhidkiWindow(
   const weatherCanvas = host.querySelector<HTMLCanvasElement>('#khd-weather')!;
   const weatherCtx = weatherCanvas.getContext('2d');
   const fogEl = host.querySelector<HTMLElement>('#khd-fog')!;
+  const wipeCanvas = host.querySelector<HTMLCanvasElement>('#khd-fogwipe')!;
+  const wipeCtx = wipeCanvas.getContext('2d');
   const shutterEl = host.querySelector<HTMLElement>('#khd-shutter')!;
   const handleHint = host.querySelector<HTMLElement>('#khd-handle-hint')!;
   const captionPill = host.querySelector<HTMLElement>('#khd-caption-pill')!;
@@ -197,22 +235,69 @@ export function renderKhidkiWindow(
     return KHIDKI_SONGS[songId];
   }
 
+  const WIPE_COLS = 24; const WIPE_ROWS = 14;
+  function wipeSet(): Set<number> {
+    return (wipeBySong[songId] ??= new Set());
+  }
+  function paintFog(): void {
+    if (!wipeCtx) return;
+    const rect = frame.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    wipeCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    wipeCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    wipeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width; const h = rect.height;
+    wipeCtx.clearRect(0, 0, w, h);
+    wipeCtx.fillStyle = 'rgba(238,244,242,0.82)';
+    wipeCtx.fillRect(0, 0, w, h);
+    // Erase wiped cells with soft overlapping circles.
+    wipeCtx.globalCompositeOperation = 'destination-out';
+    const cw = w / WIPE_COLS; const ch = h / WIPE_ROWS;
+    for (const idx of wipeSet()) {
+      const cx = (idx % WIPE_COLS + 0.5) * cw;
+      const cy = (Math.floor(idx / WIPE_COLS) + 0.5) * ch;
+      const r = Math.max(cw, ch) * 0.95;
+      const grad = wipeCtx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      grad.addColorStop(0, 'rgba(0,0,0,1)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      wipeCtx.fillStyle = grad;
+      wipeCtx.beginPath(); wipeCtx.arc(cx, cy, r, 0, Math.PI * 2); wipeCtx.fill();
+    }
+    wipeCtx.globalCompositeOperation = 'source-over';
+  }
+  function wipeAt(clientX: number, clientY: number): void {
+    const rect = frame.getBoundingClientRect();
+    const col = Math.floor(((clientX - rect.left) / rect.width) * WIPE_COLS);
+    const row = Math.floor(((clientY - rect.top) / rect.height) * WIPE_ROWS);
+    let changed = false;
+    // Brush covers the touched cell + neighbours so a drag visibly clears.
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const c = col + dc; const r = row + dr;
+      if (c < 0 || r < 0 || c >= WIPE_COLS || r >= WIPE_ROWS) continue;
+      const idx = r * WIPE_COLS + c;
+      if (!wipeSet().has(idx)) { wipeSet().add(idx); changed = true; }
+    }
+    if (changed) { paintFog(); saveUi(); }
+  }
+
   function applyShutterVisual(): void {
     // shutterHeight shrinks as shutterOpen rises 0 -> 1 (glass clears & song blooms!)
     const closedPct = Math.round((1 - shutterOpen) * 76);
     shutterEl.style.height = `${Math.max(9, closedPct)}%`;
-    fogEl.style.opacity = String(Math.max(0, 0.85 - shutterOpen * 0.92).toFixed(2));
+    const wipeFrac = wipeSet().size / (WIPE_COLS * WIPE_ROWS);
+    fogEl.style.opacity = String(Math.max(0, (0.45 - shutterOpen * 0.5) * (1 - wipeFrac)).toFixed(2));
+    wipeCanvas.style.opacity = String(Math.max(0, 1 - shutterOpen * 0.55).toFixed(2));
     handleHint.textContent = shutterOpen > 0.65 ? '⬆ Drag up to close shutter' : '⬇ Drag or scroll to open view & song';
     openToggle.textContent = shutterOpen > 0.55 ? 'Close Shutter' : 'Open Window & Play';
 
-    const desiredVol = bgmGate.isMuted ? 0
+    const desiredVol = bgmGate.isMuted || bgmGate.isMasterMuted ? 0
       : duckedForSpeech ? 0.16 : Math.max(0, Math.min(0.72, (shutterOpen - 0.18) * 0.92));
     audio.volume = desiredVol;
   }
 
   function syncMuteBtn(): void {
-    const muted = bgmGate.isMuted;
-    muteBtn.textContent = muted ? '🔇 Muted' : '🔊 Song';
+    const muted = bgmGate.isMasterMuted || bgmGate.isMuted;
+    muteBtn.textContent = muted ? '🔇 Muted' : '🔊 All sound';
     muteBtn.setAttribute('aria-pressed', String(muted));
     muteBtn.classList.toggle('is-on', !muted);
   }
@@ -225,7 +310,7 @@ export function renderKhidkiWindow(
    */
   function playSong(): void {
     wantPlay = true;
-    if (destroyed || bgmGate.isMuted) { syncPlayBtn(); return; }
+    if (destroyed || bgmGate.isMuted || bgmGate.isMasterMuted) { syncPlayBtn(); return; }
     const gen = ++playGen;
     void audio.play().then(() => {
       if (destroyed || gen !== playGen) return;
@@ -254,11 +339,12 @@ export function renderKhidkiWindow(
     }, ms);
   }
 
-  function loadSong(nextId: RadioStationId, autoOpenIfPlaying = false): void {
+  function loadSong(nextId: RadioStationId, autoOpenIfPlaying = false, initial = false): void {
+    const switching = nextId !== songId;
     songId = nextId;
     explainState = null;
     verseState = null;
-    clozeIdx = 0;
+    if (switching) clozeIdx = 0;
     clozeFeedback = null;
     const s = pack();
 
@@ -272,7 +358,7 @@ export function renderKhidkiWindow(
       audio.src = s.audioUrl;
       audio.load();
     }
-    if (autoOpenIfPlaying || shutterOpen > 0.38) {
+    if (!initial && (autoOpenIfPlaying || shutterOpen > 0.38)) {
       if (shutterOpen < 0.85) targetShutter = 0.92;
       playSong();
     }
@@ -281,6 +367,8 @@ export function renderKhidkiWindow(
       b.classList.toggle('is-active', b.dataset.khdSong === songId);
     });
     refreshTierBadge();
+    paintFog();
+    saveUi();
     renderTab();
   }
 
@@ -594,7 +682,7 @@ export function renderKhidkiWindow(
       });
       tabBody.querySelector('#khd-mic-btn')?.addEventListener('click', () => void toggleMicForCloze(p));
       tabBody.querySelector('#khd-cloze-next')?.addEventListener('click', () => {
-        clozeIdx = (clozeIdx + 1) % s.cloze.length;
+        clozeIdx = (clozeIdx + 1) % s.cloze.length; saveUi();
         clozeFeedback = null;
         renderTab();
       });
@@ -640,32 +728,42 @@ export function renderKhidkiWindow(
 
   // Interactive Shutter Drag + Scroll Wheel + Click!
   let dragging = false;
+  let wiping = false;
   let dragStartY = 0;
   let dragStartOpen = 0;
   const onPointerDown = (e: PointerEvent) => {
     if ((e.target as HTMLElement)?.closest('button')) return;
-    dragging = true;
-    dragStartY = e.clientY;
-    dragStartOpen = targetShutter;
+    const rect = frame.getBoundingClientRect();
+    const shutterBottom = rect.top + rect.height * Math.max(0.09, (1 - shutterOpen) * 0.76);
     frame.setPointerCapture?.(e.pointerId);
+    if (e.clientY <= shutterBottom + 14) {
+      dragging = true; // grabbed the brass shutter/handle
+      dragStartY = e.clientY;
+      dragStartOpen = targetShutter;
+    } else {
+      wiping = true; // exposed fogged glass: drag wipes it clear
+      wipeAt(e.clientX, e.clientY);
+    }
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (wiping) { wipeAt(e.clientX, e.clientY); return; }
     if (!dragging) return;
     const h = Math.max(160, frame.getBoundingClientRect().height);
     const delta = (e.clientY - dragStartY) / (h * 0.72);
-    // Dragging DOWN rolls the brass shutter open! Wait: user expects dragging handle UP or scrolling DOWN to unveil glass -> support both smoothly (pull DOWN on window opens view like sliding a windowpane down!)
     targetShutter = Math.max(0.08, Math.min(1, dragStartOpen + delta));
     if (targetShutter > 0.35 && !isPlaying) playSong();
   };
-  const onPointerUp = () => { dragging = false; };
+  const onPointerUp = () => { dragging = false; wiping = false; saveUi(); };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     targetShutter = Math.max(0.08, Math.min(1, targetShutter + (e.deltaY > 0 ? 0.14 : -0.14)));
+    saveUi();
     if (targetShutter > 0.32 && !isPlaying) playSong();
   };
   frame.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
   frame.addEventListener('wheel', onWheel, { passive: false });
 
   openToggle.onclick = () => {
@@ -690,11 +788,18 @@ export function renderKhidkiWindow(
   // Song mute: same persisted gate as the Train FM toggle, so muting here
   // mutes the radio after close (and vice versa). Visible state syncs via
   // the gate subscription below, whichever surface flips it.
-  muteBtn.onclick = () => { bgmGate.toggleMuted(); };
+  muteBtn.onclick = () => {
+    if (bgmGate.isMasterMuted || bgmGate.isMuted) {
+      bgmGate.setMasterMuted(false);
+      bgmGate.setMuted(false);
+    } else {
+      bgmGate.setMasterMuted(true);
+    }
+  };
   const unsubscribeGate = bgmGate.subscribe((gate) => {
     syncMuteBtn();
     applyShutterVisual();
-    if (gate.muted) {
+    if (gate.muted || gate.masterMuted) {
       pauseSong(false); // keep intent: unmute resumes an open shutter
     } else if (wantPlay && !isPlaying && targetShutter > 0.35 && !destroyed) {
       playSong();
@@ -708,7 +813,7 @@ export function renderKhidkiWindow(
     b.onclick = () => loadSong(b.dataset.khdSong as RadioStationId, isPlaying || shutterOpen > 0.45);
   });
   host.querySelectorAll<HTMLButtonElement>('[data-khd-tab]').forEach((b) => {
-    b.onclick = () => { tab = b.dataset.khdTab as KhidkiTab; renderTab(); };
+    b.onclick = () => { tab = b.dataset.khdTab as KhidkiTab; saveUi(); renderTab(); };
   });
   host.querySelector('#khd-close')?.addEventListener('click', () => { destroy(); opts.onClose(); });
   host.querySelector('#khd-backdrop')?.addEventListener('click', (e) => {
@@ -718,7 +823,8 @@ export function renderKhidkiWindow(
     if (e.key === 'Escape') { destroy(); opts.onClose(); }
   };
   window.addEventListener('keydown', onKey);
-  window.addEventListener('resize', resizeWeather);
+  const onResize = () => { resizeWeather(); paintFog(); };
+  window.addEventListener('resize', onResize);
 
   function tick(now: number): void {
     if (destroyed) return;
@@ -782,11 +888,13 @@ export function renderKhidkiWindow(
   function destroy(): void {
     if (destroyed) return;
     destroyed = true;
+    saveUi();
     cancelAnimationFrame(rafId);
     window.removeEventListener('keydown', onKey);
-    window.removeEventListener('resize', resizeWeather);
+    window.removeEventListener('resize', onResize);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
     frame.removeEventListener('pointerdown', onPointerDown);
     frame.removeEventListener('wheel', onWheel);
     mediaStream?.getTracks().forEach((tr) => tr.stop());
@@ -806,7 +914,7 @@ export function renderKhidkiWindow(
   bgmGate.holdSuspend(suspendReason);
   syncMuteBtn();
   resizeWeather();
-  loadSong(songId, false);
+  loadSong(songId, false, true);
   rafId = requestAnimationFrame(tick);
   return { destroy };
 }

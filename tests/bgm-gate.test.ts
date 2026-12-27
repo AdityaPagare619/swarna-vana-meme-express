@@ -246,3 +246,37 @@ describe('Soundscape mute persistence', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('Master mute (one gate, every layer)', () => {
+  it('persists, blocks BGM, and restores prior state on unmute', () => {
+    const storage = memStorage();
+    const gate = new BgmGate(storage);
+    gate.holdDuck('speech');
+    gate.setMasterMuted(true);
+    expect(gate.state.shouldPlay).toBe(false);
+    expect(gate.state.gainFactor).toBe(0);
+    expect(new BgmGate(storage).isMasterMuted).toBe(true); // reload
+    gate.setMasterMuted(false);
+    expect(gate.state.shouldPlay).toBe(true);
+    expect(gate.state.gainFactor).toBe(DUCK_FACTOR); // duck intact
+  });
+
+  it('master mute pauses radio even when song mute is off', async () => {
+    const storage = memStorage();
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('Audio', FakeAudio);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, headers: { get: () => 'audio/mpeg' } })));
+    FakeAudio.instances = [];
+    const gate = new BgmGate(storage);
+    const r = new TrainRadio({ gate });
+    const a = FakeAudio.instances[0];
+    await r.start();
+    expect(a.paused).toBe(false);
+    gate.setMasterMuted(true);
+    expect(a.paused).toBe(true);
+    gate.setMasterMuted(false);
+    await vi.waitFor(() => expect(a.paused).toBe(false));
+    r.destroy();
+    vi.unstubAllGlobals();
+  });
+});

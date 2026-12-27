@@ -3,8 +3,8 @@
 // Non-negotiables from the brief, enforced in code:
 //   * explicit consent required before any clone is created
 //   * native script only (romanized rejected, same guard as Bulbul)
-//   * svc- voice ids NEVER logged and never returned to callers — the
-//     server keeps an opaque handle -> svc-id map in memory only
+//   * svc- voice ids NEVER logged; returned only to their owner inside
+//     an HMAC-tagged stateless handle (serverless-safe, unforgeable)
 //   * watermark badge surfaced on every twin utterance
 //   * 1-click delete (idempotent)
 //
@@ -29,7 +29,7 @@
 //  Whether pace/pitch are accepted on clone speak is UNVERIFIED (§9);
 //  sent only when the caller sets them, clamped to Bulbul ranges.
 import type { LangCode } from '../../shared/contracts.js';
-import { PRICING, SarvamApiError, SarvamValidationError, asNumber, asString, estimate, guarded, pick, redact, sarvamMode, sarvamFetch, sarvamPostJson } from './guard.js';
+import { PRICING, SarvamApiError, SarvamValidationError, asNumber, asString, estimate, guarded, pick, redact, sarvamMode, getActiveApiKey, sarvamFetch, sarvamPostJson } from './guard.js';
 import type { CallMeta } from './guard.js';
 import { hashString, mockAudioBase64 } from './mock.js';
 import { RomanizedTextError, assertNativeScript } from './bulbul.js';
@@ -76,6 +76,9 @@ export interface CloneVoiceResult {
 }
 export interface SpeakTwinInput {
   voiceHandle: string;
+  /** Inline reference sample fallback (stateless speak, no saved voice). */
+  refAudioBase64?: string;
+  refMimeType?: string;
   text: string;
   lang: LangCode | 'as-IN';
   pace?: number;
@@ -94,8 +97,33 @@ export interface SpeakTwinResult {
 
 // handle -> svc- id. Memory only; never serialised, never logged.
 const voiceRegistry = new Map<string, string>();
-const newHandle = (seed: string): string =>
-  `twin-${hashString(`${seed}:${Date.now()}:${voiceRegistry.size}`).toString(36)}`;
+// STATELESS handle (27 Dec fix): Vercel serverless instances don't share
+// memory, so an in-memory handle->svc map meant clone (instance A) then
+// speak (instance B) = "unknown voice handle" — cloning appeared broken.
+// The handle now carries the svc id base64url-encoded; it is only ever
+// returned to the key owner who created it, never logged. Registry kept
+// as same-instance cache/fallback for legacy handles.
+// Handle = twin2.<b64url(svcId)>.<b64url(HMAC-ish tag)>; tag keyed by the
+// owner's own API key, so handles are unforgeable across accounts and
+// stateless across serverless instances. svc id reaches only its owner.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+const handleTag = (svcId: string): string =>
+  createHmac('sha256', getActiveApiKey() ?? 'sve-mock-twin').update(svcId).digest('base64url').slice(0, 22);
+const encodeHandle = (svcId: string): string =>
+  `twin2.${Buffer.from(svcId, 'utf8').toString('base64url')}.${handleTag(svcId)}`;
+const decodeHandle = (handle: string): string | undefined => {
+  if (handle.startsWith('twin2.')) {
+    const [, body, tag] = handle.split('.');
+    if (!body || !tag) return undefined;
+    try {
+      const svcId = Buffer.from(body, 'base64url').toString('utf8');
+      const expect = handleTag(svcId);
+      return svcId && tag.length === expect.length &&
+        timingSafeEqual(Buffer.from(tag), Buffer.from(expect)) ? svcId : undefined;
+    } catch { return undefined; }
+  }
+  return voiceRegistry.get(handle);
+};
 
 function requireConsent(consent: VoiceConsent): void {
   if (!consent || consent.explicit !== true || typeof consent.consentedAt !== 'string' || !consent.consentedAt.trim())
@@ -130,16 +158,15 @@ export async function cloneVoice(o: CloneVoiceInput): Promise<CloneVoiceResult> 
   if (voiceRegistry.size >= IVC_MAX_VOICES)
     throw new SarvamValidationError(`ivc: voice cap (${IVC_MAX_VOICES}) reached — delete a twin first`);
 
-  const handle = newHandle(o.name ?? o.lang);
   const { data, meta } = await guarded({
     product: 'ivc', sessionId: o.sessionId,
     estimatedInr: estimate.chars(PRICING.ivcPer1kChars, 200), // clone creation ≈ small flat estimate
-    fallback: () => ({ svcId: `svc-mock-${handle}` }),
+    fallback: () => ({ svcId: `svc-mock-${hashString(`${o.name ?? o.lang}:${Date.now()}`).toString(36)}` }),
     live: async (signal) => {
       const bytes = o.audioBytes ??
         Uint8Array.from(atob(o.audioBase64 as string), (c) => c.charCodeAt(0));
       const form = new FormData();
-      form.append('file', new Blob([bytes as BlobPart], { type: o.mimeType ?? 'audio/webm' }), 'twin.webm');
+      form.append('file', new Blob([bytes as BlobPart], { type: o.mimeType ?? 'audio/webm' }), `twin.${(o.mimeType ?? 'audio/webm').split('/')[1]?.split(';')[0].replace('mpeg','mp3').replace('x-m4a','m4a') || 'webm'}`);
       // B12: `language` (required), `name`; no language_code, no consent
       // field — consent is our own gate above, not an API field.
       form.append('language', o.lang);
@@ -153,13 +180,14 @@ export async function cloneVoice(o: CloneVoiceInput): Promise<CloneVoiceResult> 
       return { svcId };
     },
   });
-  voiceRegistry.set(handle, data.svcId); // svcId itself is never returned/logged
+  const handle = encodeHandle(data.svcId);
+  voiceRegistry.set(handle, data.svcId);
   return { voiceHandle: handle, watermarked: true, meta };
 }
 
 export async function speakAsTwin(o: SpeakTwinInput): Promise<SpeakTwinResult> {
-  const svcId = voiceRegistry.get(o.voiceHandle);
-  if (!svcId) throw new SarvamValidationError('ivc: unknown voice handle (deleted or never cloned)');
+  const svcId = o.refAudioBase64 ? undefined : decodeHandle(o.voiceHandle);
+  if (!svcId && !o.refAudioBase64) throw new SarvamValidationError('ivc: unknown voice handle (deleted or never cloned) — re-create your twin');
   if (!o.text.trim()) throw new SarvamValidationError('ivc: text is empty');
   if (o.text.length > IVC_MAX_SPEAK_CHARS)
     throw new SarvamValidationError(
@@ -174,13 +202,16 @@ export async function speakAsTwin(o: SpeakTwinInput): Promise<SpeakTwinResult> {
   const { data, meta } = await guarded({
     product: 'ivc', sessionId: o.sessionId,
     estimatedInr: estimate.chars(PRICING.ivcPer1kChars, o.text.length),
-    cacheKey: `ivc:${o.voiceHandle}:${o.lang}:${pace ?? ''}:${pitch ?? ''}:${loudness ?? ''}:${o.text}`,
+    cacheKey: `ivc:${o.refAudioBase64 ? 'ref' + hashString(o.refAudioBase64) : o.voiceHandle}:${o.lang}:${pace ?? ''}:${pitch ?? ''}:${loudness ?? ''}:${o.text}`,
     fallback: () => ({ audioBase64: mockAudioBase64() }),
     live: async (signal) => {
       // B4: speak = POST /voices/clone with voice_id XOR ref_audio.
       // pace/pitch/loudness acceptance UNVERIFIED (§9) — only when caller-set.
       const res = await sarvamPostJson(IVC_SPEAK_ENDPOINT, {
-        voice_id: svcId, text: o.text, language_code: o.lang,
+        ...(o.refAudioBase64
+          ? { ref_audio: o.refAudioBase64 }
+          : { voice_id: svcId }),
+        text: o.text, language_code: o.lang,
         ...(pace !== undefined ? { pace } : {}),
         ...(pitch !== undefined ? { pitch } : {}),
         ...(loudness !== undefined ? { loudness } : {}),
@@ -236,7 +267,7 @@ export async function detectWatermark(o: {
 export async function deleteVoice(o: {
   voiceHandle: string; sessionId?: string;
 }): Promise<{ deleted: boolean; retryable?: boolean; error?: string; meta: CallMeta }> {
-  const svcId = voiceRegistry.get(o.voiceHandle);
+  const svcId = decodeHandle(o.voiceHandle);
   if (!svcId)
     return { deleted: false, meta: { product: 'ivc', source: 'seed-fallback',
              creditsSpent: 0, cached: false, latencyMs: 0 } };

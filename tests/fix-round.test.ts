@@ -27,21 +27,21 @@ describe('intro film auto-advance', () => {
 
 describe('mute completeness', () => {
   it('voices-off never reaches speech synthesis', () => {
-    expect(main).toContain('if (!clean || !voicesOn) return;'); // speakForNpc
+    expect(main).toContain('if (!clean || !voicesOn || bgmGate.isMasterMuted) return;'); // speakForNpc
     const synth = main.slice(main.indexOf('function fallbackSpeechSynth'));
-    expect(synth.slice(0, 300)).toContain('if (!voicesOn) return;');
+    expect(synth.slice(0, 300)).toContain('if (!voicesOn || bgmGate.isMasterMuted) return;');
   });
   it('dialogue/voice audio (playAudio) respects voices mute', () => {
     const play = main.slice(main.indexOf('function playAudio'));
-    expect(play.slice(0, 400)).toContain('if (!url || !voicesOn) return;');
+    expect(play.slice(0, 400)).toContain('if (!url || !voicesOn || bgmGate.isMasterMuted) return;');
   });
   it('turning voices off cancels in-flight synth + dialogue audio', () => {
     expect(main).toContain('window.speechSynthesis?.cancel()');
   });
   it('intro film audio + foley obey the shared song gate', () => {
     expect(cutscene).toContain("import { bgmGate } from '../audio/bgmGate';");
-    expect(cutscene).toContain('audio.muted = muted;');
-    expect(cutscene).toContain('foley.enabled = fxOn && !muted;');
+    expect(cutscene).toContain('audio.muted = silenced;');
+    expect(cutscene).toContain('foley.enabled = fxOn && !silenced;');
     expect(cutscene).toContain('bgmGate.subscribe');
     expect(cutscene).toContain('unsubscribeBgm()');
   });

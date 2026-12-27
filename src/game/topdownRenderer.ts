@@ -6,7 +6,7 @@
  * animation + festive D1 MEME EXPRESS canopy + zero-ghost smart speech bubbles.
  */
 
-import { WORLD, COACHES, GANGWAYS } from './topdownLayout';
+import { WORLD, COACHES, GANGWAYS, coachAtPos, bubbleCoachMatches } from './topdownLayout';
 import type {
   WorldGeometry,
   NpcPlacement,
@@ -2141,8 +2141,14 @@ export class TrainRenderer {
     vpH = 640,
   ): { x0: number; x1: number; y0: number; y1: number } | null {
     const ctx = this.ctx;
+    // Bug 4: bubbles clear on coach change — only NPCs in the player's
+    // current coach may speak; the previous coach's bubble must not
+    // persist through the vestibule just because it is still in radius.
+    const playerCoach = coachAtPos(player.x, player.y).id;
     const candidates = [
-      ...npcs.map((n) => ({
+      ...npcs
+        .filter((n) => bubbleCoachMatches(playerCoach, n.coach))
+        .map((n) => ({
         id: n.id,
         x: n.x,
         y: n.y,
@@ -2160,7 +2166,9 @@ export class TrainRenderer {
         h: 132,
         radius: 170,
         side: 'north' as const,
-        line: hawkerLine ?? 'ಬಿಸಿ ಚಹಾ! ಬಿಸಿ ಕಾಫಿ!',
+        // No hard-coded Kannada default: route line comes from the engine;
+        // English fallback keeps the bubble route-pure if it ever doesn't.
+        line: hawkerLine ?? 'Hot tea! Hot coffee!',
         gloss: hawkerGloss ?? 'Hot tea! Hot coffee!',
         dist: Math.hypot(player.x - hawker.x, player.y - hawker.y),
       },
@@ -2168,6 +2176,7 @@ export class TrainRenderer {
 
     let best: (typeof candidates)[number] | null = null;
     for (const c of candidates) {
+      if (c.id === 'hawker' && !bubbleCoachMatches(playerCoach, coachAtPos(hawker.x, hawker.y).id)) continue;
       if (c.dist < c.radius && (!best || c.dist < best.dist)) best = c;
     }
     if (!best) return null;

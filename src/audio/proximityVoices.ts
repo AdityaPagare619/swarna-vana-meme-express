@@ -22,6 +22,7 @@
 import type { CoachId, LangCode } from '../../shared/contracts';
 import type { CoachZoneId } from '../game/topdownLayout';
 import { sarvamAuthHeaders } from '../ui/byok';
+import { bgmGate } from './bgmGate';
 
 export type ChorusKind = 'cheer' | 'laugh' | 'gasp' | 'snap';
 
@@ -552,6 +553,7 @@ export class ProximityVoiceEngine {
     if (
       !clip ||
       this.destroyed ||
+      bgmGate.isMasterMuted ||
       !this._enabled ||
       this._paused ||
       !this.ctx ||
@@ -582,7 +584,7 @@ export class ProximityVoiceEngine {
     panHint = 0,
   ): Promise<boolean> {
     const clean = (text ?? '').trim().slice(0, 320);
-    if (this.destroyed || !this._enabled || !clean || !isScriptCompatible(clean, lang)) {
+    if (this.destroyed || !this._enabled || bgmGate.isMasterMuted || !clean || !isScriptCompatible(clean, lang)) {
       return false;
     }
     if (!this.ctx) {
@@ -605,6 +607,7 @@ export class ProximityVoiceEngine {
     if (
       !clip ||
       this.destroyed ||
+      bgmGate.isMasterMuted ||
       !this._enabled ||
       !this.ctx ||
       !this.masterGain ||

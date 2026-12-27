@@ -19,12 +19,28 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SarvamProduct } from '../../shared/contracts.js';
 
-const requestApiKeyStore = new AsyncLocalStorage<string | undefined>();
+export type KeyPayer = 'byok' | 'host' | 'none';
+interface RequestKeyContext { key?: string; payer: KeyPayer; forceMock: boolean }
+const requestApiKeyStore = new AsyncLocalStorage<RequestKeyContext>();
 
 /** Run an async request handler scoped to a caller-supplied BYOK Sarvam API key. */
 export function runWithApiKey<T>(apiKey: string | undefined, fn: () => Promise<T>): Promise<T> {
   const clean = apiKey?.replace(/^["']|["']$/g, '').trim() || undefined;
-  return requestApiKeyStore.run(clean, fn);
+  const payer: KeyPayer = clean ? 'byok' : hasServerApiKey() ? 'host' : 'none';
+  return requestApiKeyStore.run({ key: clean, payer, forceMock: false }, fn);
+}
+/** Whose credits this request spends. BYOK bypasses host caps entirely. */
+export function keyPayer(): KeyPayer {
+  return requestApiKeyStore.getStore()?.payer
+    ?? (hasServerApiKey() ? 'host' : 'none');
+}
+/** Cap exceeded on host key: degrade THIS request to honest scripted/mock. */
+export function forceMockForRequest(): void {
+  const ctx = requestApiKeyStore.getStore();
+  if (ctx) ctx.forceMock = true;
+}
+export function isForceMock(): boolean {
+  return requestApiKeyStore.getStore()?.forceMock === true;
 }
 
 /** True when a server-level SARVAM_API_KEY env var is configured. */
@@ -34,7 +50,7 @@ export function hasServerApiKey(): boolean {
 
 /** Active key for the current async request context (BYOK header wins over server env). */
 export function getActiveApiKey(): string | undefined {
-  const reqKey = requestApiKeyStore.getStore()?.trim();
+  const reqKey = requestApiKeyStore.getStore()?.key?.trim();
   if (reqKey) return reqKey;
   return env('SARVAM_API_KEY')?.replace(/^["']|["']$/g, '').trim() || undefined;
 }
@@ -91,6 +107,7 @@ export const SARVAM_BASE_URL = (): string =>
   (env('SARVAM_BASE_URL') ?? 'https://api.sarvam.ai').replace(/\/$/, '');
 
 export function sarvamMode(): SarvamMode {
+  if (isForceMock()) return 'mock'; // host cap reached → scripted, never fake live
   return env('SARVAM_MODE') === 'live' && !!getActiveApiKey() ? 'live' : 'mock';
 }
 export function liveRequestedWithoutKey(): boolean {
@@ -319,6 +336,7 @@ const round = (n: number): number => Math.round(n * 1e6) / 1e6;
  *  In-flight reservations count against the caps, so parallel stage calls
  *  (Mayura+Bulbul, prefetch+turn) cannot race past a ceiling. */
 export function checkCaps(sessionId: string, estimatedInr: number): void {
+  if (keyPayer() === 'byok') return; // user's own credits: host INR caps don't apply
   rollDay();
   const s = (meterState.sessions.get(sessionId) ?? 0)
     + (meterState.reservedSessions.get(sessionId) ?? 0);
