@@ -53,8 +53,8 @@ export interface KhidkiCrow { x: number; y: number; scale: number; flap: number;
 export function khidkiCrowFlock(tSec: number, rw: number, rh: number): KhidkiCrow[] {
   const crows: KhidkiCrow[] = [];
   const rows = [
-    { yFrac: 0.16, speed: 52, spacing: 150, scale: 0.85, dir: 1 as const },
-    { yFrac: 0.3, speed: 34, spacing: 230, scale: 0.6, dir: 1 as const },
+    { yFrac: 0.16, speed: 52, spacing: 190, scale: 1.35, dir: 1 as const },
+    { yFrac: 0.3, speed: 34, spacing: 260, scale: 0.95, dir: 1 as const },
   ];
   for (const [ri, row] of rows.entries()) {
     const span = rw + row.spacing * 2;
