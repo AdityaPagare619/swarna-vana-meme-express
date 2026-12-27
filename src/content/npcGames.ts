@@ -25,22 +25,32 @@ export interface JourneyObjective {
   npcMatch: string[];
   npcName: string;
   gameKind: MiniGameKind;
+  /** Stamp this objective earns (index into PlayerState.stamps); null = bonus, earns no stamp. */
+  stampIndex: 0 | 1 | 2 | null;
   shortTitle: string;
   actionLabel: string;
   rewardSummary: string;
 }
 
+/**
+ * Mini-game journey in STAMP order (chai=Stamp 1, tiffin=Stamp 2,
+ * tte=Stamp 3, card-duel=bonus). This list is a signpost only: the
+ * authoritative "next objective" is currentObjective(state) in
+ * src/game/quests.ts, derived from stamps — a stamp earned by dialogue
+ * (no mini-game) must still advance every HUD surface.
+ */
 export const JOURNEY_OBJECTIVES: readonly JourneyObjective[] = [
   {
-    id: 'step-1-card-duel',
+    id: 'step-1-chai-rush',
     stepNo: 1,
-    coach: 'S2',
-    npcMatch: ['card-squad', 'college-card-squad', 'card squad', 'squad'],
-    npcName: 'College Card Squad',
-    gameKind: 'card-duel',
-    shortTitle: 'Beat Card Squad (S2)',
-    actionLabel: 'Play Word-Patta Duel',
-    rewardSummary: 'Deck Charge + ₹20 + Squad Respect',
+    coach: 'AISLE',
+    npcMatch: ['chai-wallah', 'chai wallah', 'kaapi annan', 'chai', 'hawker'],
+    npcName: 'Chai Wallah',
+    gameKind: 'chai-rush',
+    stampIndex: 0,
+    shortTitle: 'Stamp 1 · Hawker Fluency — Chai Rush (S2/PC)',
+    actionLabel: 'Order & Haggle',
+    rewardSummary: 'Stamp 1: Hawker Fluency + ₹10 discount',
   },
   {
     id: 'step-2-tiffin',
@@ -49,31 +59,34 @@ export const JOURNEY_OBJECTIVES: readonly JourneyObjective[] = [
     npcMatch: ['ajji', 'paatti', 'tiffin-sharing aunty', 'snack-aunty'],
     npcName: 'Ajji',
     gameKind: 'tiffin',
-    shortTitle: "Ajji's Tiffin Feast (B2)",
+    stampIndex: 1,
+    shortTitle: "Stamp 2 · Coach Diplomacy — Ajji's Tiffin (B2)",
     actionLabel: 'Play Tiffin Feast',
-    rewardSummary: 'Warmth Heart + Brass Pickle Clue',
+    rewardSummary: 'Stamp 2: Coach Diplomacy + Warmth Heart + Brass Pickle Clue',
   },
   {
-    id: 'step-3-chai-rush',
+    id: 'step-3-tte-check',
     stepNo: 3,
-    coach: 'AISLE',
-    npcMatch: ['chai-wallah', 'chai wallah', 'kaapi annan', 'chai', 'hawker'],
-    npcName: 'Chai Wallah',
-    gameKind: 'chai-rush',
-    shortTitle: 'Chai Rush Haggle (Aisle)',
-    actionLabel: 'Order & Haggle',
-    rewardSummary: 'Stamp 1: Hawker Fluency + ₹10 discount',
-  },
-  {
-    id: 'step-4-tte-check',
-    stepNo: 4,
     coach: 'PC',
     npcMatch: ['tte', 'ticket examiner', 'ticket'],
     npcName: 'TTE',
     gameKind: 'tte-check',
-    shortTitle: 'TTE Ticket Stamp (PC)',
+    stampIndex: 2,
+    shortTitle: 'Stamp 3 · TTE Check / Platform Specialty (PC)',
     actionLabel: 'Pass 3-Gate Check',
     rewardSummary: 'Stamp 3: Verified Traveler!',
+  },
+  {
+    id: 'step-4-card-duel',
+    stepNo: 4,
+    coach: 'S2',
+    npcMatch: ['card-squad', 'college-card-squad', 'card squad', 'squad'],
+    npcName: 'College Card Squad',
+    gameKind: 'card-duel',
+    stampIndex: null,
+    shortTitle: 'Bonus · Beat Card Squad (S2) — no stamp',
+    actionLabel: 'Play Word-Patta Duel',
+    rewardSummary: 'Deck Charge + ₹20 + Squad Respect',
   },
 ] as const;
 

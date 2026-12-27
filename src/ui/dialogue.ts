@@ -9,6 +9,14 @@ import type { LangCode, Phrase } from '../../shared/contracts';
 import { MicCapture, MicError } from '../audio/mic';
 import { sarvamAuthHeaders } from './byok';
 import { scenarioForGuest } from '../content/culturalScenarios';
+import {
+  authoredChunksFor,
+  buildThreeLayerGloss,
+  legacyStageBlurb,
+  ladderLabelForWordStage,
+  ladderStageForWordStage,
+  verifyGlossAlignment,
+} from '../game/phraseLadder';
 
 const STYLE_ID = 'sve-dialogue-styles';
 const solvedPuzzles = new Set<string>();
@@ -82,6 +90,12 @@ export interface DialogueHistoryEntry {
   speakerUsed?: string;
   reviewWords?: string[];
   transcribeProduct?: 'dictate' | 'saaras';
+  /**
+   * Scaffold stamped at entry creation from the phrase's ladder record
+   * (phraseLadder hook spec). Rendered as-is forever — old cards never
+   * retroactively fade when the focus word advances (critic S3).
+   */
+  scaffold?: 0 | 1 | 2 | 3;
 }
 
 export interface TwinModalOptions {
@@ -110,18 +124,23 @@ const HINT_TIERS: Record<1 | 2 | 3 | 4, { label: string; title: string }> = {
   4: { label: 'L4 Cold Recall', title: 'Dominoes tucked behind a lifeline — try saying or typing it yourself' },
 };
 
-const MASTERY_BADGES: Record<WordMasteryStage, { label: string; cls: string }> = {
-  seen: { label: 'Seen', cls: 'sve-stage--seen' },
-  tried: { label: 'Tried', cls: 'sve-stage--tried' },
-  spoken: { label: 'Spoken', cls: 'sve-stage--spoken' },
-  owned: { label: '★ Owned', cls: 'sve-stage--owned' },
+const STAGE_BADGE_CLS: Record<WordMasteryStage, string> = {
+  seen: 'sve-stage--seen',
+  tried: 'sve-stage--tried',
+  spoken: 'sve-stage--spoken',
+  owned: 'sve-stage--owned',
 };
 
+/**
+ * Phrase-ladder badge (Heard → … → Carried → Kept). Legacy stage data maps
+ * conservatively: 'owned' reads Carried, never Kept — Kept is only earned by
+ * later-day cold recall, which the old stages never recorded. No "mastered".
+ */
 function renderStageBadge(stage: WordMasteryStage | undefined): string {
-  if (!stage) return '';
-  const meta = MASTERY_BADGES[stage];
-  if (!meta) return '';
-  return `<span class="sve-stage-chip ${meta.cls}" data-sve-stage="${stage}">${meta.label}</span>`;
+  if (!stage || !STAGE_BADGE_CLS[stage]) return '';
+  const ladder = ladderStageForWordStage(stage);
+  const label = `${stage === 'owned' ? '★ ' : ''}${ladderLabelForWordStage(stage)}`;
+  return `<span class="sve-stage-chip ${STAGE_BADGE_CLS[stage]}" data-sve-stage="${stage}" data-sve-ladder="${ladder}" title="${esc(legacyStageBlurb(stage))}">${label}</span>`;
 }
 
 const REACTION_LABELS: Record<string, string> = {
@@ -238,6 +257,8 @@ function injectStyles(): void {
 .sve-lesson-row{display:flex;gap:7px;align-items:flex-start}
 .sve-lesson-label{font-size:.66rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8a621c;white-space:nowrap;margin-top:2px}
 .sve-lesson-hook{background:rgba(201,62,22,.07);border-left:3px solid #c0391f;border-radius:0 8px 8px 0;padding:5px 9px;color:#3d2417}
+.sve-gloss-gist{font-size:.88rem;font-weight:600;color:#16283c}
+.sve-gloss-cut{font-size:.76rem;font-style:italic;color:#5d6b78;border:1px dashed #c4b28a;border-radius:8px;padding:5px 9px;background:rgba(255,250,240,.7)}
 
 /* Gentle Recast Strip ("Better way to say it") */
 .sve-recast{background:linear-gradient(90deg,#edf6ee,#f5fbf6);border:1.5px solid #6ea878;border-radius:11px;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
@@ -545,14 +566,36 @@ export interface DialogueRenderOptions {
   onClose: () => void;
 }
 
-function renderLessonHtml(
+/**
+ * Micro-lesson card with the three-layer gloss (gist / chunk meaning /
+ * use-note). Chunk chips render ONLY when structurally aligned with the
+ * native sentence they explain (phraseLadder.verifyGlossAlignment —
+ * alignment, not semantic verification, critic S5); unaligned word-by-word
+ * gloss — shifted zip, canonical-lesson mismatch, partial coverage — is
+ * cut, never guessed. Authored judge-path chunks fill in when the supplied
+ * breakdown is cut/absent. At scaffold 0 the card is truly cold: no gist,
+ * chunks, use-note, grammar, challenge, hook, or cut note (S3).
+ */
+export function renderLessonHtml(
   lesson: TeachingLesson,
   audioUrl: string | undefined,
   slowAudioUrl: string | undefined,
   idx: number,
   isLatest: boolean,
+  line?: { native?: string; gloss?: string; phonetic?: string },
+  scaffold: 0 | 1 | 2 | 3 = 3,
+  opts?: { showCutNote?: boolean },
 ): string {
-  const chips = (lesson.breakdown ?? [])
+  const gloss = buildThreeLayerGloss({
+    native: line?.native ?? '',
+    gist: line?.gloss,
+    phonetic: line?.phonetic,
+    chunks: lesson.breakdown ?? [],
+    useNote: lesson.registerNote,
+    scaffold,
+  });
+  const cold = scaffold === 0;
+  const chips = (gloss.chunks ?? [])
     .map(
       (b) => `
       <span class="sve-morpheme">
@@ -570,24 +613,26 @@ function renderLessonHtml(
         <span>${isLatest ? '▴' : '▾'}</span>
       </summary>
       <div class="sve-lesson-body">
+        ${gloss.gist ? `<div class="sve-lesson-row"><span class="sve-lesson-label">Gist</span><span class="sve-gloss-gist">${esc(gloss.gist)}</span></div>` : ''}
         ${chips ? `<div class="sve-morphemes">${chips}</div>` : ''}
+        ${!gloss.chunkAligned && scaffold === 3 && opts?.showCutNote !== false && (lesson.breakdown?.length ?? 0) > 0 ? `<div class="sve-gloss-cut">Word-by-word for this line isn't checked yet, so we won't guess it — gist and use-note only.</div>` : ''}
         ${
-          lesson.grammarTip
+          !cold && lesson.grammarTip
             ? `<div class="sve-lesson-row"><span class="sve-lesson-label">Grammar</span><span>${esc(lesson.grammarTip)}</span></div>`
             : ''
         }
         ${
-          lesson.registerNote
-            ? `<div class="sve-lesson-row"><span class="sve-lesson-label">Register</span><span>${esc(lesson.registerNote)}</span></div>`
+          gloss.useNote
+            ? `<div class="sve-lesson-row"><span class="sve-lesson-label">Use it</span><span>${esc(gloss.useNote)}</span></div>`
             : ''
         }
         ${
-          lesson.culturalHook
+          !cold && lesson.culturalHook
             ? `<div class="sve-lesson-hook">🎬 ${esc(lesson.culturalHook)}</div>`
             : ''
         }
         ${
-          lesson.challengePrompt
+          !cold && lesson.challengePrompt
             ? `<div class="sve-lesson-row"><span class="sve-lesson-label">Try it</span><span>${esc(lesson.challengePrompt)}${lesson.challengeAnswerHint ? ` <em>(${esc(lesson.challengeAnswerHint)})</em>` : ''}</span></div>`
             : ''
         }
@@ -600,9 +645,9 @@ function renderLessonHtml(
             : ''
         }
         ${
-          lesson.breakdown.length >= 2
+          gloss.chunks && gloss.chunks.length >= 2
             ? (() => {
-                const ordered = lesson.breakdown;
+                const ordered = gloss.chunks;
                 const pkey = `${idx}:${ordered.map((x) => x.token).join('|')}`;
                 const shuffled = ordered
                   .map((item, oi) => ({ item, oi, key: (oi * 7 + idx * 3 + 5) % 13 }))
@@ -724,6 +769,15 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
     }
     return -1;
   })();
+
+  // First card whose supplied breakdown is cut (and no authored chunks save
+  // it) carries the cut note; later cards stay silent (critic S6).
+  const firstCutNoteIdx = history.findIndex((h) => {
+    if (h.role !== 'npc' || !h.lesson || (h.lesson.breakdown?.length ?? 0) === 0) return false;
+    const check = (chunks: typeof h.lesson.breakdown) =>
+      verifyGlossAlignment({ native: h.native ?? '', gist: h.gloss, phonetic: h.phonetic, chunks }).aligned;
+    return !check(h.lesson.breakdown) && !(authoredChunksFor(h.native) && check(authoredChunksFor(h.native)!));
+  });
 
   const openerInHistory = history.some(
     (h) => h.role === 'npc' && ((h.native && h.native === phrase.native) || h.text.includes(phrase.native)),
@@ -848,7 +902,16 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                     <button type="button" class="sve-btn sve-echo-btn" data-sve-echo="${esc(h.recast.tryEcho || h.recast.betterNative)}" ${thinking ? 'disabled' : ''}>Echo It!</button>
                   </div>` : ''}
                 ${h.evaluation ? renderEvalPulse(h.evaluation) : ''}
-                ${h.lesson ? renderLessonHtml(h.lesson, h.audioUrl, h.slowAudioUrl, idx, isLatest) : ''}
+                ${h.lesson ? renderLessonHtml(
+                  h.lesson, h.audioUrl, h.slowAudioUrl, idx, isLatest,
+                  { native: h.native, gloss: h.gloss, phonetic: h.phonetic },
+                  // Per-record scaffold stamped at creation; unstamped legacy
+                  // entries never fade retroactively (old cards stay full)
+                  // and hint-derived scaffold caps at 1 — legacy 'owned' /
+                  // halt-scene L4 is not cold recall proof (critic S3).
+                  h.scaffold ?? (isLatest ? (Math.max(1, 4 - hintLevel) as 1 | 2 | 3) : 3),
+                  { showCutNote: idx === firstCutNoteIdx },
+                ) : ''}
               </div>`;
             })
             .join('')}
@@ -1241,7 +1304,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
             <h2 id="sve-twin-title">Your Native Twin</h2>
             <button type="button" class="sve-close" data-sve-close aria-label="Close Native Twin">✕</button>
           </div>
-          <p>With your explicit permission, your Native Twin clones a short sample of your voice and speaks your mastered train phrases back in <strong>${esc(cfg.lang)}</strong>.</p>
+          <p>With your explicit permission, your Native Twin clones a short sample of your voice and speaks back the train phrases you have carried with you in <strong>${esc(cfg.lang)}</strong>.</p>
           <p>
             <span class="sve-mock-label${cfg.liveMode ? ' sve-mock-label--live' : ''}">
               ${

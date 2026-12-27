@@ -574,15 +574,16 @@ function formatDetectedMix(codeMix: CodeMix): string[] {
   );
 }
 
-function buildBreakdown(native: string, phonetic: string, gloss: string): LessonBreakdownItem[] {
-  const nToks = native.trim().split(/\s+/).filter(Boolean).slice(0, 6);
-  const pToks = phonetic.trim().split(/\s+/).filter(Boolean);
-  const gToks = gloss.replace(/\(Listen for:.*?\)/i, '').trim().split(/\s+/).filter(Boolean);
-  return nToks.map((token, i) => ({
-    token,
-    phonetic: pToks[i] ?? '',
-    meaning: gToks[i] ?? (i === 0 ? gloss.slice(0, 32) : ''),
-  }));
+function buildBreakdown(_native: string, _phonetic: string, _gloss: string): LessonBreakdownItem[] {
+  // Killed at source (critic S1): this used to zip native token i with
+  // English gloss word i, which in SOV languages teaches shifted/wrong
+  // meanings by construction — and the client guard leaked 17/200 real
+  // phrases. No mechanical word-by-word gloss is generated anymore.
+  // Chunk gloss comes only from authored, alignment-checked data
+  // (phraseLadder authored registry / canonical lessons / relay chunks);
+  // until authored chunks exist for a line, the breakdown is empty and
+  // the card carries gist + use-note. Cut, never guess (§6).
+  return [];
 }
 
 interface PedagogyExtras {

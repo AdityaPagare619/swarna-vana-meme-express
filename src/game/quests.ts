@@ -188,14 +188,80 @@ export function currentQuest(state: PlayerState): Quest | null {
   return QUESTS.find((q) => !state.stamps[q.stamp]) ?? null;
 }
 
+/**
+ * Stamp titles in stamp order — the ONLY copy. Ticket, HUD pill, notebook
+ * and toasts must all render these (via currentObjective below), never a
+ * locally re-typed label, or the surfaces drift apart (playtest defect:
+ * HUD objective vs ticket stamp disagreed).
+ */
+export const STAMP_TITLES: readonly string[] = QUESTS.map((q) => q.title);
+
+export interface CurrentObjective {
+  complete: boolean;
+  /** Index into PlayerState.stamps, or null when complete. */
+  stampIndex: number | null;
+  stampTitle: string | null;
+  /** QUESTS step id ('order' | 'negotiate' | 'dilemma' | 'tte'), or null. */
+  stepId: string | null;
+  stepLabel: string;
+  coaches: CoachId[];
+  hint: string;
+  stampsDone: number;
+  stampsTotal: number;
+  /** Canonical one-line label every surface renders verbatim. */
+  label: string;
+}
+
+/**
+ * SINGLE SOURCE OF TRUTH for "what do I do next".
+ *
+ * Derived ONLY from state.stamps + state.questStage — the same state the
+ * ticket stamps render from — so HUD pill, ticket, Sarvi hint, notebook
+ * and questText can never disagree. Mini-game completion sets (e.g. a
+ * localStorage objective list) are NOT an input: a stamp earned by plain
+ * dialogue advances the objective exactly like one earned by mini-game.
+ */
+export function currentObjective(state: PlayerState): CurrentObjective {
+  const stampsDone = stampsEarned(state);
+  const base = { stampsDone, stampsTotal: STAMP_COUNT };
+  if (isJourneyComplete(state)) {
+    return {
+      ...base, complete: true, stampIndex: null, stampTitle: null,
+      stepId: null, stepLabel: 'Journey complete', coaches: [],
+      hint: 'Three stamps, one golden ticket. The train is yours now.',
+      label: `All ${STAMP_COUNT} stamps complete — keep riding ∞`,
+    };
+  }
+  const quest = currentQuest(state)!;
+  const f = state.questStage;
+  // First unfinished step of the first unearned stamp. Stamp 3 is anyStep:
+  // its first step stands for both paths until either lands the stamp.
+  const stepDone: Record<string, boolean> = {
+    order: Boolean(f & QUEST_FLAGS.ordered),
+    negotiate: Boolean(f & QUEST_FLAGS.negotiated),
+    dilemma: Boolean(f & QUEST_FLAGS.dilemma),
+    tte: Boolean(f & QUEST_FLAGS.tteOrHalt),
+    'halt-buy': Boolean(f & QUEST_FLAGS.tteOrHalt),
+  };
+  const step = quest.steps.find((s) => !stepDone[s.id]) ?? quest.steps[0];
+  const hint =
+    step.id === 'order'
+      ? 'Wander to S2 Sleeper or the Pantry Car and order something from a hawker.'
+      : step.id === 'negotiate'
+        ? 'Now bargain a little — a smile and a number go a long way in S2 or PC.'
+        : step.id === 'dilemma'
+          ? 'Settle into B2 and listen to the family coach; someone there needs your words.'
+          : 'Keep your ticket ready for the TTE — or save your dash for the platform halt specialty.';
+  return {
+    ...base, complete: false, stampIndex: quest.stamp, stampTitle: quest.title,
+    stepId: step.id, stepLabel: step.label, coaches: step.coaches, hint,
+    label: `Stamp ${quest.stamp + 1}/${STAMP_COUNT} · ${quest.title} — ${step.label}`,
+  };
+}
+
 /** One warm line pointing at the next thing to try. Never scolding. */
 export function nextHint(state: PlayerState): string {
-  const f = state.questStage;
-  if (isJourneyComplete(state)) return 'Three stamps, one golden ticket. The train is yours now.';
-  if (!(f & QUEST_FLAGS.ordered)) return 'Wander to S2 Sleeper or the Pantry Car and order something from a hawker.';
-  if (!(f & QUEST_FLAGS.negotiated)) return 'Now bargain a little — a smile and a number go a long way in S2 or PC.';
-  if (!(f & QUEST_FLAGS.dilemma)) return 'Settle into B2 and listen to the family coach; someone there needs your words.';
-  return 'Keep your ticket ready for the TTE — or save your dash for the platform halt specialty.';
+  return currentObjective(state).hint;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +328,7 @@ function tryMaster(state: PlayerState, word: string | WordClip, events: string[]
     return false;
   }
   entry.mastered = true;
-  events.push(`[mastered] ${key} (${entry.phonetic}) — ${entry.gloss}. Mastered: brass-gold forever.`);
+  events.push(`[mastered] ${key} (${entry.phonetic}) — ${entry.gloss}. Brass-gold: carried, not kept — bring it back on another day to keep it.`);
   return true;
 }
 

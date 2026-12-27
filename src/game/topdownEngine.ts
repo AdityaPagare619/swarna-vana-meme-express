@@ -332,6 +332,7 @@ export class TopDownGame {
   }
 
   public start(): void {
+    if (this.paused) return;
     if (this.rafId !== null || this.destroyed) return;
 
     this.canvas.style.touchAction = 'manipulation';

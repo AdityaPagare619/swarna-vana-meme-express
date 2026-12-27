@@ -15,6 +15,7 @@ import {
   type MemeLegendDef,
 } from '../content/memeCast';
 import { buildTrainAddaPack, GEMINI_MUSIC_PROMPTS } from '../content/trainGames';
+import { verifyGlossAlignment } from '../game/phraseLadder';
 
 export type AddaTab = 'meme-battle' | 'antakshari' | 'memes' | 'sanskari' | 'twisters' | 'music';
 
@@ -195,6 +196,12 @@ export function renderAddaArcade(
             </div>
           </div>
 
+          ${verifyGlossAlignment({
+            native: m.catchphraseNative,
+            gist: m.catchphraseGloss,
+            phonetic: m.catchphrasePhonetic,
+            chunks: m.wordByWord.map((w) => ({ token: w.native, phonetic: w.roman, meaning: w.literal })),
+          }).aligned ? `
           <div class="sve-meme-xray">
             <span class="sve-meme-xray-label">🔬 WORD-BY-WORD X-RAY <small>(tap any word to hear)</small></span>
             <div class="sve-meme-xray-row">
@@ -209,7 +216,11 @@ export function renderAddaArcade(
                 )
                 .join('')}
             </div>
-          </div>
+          </div>` : `
+          <div class="sve-meme-xray">
+            <span class="sve-meme-xray-label">🔬 WORD-BY-WORD X-RAY</span>
+            <div class="sve-adda-gloss">Word-by-word for this line isn't checked yet, so we won't guess it — the whole-line meaning above is the honest one.</div>
+          </div>`}
 
           ${memeShowKo ? `
             <div class="sve-meme-ko-card">

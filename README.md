@@ -1,179 +1,108 @@
 <div align="center">
 
-# 🚂 12904 · Swarna Vana Express
-### *Learn 11 Indian languages by riding the train — not tapping silent flashcards.*
+# 🚂 Swarna Vana Express — *Adhuri Baat*
+### *The Unfinished Conversation*
 
-[![Live Demo](https://img.shields.io/badge/LIVE_DEMO-swarna--meme--express.vercel.app-c0391f?style=for-the-badge)](https://swarna-meme-express.vercel.app)
+**Amit boards the train carrying a voicemail from his Nani that he cannot understand; every passenger is carrying one unsaid thing to someone they won't say it to directly — and Amit, the only one who can move freely between coaches and languages, must carry those sentences across, in the right language and the right tone, before their owners alight. Carrying other people's sentences is how he learns to hear hers.**
+
+[![Play](https://img.shields.io/badge/PLAY-swarna--meme--express.vercel.app-c0391f?style=for-the-badge)](https://swarna-meme-express.vercel.app)
 [![Sarvam Hackathon](https://img.shields.io/badge/SARVAM_HACKATHON-Track_04_·_Learn_a_New_Skill-16283c?style=for-the-badge)](https://www.sarvam.ai/year-end-hackathon)
-[![11 Languages](https://img.shields.io/badge/11_Indian_Languages-Zero_Politics-2e6b34?style=for-the-badge)](#languages--routes)
-[![8 Sarvam APIs](https://img.shields.io/badge/Powered_By-8_Sarvam_AI_APIs-d99e26?style=for-the-badge)](#what-sarvam-ai-does-on-every-turn)
 
-<br />
+*Don't study a language. Travel in it.*
 
-<img src="public/readme/hero_demo.gif" alt="Swarna Vana Express — animated preview of opening film, cosmic junction board, Khidki musical window, Sarvi script school, and Meme Legends" width="760" />
-
-<br />
-
-*No signup. No streak guilt. You step onto an Indian express train, talk to hilarious passengers in real time, slide open the window to a song, and walk off speaking their language.*
+<img src="public/readme/hero_demo.gif" alt="The Swarna Vana Express train world — coaches, passengers, musical window" width="720" />
 
 </div>
 
 ---
 
-## 💡 What Is This? (In Plain English)
+## Why a train, why a sentence
 
-Most language apps bore people out in **7 days** because memorizing *"The apple is red"* in silence has zero soul.
+Most language apps teach you words in silence, alone, against a streak. India doesn't work like that. On an Indian train, language is *social*: the same request said to a chai wallah, an ajji, and a nine-year-old are three different sentences — kinship term, pronoun, softener, joke. Get the words right and the tone wrong and the compartment goes cold. Get both right and it exhales.
 
-**Swarna Vana Express** puts you inside a living, bustling **Indian express train** where **every coach teaches a different layer of a new language**:
+*Adhuri Baat* (अधूरी बात — "the unfinished conversation") makes that the game. There are no flashcards and no streak. There are people who cannot say a thing directly — pride, age, two years of silence — and a boy who can walk between coaches. You listen to the indirect confession (reading it *is* the gameplay), learn the exact sentence **and its register**, carry it across, survive the reaction, and bring the reply back. If the station arrives first, the sentence doesn't fail you. It becomes an *adhuri baat* — unfinished, waiting, and it returns on a later journey changed.
 
-- You start as **Amit**, watching a **53-second painted musical opening film** (*Har Dibbe Mein*).
-- You pick one of **10 Indian railway routes** (`Kannada, Tamil, Telugu, Marathi, Bengali, Malayalam, Gujarati, Punjabi, Odia, Hindi` — plus **Assamese** inside Coach D1 & Sarvi).
-- You walk down **5 illustrated coaches** (`A1 · B2 · S2 · D1 · PC` + a **60-second Platform Halt**), overhearing chatter through **fogged windows**, speaking aloud with **Push-to-Talk**, and earning **3 Journey Stamps** before the train arrives.
+Underneath it all: Nani's last voicemail, in a language Amit never learned, and a village he reaches on **25 January**. *"By 25 January, understand Nani's voice note. Then answer her yourself."*
 
-### 🧭 Golden Journey (How Learning Sticks)
+## ⏱️ The judge's five minutes
 
-Each route focuses on **8 anchor words** woven across **4 scenes** — `hawker`, `ajji`, `tte`, and `halt`:
+No signup. **No API key for the opening arc.** One session, start to stamp:
 
-- **4-Stage Mastery:** `seen → tried → spoken → owned` — words progress with use, never downgrade, and fade hint scaffolding as you gain confidence (full recall at `owned` and the `halt` rush).
-- **Real Recall, Zero Guilt:** Type in native script, Romanized spelling, or speak aloud with minor typo tolerance. Pure-English answers are gently rejected with a warm, playful misunderstanding repair instead of silently stamping progress, while **Sarvi** points to your next concise step.
-- **Persistent Practice:** Progressed words feed directly into the client-side **30-sec Chai Quiz** spaced-repetition deck (`src/game/spacedRepetition.ts`).
+| Time | What happens |
+|---|---|
+| **0:00–1:30** | **Cold open.** Black screen, a whistle, Nani's voicemail with only partial subtitles — *"Rafi ko bolna…"* Then Ajji hands you her sentence to carry to the chai wallah. You say it (type it, tap it together, or echo it), carry his answer back with the scaffolding faded, and earn the first stamp in Nana's diary. A complete mini-arc: voicemail → learn → carry → payoff → stamp. *Only after that* are you offered a language and, optionally, a key. |
+| **1:30–4:30** | Tap **💌 Adhuri Baat**. The authored relays live on the **Kannada Kaveri route** — one route deep rather than eleven routes shallow — so the game boards you there. **Relay 1, "The Bridge Counter" (~3 min):** Chinnu, 8, counting bridges for his sister, needs the window seat asked for *properly* from Basavaraju uncle, 62. Listen → Learn (the sentence in verified chunks, with its register note) → Carry it yourself → bring the reply back bent down to a child. Say it too formally ("sir") and the compartment goes cold; too familiar and it's cheeky; English alone doesn't carry. Every misfire is a repair conversation, never a fail screen. |
+| **4:30–5:00** | Open **📔 Diary**. Your carried sentences are in the ledger verbatim, with provenance — the stamp says *"once, with help"*, because that's what actually happened. One unfinished baat is left hanging on purpose: Ajji, next coach. |
 
----
+**Honest previews, labelled as previews.** Judges get one session; the game is built for return. So the diary offers **Day 2 / Day 7 / 25 January** as clearly-bannered simulated previews — *"This preview borrows the ending so you can see where the train is going; the real one waits for the real day."* They unlock only after you've really carried a sentence, they're built from your actual diary where possible, and nothing in them is stamped as earned. No fake retention, no seeded "mastery."
 
-## 🎨 Inside the Express
+## The relays (Kannada, authored)
 
-| 1. Pick Your Express | 2. Slide Open a Musical Window |
-|:---:|:---:|
-| <img src="public/images/departure_junction.jpg" alt="Swarna Vana × Sarvam × Saaras Cosmic Junction" width="410" /> | <img src="public/khidki/mr.jpg" alt="Khidki Mode — Sahyadri Ghats Marathi musical window" width="410" /> |
-| **Cosmic Junction Board:** Watch the live Sarvam Model Express steam past, hover any model chip, hit **`🔊 Hear`** on any route card to audition its real regional voice, or launch a **30-sec Chai Quiz** on saved words. | ***Khidki Mode* (6 Songs):** Drag the brass shutter down to reveal hand-painted scenery & live rain/mist/pollen. Tap any lyric word mid-song for slow audio, script decoding, cultural lore & custom *shayari*! |
+Three hand-written relays, escalating in what a sentence can cost:
 
-| 3. Crack Scripts Letter-by-Letter (*Sarvi*) | 4. Out-Banter 12 Zero-Politics Meme Legends |
-|:---:|:---:|
-| <img src="public/opening_seq/sarvi.jpg" alt="Sarvi Akshara-Shala script learning spread" width="410" /> | <img src="public/opening_seq/memes.jpg" alt="Coach D1 regional Meme Legends spread" width="410" /> |
-| ***Akshara-Shala* (`क → A`):** Press **`[K]`** anytime to break unfamiliar words down syllable-by-syllable across **11 Indic scripts** (including Assamese `ৰ`/`ৱ`), build puzzles, and quiz yourself. | **Coach D1 Adda:** *Binod, Babu Bhaiya, Land Kara De, Jalebi-Fafda, Adda Dada, Systumm, Contractor Nesamani, Brahmi, Mundu Hero, Peak Bengaluru, Bihu Buddy & Chicha* — Antakshari, banter battles & gossip badges! |
+1. **The Bridge Counter** — a child's bridge-count; ask an elder properly (kinship + softener, not "sir").
+2. **The Tamarind Is Right** — Kamala ajji, 74, two coaches from the son who hasn't called in two years. The apology lives in the tamarind she packed; adding the word "sorry" is the one way to break it. Some sentences must not gain words that were never given.
+3. **Two Owners, One Station** — two sentences, one alighting window. Carry one yourself and delegate the other — and the delegated outcome belongs to the delegate, recorded that way in the diary, stamp and all (none).
 
----
+The alight clock runs in train-minutes and moves only when Amit speaks — reading, thinking and typing cost nothing, and the game says so. Grading is a **deterministic register/intent check** (authored markers, native + romanised): the rules decide, the model only performs the reaction. A valid phrasing the checker doesn't know goes to a diegetic repair, never a dead end.
 
-## 🧠 What Sarvam AI Does on Every Turn
+Around the relays sits the wider train — 10 regional routes, walkable coaches, passengers to talk to, a musical window (*Khidki*), a script school (*Sarvi*), an adda of meme legends. Depth is signposted by characters in dialogue, not hidden buttons; the relays are the spine, the train is the world they happen in.
 
-This isn't one small chatbot call taped onto a game — **Sarvam AI is the heartbeat of every passenger, window, song, and voice**:
+## How you learn (and how we don't lie about it)
 
-```mermaid
-flowchart LR
-    U["🎙 You Speak or Type<br/>(Hold Space / Domino)"] --> S["Saaras v4 / Dictate v1<br/>Hears Hinglish & accents"]
-    S --> E["EmbeddingGemma-2<br/>Recalls words you learned"]
-    E --> P["Sarvam Prism<br/>Judges tone, humor & respect"]
-    P --> L["Sarvam 105B<br/>Thinks & speaks in character"]
-    L --> M["Mayura v1<br/>Glosses across 11 scripts"]
-    L --> B["Bulbul v4 Flash<br/>Speaks with 83 NPC voices"]
-    B --> O["Head Badge + Flight Log<br/>Live latency & speaker proof"]
-```
+- **Borrow → Bend → Carry.** Phrases move Heard → Recognised → Borrowed → Bent → Used → Carried → Kept — and *Kept* only on a later day. Nothing is "mastered" in one sitting; we removed that word.
+- **Verified gloss, or none.** Every taught phrase carries three layers — gist, chunk-by-chunk meaning, use-note ("fine with a vendor; for an elder, add the respectful form") — and chunks are mechanically tested to concatenate to the phrase, so a gloss can never drift from its words.
+- **Register is the curriculum.** ನೀವು vs ನೀನು, ಅಣ್ಣಾ/ಅಜ್ಜಿ kinship vs ಸಾರ್ distance. The pronoun drop, when a regular earns it, is the level-up animation.
+- **The diary is the proof.** Relay ledger, can-do stamps linked to the scenes that earned them, "what they remember" visible and editable. No stamp is ever removed; no streak ever reproaches you. *The dead never express disappointment; only the living express need.*
 
-### Proof Right Inside the Game (Built for Judges!)
-- **Head-Level Sarvam Badges & `[X]` X-Ray Mode:** Hover or talk to any passenger to see the exact `bulbul:v4-flash` speaker persona above their head (e.g., `ishita_hi_devotional`, `sunny_hi_reels`). Press **`[X]`** to reveal *every* NPC's live model, voice ID, pace/pitch, and latency across the whole coach!
-- **Live Sarvam Flight Recorder (`📡`):** Click the bottom-right pill to watch every real API call stream in with latency (`ms`), `LIVE / CACHE` badge, speaker ID, and session credit spend.
-- **Voice Style Playground (`🎛`) & Coach Audio Drama (`🎭`):** Swap any passenger across verified `bulbul:v4-flash` voices live, adjust pace & pitch, or play a **3-speaker stereo mini-drama** straight down the coach.
-- **60-Second Guided Tour:** A gentle 3-beat bar (*Talk `[E]` → Open Window `🪟` → Speak `[Space]`*) guides first-time players to a full voice-powered "aha" loop in under a minute.
-- **Pronunciation Match + `0.7×` Slow Loop:** Every voice reply compares *what Saaras/Dictate heard* word-by-word against the target phrase, lets you replay at `0.7×` slow speed, and re-try instantly.
-- **Daily Return Ticket (`☕ 30-sec Chai Quiz`) & Souvenir PNG Postcard (`🖼️`):** Fog-wiped words schedule into spaced repetition right on the Departure Board, and you can export a stamped PNG postcard with your clipped words & 8-API Sarvam seal!
+## What Sarvam carries
 
-<details>
-<summary><b>🔬 Full Technical Matrix — All 8 Sarvam AI APIs Wired in Code</b></summary>
+Sarvam isn't a chatbot taped onto a game — code-mixing, register, script and voice identity are the mechanic, and each model has a diegetic job:
 
-| # | Official Sarvam Product | Model / Endpoint | Exact Role in `swarna-vana-meme-express` |
-|---|---|---|---|
-| 1 | **Sarvam 105B** | `sarvam-105b-conversations` · `POST /v2/chat/completions` | 40 living NPC minds with memory & gossip graph, ambient coach banter, `khidki_explain` cultural deep-dives & `khidki_verse` 2-line *shayari* |
-| 2 | **Saaras** | `saaras:v4` · `POST /speech-to-text` | Push-to-talk (`Hold Space`) codemix STT + **Khidki Sing-Along Cloze** voice answers with up to 50 keyterms |
-| 3 | **Bulbul** | `bulbul:v4-flash` · `POST /text-to-speech` | **83 mapped NPC voice personas** selected from Sarvam's live **263-speaker** catalog, plus `0.7×` slow replays, route auditions, Voice Lab & stereo Coach Drama |
-| 4 | **Sarvam Prism** | `sarvam-prism` · `POST /v2/systemone` | Ultra-fast referee scoring politeness, register (`respect / adda / jugaad`), humor & Rhyme Clash outcomes |
-| 5 | **Mayura / Translate** | `mayura:v1` · `POST /translate` | Cross-script translation & contextual zero-spoiler fog glosses across 11 Indian languages |
-| 6 | **Dictate** | `POST /v2/dictate` | Hawker/order speech cleanup with custom vocabulary terms (surfaces live **`🎙 Dictate`** receipt pill!) |
-| 7 | **Token Factory (Embeddings)** | `embeddinggemma-2` · `POST /v2/embeddings` | Semantic spaced-repetition recall weaving previously learned words naturally back into NPC turns (surfaces live **`🧠 EmbedGemma`** receipt pill!) |
-| 8 | **Voice Cloning (IVC)** | `/voices/create`, `/voices/clone` | Optional consent-gated **Native Twin** playback inside `☰ Tools` with delete support |
+- **Sarvam 105B (Conversations)** — the passengers' minds inside the authored intent graph: ambient coach banter, in-character replies, cultural deep-dives at the window. It improvises the surface; it never decides whether you passed.
+- **Bulbul v4 Flash** — the cast's voices: dozens of mapped speaker personas across languages and styles, pace/pitch per character, slow replays for shadowing. Register you can *hear*.
+- **Saaras v4** — hears you speak the way India speaks: codemixed, romanised, mid-sentence language switches treated as valid play, with the transcript shown back as honest evidence of what was heard.
+- **Mayura** — the register and script engine: translation across Indic scripts and formality modes, powering glosses and the Roman → native-script ladder as scaffolding fades.
+- **Prism** — the invisible examiner: fast calibrated judgments of tone, politeness and humour around free conversation (the authored relays themselves are graded deterministically, above).
 
-</details>
+Dictate (speech cleanup with custom vocabulary), embeddings (NPCs recalling what you learned) and consent-gated voice cloning round out the pantry conversations. There is no pronunciation/accent score — Sarvam doesn't offer one, so we don't claim one; meaning and register are what's judged.
 
----
+## 🔑 Your key, asked only after the aha
 
-## ⚡ Try It in 60 Seconds (Judge Quickstart)
+The cold open and the authored relays are **zero-key by construction** — scripted, deterministic, playable start to finish with no key and no mic. A Sarvam key unlocks the living train: spoken conversation, NPC voices, free banter.
 
-1. **Open** 👉 **[https://swarna-meme-express.vercel.app](https://swarna-meme-express.vercel.app)**
-2. **Watch or Skip** the 53-second painted opening film, then click **`🔑 API Key`** and paste your Sarvam key from [indus.sarvam.ai/key-management](https://indus.sarvam.ai/key-management). *(Strict BYOK: your key stays in your browser's `sessionStorage`, travels only in `X-Sarvam-Api-Key`, and is never stored or logged on the server.)*
-3. **Click `🔊 Hear`** on any route card, then board the train:
-   - **`WASD` / Arrows** — Walk the 5 coaches *(on mobile/touch: **tap any floor spot** to walk there, or tap a passenger / Chai Wallah directly; keys or the virtual D-pad immediately cancel tap-to-walk)*
-   - **`[E]`** — Talk to any passenger *(or click them)*
-   - **`[F]`** — Flag the Chai Wallah
-   - **`Hold Space`** — Speak aloud via Saaras / Dictate
-   - **`[M]`** — Conductor's Quest Notebook, Achievements & Live Mini-Map
-   - **`[K]`** — Sarvi (`क → A`) script decoder
-   - **`[X]`** — **Judge X-Ray Mode** *(see live Sarvam models & Bulbul speakers over every head!)*
-   - **`☰ Tools`** — Flight Recorder, Coach Drama, Voice Lab, Chai Quiz & Postcard PNG
+When you do add one, it's **strict BYOK**: the key lives only in your browser's `sessionStorage`, travels only in the `X-Sarvam-Api-Key` header to `/api/turn`, and is never stored or logged on the server. Get one at [indus.sarvam.ai/key-management](https://indus.sarvam.ai/key-management). Removing it never ejects you from the train.
 
----
-
-## 🗺️ Languages & Routes
-
-10 full regional train routes + Assamese heritage companion (**11 Indian scripts total**):
-
-| Language | Express | Route | Language | Express | Route |
-|---|---|---|---|---|---|
-| **Kannada** (`ಕನ್ನಡ`) | 16222 Kaveri | Bengaluru → Mysuru | **Malayalam** (`മലയാളം`) | 16629 Malabar | Kozhikode → Trivandrum |
-| **Tamil** (`தமிழ்`) | 22675 Cholan | Chennai → Thanjavur | **Telugu** (`తెలుగు`) | 12727 Godavari | Vijayawada → Hyderabad |
-| **Marathi** (`मराठी`) | 12124 Deccan Queen | Pune → Mumbai CSMT | **Gujarati** (`ગુજરાતી`) | 12933 Karnavati | Ahmedabad → Mumbai |
-| **Bengali** (`বাংলা`) | HWH-SGUJ Howrah Mail | Howrah → Siliguri | **Punjabi** (`ਪੰਜਾਬੀ`) | 12497 Shan-e-Punjab | Delhi → Amritsar |
-| **Hindi** (`हिन्दी`) | 12419 Gomti | Lucknow → Delhi | **Odia** (`ଓଡ଼ିଆ`) | 12821 Dhauli | Bhubaneswar → Puri |
-
-*Plus **Assamese (`অসমীয়া`)** with `ৰ`/`ৱ` script support in Sarvi & Bihu Buddy inside Coach D1, and **6 full-length original regional FM Radio tracks** (`HI · MR · PA · KN · TA · BN`) that auto-duck whenever someone speaks!*
-
----
-
-## 🎬 90-Second Demo Video Shot List
-
-| Timestamp | Show This | Highlights Rubric Criteria |
-|---|---|---|
-| `0:00–0:15` | Opening film (*Har Dibbe Mein*) → Cosmic Junction Board → click **`🔊 Hear`** on Marathi & Kannada cards | *Polish · Originality* |
-| `0:15–0:30` | Board train → hit **`[X]`** to light up live **Bulbul v4** voice badges over every passenger → click **`📡 Sarvam Live`** | *Sarvam depth* |
-| `0:30–0:50` | Walk to Ajji (`[E]`) → **Hold Space** to speak → show word-by-word match + **`🐢 0.7× Slow`** + **`🎛 Voice Lab`** speaker swap | *Does it work? · Usefulness* |
-| `0:50–1:10` | Open **🪟 Khidki Mode** → drag brass shutter → tap a Marathi lyric word (`Bulbul` + `Sarvi` + `105B` note) → custom *shayari* | *Originality · Sarvam depth* |
-| `1:10–1:30` | **🎭 Coach Drama** stereo banter → **`[M]`** Quest Notebook → **Download PNG Journey Postcard** | *Usefulness · Polish* |
-
----
-
-## 🛠️ Run Locally
+## ▶️ Run it
 
 ```bash
 git clone https://github.com/AdityaPagare619/swarna-vana-meme-express.git
 cd swarna-vana-meme-express
 npm install
-cp .env.example .env    # add SARVAM_API_KEY and SARVAM_MODE=live (or leave blank for ₹0 Mock Mode)
-npm run dev             # open http://127.0.0.1:5173
+npm run dev          # http://127.0.0.1:5173 — cold open plays with no key at all
 ```
 
-<details>
-<summary><b>🗂️ Clean Project Structure</b></summary>
+For live Sarvam locally, copy `.env.example` to `.env` and set `SARVAM_API_KEY` (never commit it); leave it blank for mock mode. `npm test` runs the suite (relay checker, gloss alignment, diary honesty, phrase ladder); `npm run build` type-checks and builds.
 
-```text
-api/turn.ts               # Serverless API & strict BYOK gate (Node ESM)
-server/                   # Orchestrator, 8 Sarvam adapters, gossip graph, register coach
-shared/contracts.ts       # Frozen TypeScript contracts across client & server
-src/game/                 # 5760px 5-coach top-down engine (with tap-to-walk), renderer,
-                          #   X-Ray badges, Golden Journey word mastery & SRS Chai Quiz
-src/ui/                   # Opening film, Junction board, Khidki, Sarvi, Adda, Voice Lab,
-                          #   Flight Recorder, Guided Tour, Quest Notebook & PNG Postcard
-src/audio/                # Spatial proximity voices, 6-station FM radio, mic & soundscape
-src/content/              # 10 routes, 6 Khidki song packs, 12 Meme Legends, 263-speaker catalog
-public/                   # 99 sprite files, opening_seq film/remix, khidki panoramas, radio MP3s
-```
+**Controls:** `WASD`/arrows or tap-to-walk · `[E]` talk · hold `Space` to speak (with key) · **💌** Adhuri Baat relays · **📔** Diary · `[K]` Sarvi script decoder · `[M]` quest notebook.
 
-> **Note on `server/learning.ts`:** Only `coachRegister` (per-coach politeness/register feedback) is currently imported by `server/orchestrator.ts` during live turns. The rest of `server/learning.ts` (`WordMemory`, SM-2-lite scheduler, `planWeave`, and curriculum coverage tracker) is pure standalone library code covered by unit tests (`tests/learning.test.ts`), not wired into the live turn loop yet; active client-side spaced repetition and Golden Journey progression live in `src/game/spacedRepetition.ts` and `src/game/wordMastery.ts`.
+## ✅ What to check
 
-</details>
+- [ ] First screen is the voicemail, not a menu, film, or key wall — and the first stamp lands inside ~90 seconds.
+- [ ] In Relay 1, try it three ways: with "sir" (cold), too familiar (cheeky), then kinship + softener (the compartment exhales). Try English-only: it doesn't carry, and the game told you so beforehand.
+- [ ] The return leg is checked too — you carry the reply back in words, not a click.
+- [ ] The diary stamp claims only *"once, with help"*, with your verbatim sentence and how it was produced (typed / chips / repairs).
+- [ ] Day 2 / Day 7 / 25 January are bannered as previews and award nothing.
+- [ ] Add a key *after* the cold open: talk to a passenger aloud and hear Bulbul answer in character; remove the key and nothing breaks.
+- [ ] Step away mid-relay: it becomes an adhuri baat that waits — no guilt, no streak, no disappointed ghost.
 
 ---
 
 <div align="center">
 
-Built with craft for **Track 04 (`#NewLearner` — Learn a New Skill)** at the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon) (Dec 25–30, 2026).  
-*Zero politics · Zero copyrighted lyrics · Strict client-side BYOK privacy.*
+Built for **Track 04 — Learn a New Skill** at the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon) (25–30 Dec 2026).
+*Zero politics · Zero copyrighted lyrics · Zero-key first ninety seconds.*
+
+**He's still waiting — and Amit still can't understand his Nani's last voicemail. By 25 January, he will.**
 
 </div>

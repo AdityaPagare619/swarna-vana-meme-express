@@ -142,7 +142,22 @@ const BY_ID: Record<string, CulturalScenario> = {
   },
 };
 
-export function scenarioForGuest(npcIdOrName: string): CulturalScenario | null {
+/**
+ * The authored nativeSuggestions are Kannada. Pass the route lang: on any
+ * other journey they are stripped rather than leaking Kannada into e.g.
+ * the Tamil train (language-purity law, src/content/purity.ts). Callers
+ * that omit lang keep the legacy Kannada suggestions.
+ */
+export function scenarioForGuest(npcIdOrName: string, lang?: string): CulturalScenario | null {
+  const found = scenarioByGuest(npcIdOrName);
+  if (!found || !lang || lang === 'kn-IN') return found;
+  return {
+    ...found,
+    choices: found.choices.map(({ nativeSuggestion: _drop, ...c }) => c) as CulturalScenario['choices'],
+  };
+}
+
+function scenarioByGuest(npcIdOrName: string): CulturalScenario | null {
   const key = npcIdOrName.toLowerCase();
   if (BY_ID[key]) return BY_ID[key];
   if (key.includes('ajji') || key.includes('grandmother')) return BY_ID.ajji;

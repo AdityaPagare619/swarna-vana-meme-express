@@ -3,6 +3,7 @@
 //   renderDepartureBoard(el, routes, onBoard)
 //   renderTicket(el, state, route)
 import { type CoachId, type LangCode, type PlayerState, type RoutePack } from '../../shared/contracts';
+import { createState, currentObjective, STAMP_TITLES } from '../game/quests';
 
 const TONGUES: { code: LangCode; label: string }[] = [
   { code: 'en-IN', label: 'English' }, { code: 'hi-IN', label: 'Hindi · हिन्दी' },
@@ -12,7 +13,9 @@ const TONGUES: { code: LangCode; label: string }[] = [
   { code: 'gu-IN', label: 'Gujarati · ગુજરાતી' }, { code: 'pa-IN', label: 'Punjabi · ਪੰਜਾਬੀ' },
   { code: 'od-IN', label: 'Odia · ଓଡ଼ିଆ' },
 ];
-const STAMP_LABELS = ['Hawker Fluency', 'Coach Diplomacy', 'TTE / Platform Halt'] as const;
+// Stamp names come from quests.ts (single source of truth) — never re-type
+// them here; a local copy is exactly how ticket vs HUD labels drifted.
+const STAMP_LABELS = STAMP_TITLES;
 
 const ROUTE_THUMB: Record<string, string> = {
   marathi: '/khidki/mr.jpg',
@@ -529,7 +532,8 @@ export function renderDepartureBoard(
       h('strong', undefined, `${selected.language} (${selected.nativeName})`),
     );
     tRow.append(tInfo);
-    ticket.append(tHead, tRow, stampSlots([false, false, false], false));
+    ticket.append(tHead, tRow, stampSlots([false, false, false], false),
+      h('p', 'sve-p-objective', `Next: ${currentObjective(createState(selected.id, tongue)).label}`));
     preview.append(ticket);
 
     boardBtn.replaceChildren(
@@ -573,7 +577,10 @@ export function renderTicket(el: HTMLElement, state: PlayerState, route: RoutePa
     h('strong', undefined, `${route.trainNo} · ${route.trainName}`),
     h('span', undefined, ` ${route.from} → ${route.to} · coach ${state.coach} · glosses in ${tongueLabel}`),
   );
-  ticket.append(head, routeLine, stampSlots(state.stamps, true));
+  const objective = currentObjective(state);
+  ticket.append(head, routeLine, stampSlots(state.stamps, true),
+    h('p', 'sve-p-objective', `Next: ${objective.label}`,
+      { 'data-objective': objective.stepId ?? 'complete' }));
 
   const wordsWrap = h('section', 'sve-p-words', undefined, { 'aria-label': 'Clipped words' });
   wordsWrap.append(h('h3', 'sve-p-eyebrow', `Clipped words · ${words.length}${mastered ? ` · ${mastered} mastered` : ''}`));
@@ -729,6 +736,7 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-p-stamp--punched{border:2px solid var(--sve-p-vermilion);color:var(--sve-p-vermilion);background:#c8431f14;transform:rotate(-2deg)}
 .sve-p-stamp--spring{animation:sve-p-stamp-spring .55s cubic-bezier(.2,1.6,.35,1) both;animation-delay:calc(var(--sve-p-i,0)*.14s)}
 @keyframes sve-p-stamp-spring{0%{transform:scale(2.1) rotate(6deg);opacity:0}55%{transform:scale(.92) rotate(-3deg);opacity:1}78%{transform:scale(1.05) rotate(-1.4deg)}100%{transform:scale(1) rotate(-2deg)}}
+.sve-p-objective{margin:8px 0 0;font-size:.74rem;font-weight:700;line-height:1.35;color:var(--sve-p-slate);background:#d9a4411f;border:1px solid var(--sve-p-brass-bright);border-radius:8px;padding:5px 9px}
 .sve-p-words,.sve-p-inventory{margin-top:12px}
 .sve-p-words .sve-p-eyebrow,.sve-p-inventory .sve-p-eyebrow{color:var(--sve-p-brass)}
 .sve-p-word-list,.sve-p-inv-list{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px}
