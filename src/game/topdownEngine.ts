@@ -30,7 +30,7 @@ import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
 import { TrainRenderer } from './topdownRenderer';
 import type { CameraState, HawkerState, PlayerState } from './topdownRenderer';
 import type { VoiceLangCode } from '../content/voices';
-import { isClickOnSarvi } from './crowdArt';
+import { isClickOnVanu } from './vanuCanvas';
 
 export type { CoachZoneId, CoachZoneInfo, BiomeKind, NpcPlacement };
 
@@ -731,8 +731,8 @@ export class TopDownGame {
     const wx = (sx - this.vpW / 2) / this.camera.zoom + this.camera.x;
     const wy = (sy - this.vpH / 2) / this.camera.zoom + this.camera.y;
 
-    // Click on floating "Vanu · Akshara-Mitra" above Amit's head!
-    if (this.opts.onSarviClick && isClickOnSarvi(wx, wy, this.player.x, this.player.y)) {
+    // Tap Vanu above Amit's head → Word Powers panel
+    if (this.opts.onSarviClick && isClickOnVanu(wx, wy, this.player.x, this.player.y)) {
       this.walkTarget = null;
       this.walkStallSec = 0;
       this.opts.onSarviClick();

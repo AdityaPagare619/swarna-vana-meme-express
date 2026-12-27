@@ -25,11 +25,10 @@ describe('Word Powers wiring (browser-verification regression)', () => {
     expect(bol).toContain('bol-akshara');
     expect(bol).toContain('Vanu · Akshara-Mitra');
   });
-  it('Vanu is big: DOM 108px z95, canvas 3x scale, hit radius 78', () => {
-    expect(bol).toContain('size: 108');
-    expect(read('src/ui/vanu.ts')).toContain('z-index:95');
-    expect(read('src/game/crowdArt.ts')).toContain('ctx.scale(3, 3)');
-    expect(read('src/game/crowdArt.ts')).toContain('<= 78');
+  it('ONE Vanu: asset sprite on canvas, no DOM duplicate, no bot head', () => {
+    expect(bol).not.toContain('mountVanu(');
+    expect(read('src/game/vanuCanvas.ts')).toContain('VANU_CANVAS_SIZE = 96');
+    expect(read('src/game/crowdArt.ts')).not.toContain('drawSarviCompanion');
   });
   it('status pill shares capped truth with bottom bar', () => {
     expect(main).toContain('liveCapped = !!j?.capped');

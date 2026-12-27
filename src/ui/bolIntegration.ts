@@ -1,6 +1,7 @@
 // BOL integration: Vanu + word-power gates + Conductor + rings + Future Amit + Nani call.
 // Geometry stays in the coach renderer; paintings only in story surfaces.
-import { mountVanu, type VanuController } from './vanu';
+import type { VanuEvent } from './vanu';
+import { reactVanu } from '../game/vanuCanvas';
 import { A1_GATES } from '../game/gates';
 import { createSession, loadBelt, submitAttempt, type Session } from '../game/wordPowers';
 import { mountWordBelt, naniWaveformHtml } from './wordBelt';
@@ -12,7 +13,6 @@ import { createFutureAmitOfferState, noteGateOpened, mountFutureAmitOffer, type 
 import { renderCoachEntryCard, type CoachEntryId } from './coachEntryCard';
 
 export interface BolHooks { speak?: (text: string, lang?: string) => void; toast?: (m: string) => void; openTwin?: () => void; openAkshara?: () => void; isLive?: () => boolean; }
-let vanu: VanuController | null = null;
 let world: World = createWorld();
 let session: Session | null = null;
 let offer: FutureAmitOfferState = createFutureAmitOfferState();
@@ -26,7 +26,7 @@ export function bolCoachEntered(coach: string): void {
   const host = document.createElement('div'); document.body.appendChild(host);
   const cleanup = renderCoachEntryCard(host, { coachId: coach as CoachEntryId, title: COACH_TITLES[coach] ?? coach, onEnter: () => { cleanup(); host.remove(); } });
 }
-export function bolVanuReact(e: Parameters<VanuController['react']>[0], hint?: string): void { vanu?.react(e, hint ? { hint } : undefined); }
+export function bolVanuReact(e: VanuEvent, hint?: string): void { reactVanu(e, hint); }
 
 async function conductorBeat(kind: 'gate_open' | 'manual', hooks: BolHooks, el: HTMLElement): Promise<void> {
   const trigger = kind === 'gate_open' ? { kind: 'gate_open' as const } : { kind: 'manual' as const };
@@ -39,9 +39,8 @@ async function conductorBeat(kind: 'gate_open' | 'manual', hooks: BolHooks, el: 
 
 export function mountBol(host: HTMLElement, hooks: BolHooks = {}): void {
   if (!session) { const { belt } = loadBelt(); session = createSession(belt, `sitting-${Date.now()}`); }
-  vanu?.destroy();
-  vanu = mountVanu(document.body, { size: 108, idleSleepMs: 60000, anchor: () => document.getElementById('objective-pill'), onTap: () => openBolPanel(hooks) });
-  vanu.react('greet', { hint: 'I am Vanu. Tap me — words are power here.' });
+  // ONE Vanu: canvas sprite above Amit (vanuCanvas). No DOM duplicate.
+  reactVanu('greet', 'I am Vanu. Tap me — words are power here.');
   // Word Powers button is static HUD markup in main.ts (always reachable,
   // even before this lazy chunk lands) — never inject it from here.
 }
@@ -100,7 +99,7 @@ export function openBolPanel(hooks: BolHooks = {}): void {
       const { verdict } = submitAttempt(session!, gate.id, text, mode, { storage: localStorage });
       fb.textContent = `${verdict.feedback} (${mode}${verdict.spoken ? ', spoken' : ', not spoken'})`;
       if (verdict.outcome === 'pass') {
-        vanu?.react('gate-open'); rideLog.push({ kind: 'word', label: gate.target.native, phonetic: gate.target.roman });
+        reactVanu('gate-open'); rideLog.push({ kind: 'word', label: gate.target.native, phonetic: gate.target.roman });
         const lamp = card.querySelector('#bol-lamp'); if (lamp) { lamp.classList.add('is-lit'); lamp.textContent = '💡 ದೀಪ! Light!'; }
         const n = noteGateOpened(offer); offer = n.state;
         if (n.offerNow) mountFutureAmitOffer(panel.querySelector('#bol-future') as HTMLElement, {
@@ -108,8 +107,8 @@ export function openBolPanel(hooks: BolHooks = {}): void {
           onNotNow: () => { offer = { ...offer, declinedThisRide: true }; },
         });
         void conductorBeat('gate_open', hooks, panel.querySelector('#bol-conductor') as HTMLElement);
-      } else if (verdict.outcome === 'half') vanu?.react('miss', { hint: verdict.showPoliteForm ? `Try the polite form: ${verdict.showPoliteForm}` : undefined });
-      else if (verdict.countsAsMiss) vanu?.react('miss');
+      } else if (verdict.outcome === 'half') reactVanu('miss', verdict.showPoliteForm ? `Try the polite form: ${verdict.showPoliteForm}` : undefined);
+      else if (verdict.countsAsMiss) reactVanu('miss');
       refresh(); beltHandle.refresh(session!.belt);
     };
     card.querySelector('[data-act="say"]')!.addEventListener('click', () => submit(input.value, 'typed'));
@@ -117,9 +116,9 @@ export function openBolPanel(hooks: BolHooks = {}): void {
     card.querySelector('[data-act="mic"]')!.addEventListener('click', () => {
       const SR = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void; onerror: () => void; start: () => void } }).webkitSpeechRecognition;
       if (!SR) { fb.textContent = 'Mic speech recognition unavailable here — type or tap the card (honest parity).'; return; }
-      vanu?.react('mic-open');
+      reactVanu('mic-open');
       const rec = new SR(); rec.lang = 'kn-IN';
-      rec.onresult = (e) => { vanu?.react('mic-close'); submit(e.results[0][0].transcript, 'spoken'); };
+      rec.onresult = (e) => { reactVanu('mic-close'); submit(e.results[0][0].transcript, 'spoken'); };
       rec.onerror = () => { fb.textContent = 'The train was loud — say again, or type it. Not counted as a miss.'; };
       rec.start();
     });
@@ -129,7 +128,7 @@ export function openBolPanel(hooks: BolHooks = {}): void {
     const input = (panel.querySelector('#bol-goat-in') as HTMLInputElement).value;
     const r = resolveGoat(world, input); world = r.world;
     (panel.querySelector('#bol-goat-fb') as HTMLElement).textContent = r.resolved ? `🐐 ${r.note}` : 'Goat unimpressed. Try ಹೋಗು (hogu).';
-    if (r.resolved) { vanu?.react('correct'); rideLog.push({ kind: 'moment', label: 'the goat', phonetic: 'hogu' }); }
+    if (r.resolved) { reactVanu('correct'); rideLog.push({ kind: 'moment', label: 'the goat', phonetic: 'hogu' }); }
   });
   panel.querySelector('#bol-beat')!.addEventListener('click', () => void conductorBeat('manual', hooks, panel.querySelector('#bol-conductor') as HTMLElement));
   panel.querySelector('#bol-akshara')!.addEventListener('click', () => { panel.remove(); hooks.openAkshara?.(); });

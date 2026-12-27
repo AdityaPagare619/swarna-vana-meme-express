@@ -30,7 +30,8 @@ import {
   drawInteriorPolish,
 } from './topdownAtmosphere';
 import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
-import { drawCustomCrowdNpc, drawSarviCompanion } from './crowdArt';
+import { drawCustomCrowdNpc } from './crowdArt';
+import { drawVanuCompanion, vanuAnchor, currentVanuHint } from './vanuCanvas';
 import { voiceForNpc, type VoiceLangCode } from '../content/voices';
 
 const INK = '#33241a';
@@ -237,8 +238,9 @@ export class TrainRenderer {
     const npcBubbleRect = this.drawProximityBubbles(player, npcs, hawker, t, hawkerLine, hawkerGloss, camera, vpW, vpH);
 
     // 11b. Single compact floating Sarvi next-step speech pill (suppressed in X-Ray mode)
-    if (sarviHint && !xRayMode) {
-      this.drawSarviHintBubble(player, sarviHint, t, camera, vpW, vpH, npcBubbleRect);
+    const vanuHint = sarviHint ?? currentVanuHint();
+    if (vanuHint && !xRayMode) {
+      this.drawSarviHintBubble(player, vanuHint, t, camera, vpW, vpH, npcBubbleRect);
     }
 
     // 11. Optional debug hitboxes overlay
@@ -1318,8 +1320,8 @@ export class TrainRenderer {
     ctx.drawImage(img, -56, -125, 112, 132);
     ctx.restore();
 
-    // Hovering imaginary Akshara-Mitra spirit "Sarvi" above Amit's shoulder!
-    drawSarviCompanion(ctx, p.x, p.y - bob, t);
+    // Vanu (Aditya's asset) floats above Amit's head — the one companion.
+    drawVanuCompanion(ctx, p.x, p.y - bob, t);
   }
 
   private drawCutawayWalls(geom: WorldGeometry, haltActive: boolean): void {
@@ -1724,8 +1726,9 @@ export class TrainRenderer {
     const ctx = this.ctx;
 
     const bob = player.speedMag > 6 ? Math.abs(Math.sin(player.walkPhase * Math.PI)) * 4.5 : Math.sin(t * 2.5) * 1.1;
-    const sarviX = player.x + 34 + Math.sin(t * 1.9) * 5;
-    const sarviY = player.y - bob - 122 + Math.sin(t * 3.1) * 5.5;
+    const anchor = vanuAnchor(player.x, player.y - bob, t);
+    const sarviX = anchor.x;
+    const sarviY = anchor.y;
 
     const viewLeft = camera.x - (vpW / 2) / camera.zoom;
     const viewRight = camera.x + (vpW / 2) / camera.zoom;
@@ -1790,7 +1793,7 @@ export class TrainRenderer {
 
     const candidates: Array<{ x: number; y: number; side: 'right' | 'left' | 'top' }> = [
       { x: sarviX + 20, y: sarviY - bh / 2 - 4, side: 'right' },
-      { x: player.x - 86 - bw, y: sarviY - bh / 2 - 4, side: 'left' }, // clear of 3x Vanu
+      { x: player.x - 86 - bw, y: sarviY - bh / 2 - 4, side: 'left' }, // clear of Vanu sprite
       { x: clampX(sarviX - bw / 2), y: sarviY - 26 - bh, side: 'top' },
     ];
     if (avoidRect) {
