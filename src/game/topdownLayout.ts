@@ -53,6 +53,62 @@ export const WORLD: WorldMetrics = {
   platformX1: 5620,
 };
 
+export interface CoachCameraFrame {
+  zoom: number;
+  centerY: number;
+  /** Screen-space exterior strip heights actually framed (px). */
+  northBandPx: number;
+  southBandPx: number;
+}
+
+/**
+ * HUD-safe framing: BOTH exterior strips always on screen — north sky/track
+ * between objective pill (~44px) and coach roofline, south grass/track
+ * between coach bottom and dock/phrase overlays (~56px). Zoom is capped so
+ * coach + both bands fit the stage height in BOTH fit and close modes
+ * (close still zooms in on tall screens); centerY follows the player only
+ * within the range that keeps both bands framed. Halt frames north band +
+ * platform instead of the south grass band.
+ */
+export function frameCoachCamera(
+  vpH: number,
+  mode: 'fit' | 'close',
+  haltActive: boolean,
+  playerY?: number,
+): CoachCameraFrame {
+  const hudTop = 44;
+  const dockBottom = 56;
+  const band = Math.min(68, Math.max(42, vpH * 0.09));
+  const coachH = WORLD.southWallBottom - WORLD.northWallTop; // 462
+  const span = haltActive ? 780 : 680;
+  const fitZoom = Math.max(0.72, Math.min(1.36, vpH / span));
+  const maxZoom = haltActive
+    ? (vpH - hudTop - band - 40) / (WORLD.platformBottom - WORLD.northWallTop)
+    : (vpH - hudTop - dockBottom - band * 2) / coachH;
+  const wanted = mode === 'close' ? fitZoom * 1.28 : fitZoom;
+  const zoom = Math.max(0.34, Math.min(wanted, maxZoom));
+  // Camera Y range keeping north band >= band and south/platform clear.
+  const southEdge = haltActive ? WORLD.platformBottom : WORLD.southWallBottom;
+  const southReserve = haltActive ? 40 : dockBottom + band;
+  const minCamY = southEdge + (southReserve - vpH / 2) / zoom; // south edge high enough
+  const maxCamY = WORLD.northWallTop + (vpH / 2 - hudTop - band) / zoom; // north low enough
+  const ideal = haltActive ? 418 : (WORLD.northWallTop + WORLD.southWallBottom) / 2;
+  const follow = mode === 'close' && playerY !== undefined
+    ? Math.max(ideal - 64, Math.min(ideal + 64, playerY))
+    : ideal;
+  const centerY = minCamY <= maxCamY
+    ? Math.max(minCamY, Math.min(maxCamY, follow))
+    : (minCamY + maxCamY) / 2;
+  const coachTop = vpH / 2 + (WORLD.northWallTop - centerY) * zoom;
+  const coachBottom = vpH / 2 + (WORLD.southWallBottom - centerY) * zoom;
+  return {
+    zoom,
+    centerY,
+    northBandPx: coachTop - hudTop,
+    southBandPx: vpH - dockBottom - coachBottom,
+  };
+}
+
 export type FloorStyle = 'ac2' | 'ac3' | 'sleeper' | 'meme' | 'pantry';
 
 export interface CoachDef {

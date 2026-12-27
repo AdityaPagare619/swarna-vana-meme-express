@@ -14,6 +14,7 @@ import {
   buildWorldGeometry,
   buildNpcs,
   coachAtPos,
+  frameCoachCamera,
   ambientLineForRoute,
   bubbleCoachMatches,
 } from './topdownLayout';
@@ -672,9 +673,8 @@ export class TopDownGame {
     this.canvas.height = Math.round(this.vpH * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const verticalSpan = this.haltActive ? 780 : 680;
-    const fitZoom = Math.max(0.72, Math.min(1.36, this.vpH / verticalSpan));
-    this.camera.targetZoom = this.zoomMode === 'close' ? fitZoom * 1.28 : fitZoom;
+    // Both exterior strips framed HUD-safe in fit AND close modes.
+    this.camera.targetZoom = frameCoachCamera(this.vpH, this.zoomMode, this.haltActive).zoom;
   }
 
   private clearInput(): void {
@@ -1035,10 +1035,9 @@ export class TopDownGame {
       : WORLD.width / 2;
     this.camera.x += (desiredX - this.camera.x) * Math.min(1, 7.5 * dt);
 
-    const baseCenterY = this.haltActive ? 418 : 362;
-    const desiredY = this.zoomMode === 'close'
-      ? Math.max(296, Math.min(this.haltActive ? 540 : 410, this.player.y))
-      : baseCenterY;
+    const frame = frameCoachCamera(this.vpH, this.zoomMode, this.haltActive, this.player.y);
+    this.camera.targetZoom = frame.zoom; // halt toggles reframe without a resize
+    const desiredY = frame.centerY;
     this.camera.y += (desiredY - this.camera.y) * Math.min(1, 6.5 * dt);
 
     this.emitCoachAndNearest();

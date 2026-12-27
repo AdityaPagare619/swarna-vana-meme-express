@@ -52,9 +52,11 @@ export interface KhidkiCrow { x: number; y: number; scale: number; flap: number;
  */
 export function khidkiCrowFlock(tSec: number, rw: number, rh: number): KhidkiCrow[] {
   const crows: KhidkiCrow[] = [];
+  // Fast enough to read as pacing the train within 2s; rows sit below the
+  // shutter slats/station sign so the flock is never hidden at rest.
   const rows = [
-    { yFrac: 0.16, speed: 52, spacing: 190, scale: 1.35, dir: 1 as const },
-    { yFrac: 0.3, speed: 34, spacing: 260, scale: 0.95, dir: 1 as const },
+    { yFrac: 0.2, speed: 96, spacing: 210, scale: 1.45, dir: 1 as const },
+    { yFrac: 0.34, speed: 62, spacing: 280, scale: 1.0, dir: 1 as const },
   ];
   for (const [ri, row] of rows.entries()) {
     const span = rw + row.spacing * 2;
