@@ -206,7 +206,7 @@ button.rp-signpost:hover{background:var(--sve-cream,#f6ecd9)}
 /* ── DIARY · Nana's notebook ──────────────────────────────────────────── */
 .sve-di-backdrop{position:fixed;inset:0;z-index:113;background:rgba(15,25,38,.68);
  display:flex;align-items:center;justify-content:center;padding:14px}
-.sve-di-book{position:relative;width:min(960px,97vw);max-height:92dvh;display:flex;
+.sve-di-book{position:relative;width:min(960px,97vw);max-height:min(92dvh,calc(100dvh - 28px));display:flex;
  flex-direction:column;overflow:hidden;border-radius:8px 14px 14px 8px;
  background:var(--sve-cream,#f6ecd9);color:var(--sve-ink,#22303f);
  border:3px solid var(--sve-ink,#33241a);border-top:7px solid var(--sve-brass,#c9973f);
@@ -419,7 +419,7 @@ button.rp-signpost:hover{background:var(--sve-cream,#f6ecd9)}
  .rp-row .rp-btn{flex:1 1 100%}
  .rp-meter-row{grid-template-columns:74px 1fr}
  .sve-di-backdrop{padding:6px}
- .sve-di-book{max-height:97dvh;border-left-width:9px;width:99vw}
+ .sve-di-book{max-height:min(92dvh,calc(100dvh - 12px));border-left-width:9px;width:99vw}
  .sve-di-book::before{left:-7px}
  .sve-di-body{padding:12px 12px 16px 26px;
   background:

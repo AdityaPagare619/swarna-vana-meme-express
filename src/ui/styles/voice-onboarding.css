@@ -211,7 +211,7 @@
 /* ---------- Mobile ---------- */
 @media (max-width: 640px) {
   .sve-vlab-backdrop { padding: 8px; }
-  .sve-vlab-shell { width: 96vw; max-height: 94dvh; padding: 13px; }
+  .sve-vlab-shell { width: 96vw; max-height: min(92dvh, calc(100dvh - 16px)); padding: 13px; }
   .sve-vlab-grid { grid-template-columns: 1fr 1fr; }
   .sve-vlab-sliders { grid-template-columns: 1fr; }
   .sve-vlab-foot { flex-direction: column; align-items: stretch; }

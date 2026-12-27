@@ -424,7 +424,7 @@ body .cec-skip {
 }
 
 /* ---------- 7. BYOK — key vault card ---------- */
-body .sve-byok-card { border-top: 10px solid var(--sve-navy, #16283c) !important; max-height: 92dvh; overflow-y: auto; }
+body .sve-byok-card { border-top: 10px solid var(--sve-navy, #16283c) !important; max-height: min(92dvh, calc(100dvh - 32px)); overflow-y: auto; }
 body .sve-byok-key-icon {
   display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffe9a8, var(--sve-brass, #c9973f) 75%) !important;
@@ -566,7 +566,7 @@ body .sve-sr-live { /* access.ts aria-live regions: visually hidden, AT-visible 
 /* ---------- Mobile ---------- */
 @media (max-width: 640px) {
   body .sve-lb-book, body .sve-rc-stage, body .svem-shell,
-  body .sve-arr-shell, body .sve-hub { width: 96vw !important; max-height: 94dvh; overflow-y: auto; }
+  body .sve-arr-shell, body .sve-hub { width: 96vw !important; max-height: min(92dvh, calc(100dvh - 28px)); overflow-y: auto; }
   body .sve-lb-tabs, body .sve-hub-tabs, body .svem-tabs {
     display: flex; overflow-x: auto; scrollbar-width: none; gap: 6px;
   }

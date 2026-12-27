@@ -25,7 +25,9 @@
   --ak-font-ui: var(--sve-font-ui, system-ui, sans-serif);
   --ak-radius: var(--sve-frame-radius, 12px);
   width: min(1180px, 96vw);
-  max-height: min(92dvh, 900px);
+  /* 92dvh cap, and never taller than the backdrop's padded content box —
+     a centred panel taller than its backdrop clips the header off-screen. */
+  max-height: min(92dvh, 900px, calc(100dvh - 32px));
   display: flex; flex-direction: column; padding: 0 !important; overflow: hidden;
   font-family: var(--ak-font-ui); color: var(--ak-ink);
   background: linear-gradient(180deg, var(--ak-paper), var(--ak-cream));
@@ -38,7 +40,9 @@
 
 /* ---- navy header ---- */
 .sve-ak-modal .sve-ak-header {
-  position: relative; display: flex; align-items: center; justify-content: space-between;
+  /* Sticky + non-shrinking: title/close always fully visible, body scrolls. */
+  position: sticky; top: 0; z-index: 3; flex: none;
+  display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: 14px 20px 18px; color: var(--ak-cream);
   background:
     radial-gradient(120% 160% at 18% 0%, var(--ak-navy-2), transparent 60%),
@@ -94,6 +98,7 @@
 
 /* ---- bevel tabs ---- */
 .sve-ak-modal .sve-ak-tabs {
+  flex: none;
   display: flex; gap: 8px; padding: 10px 18px; overflow-x: auto; scrollbar-width: none;
   background: linear-gradient(180deg, var(--ak-cream), var(--ak-cream-2));
   border-bottom: 1.5px solid var(--ak-line);
@@ -115,6 +120,8 @@
 
 /* ---- cream paper body ---- */
 .sve-ak-modal .sve-ak-body {
+  /* The one internal scroll region: shrinks below content height. */
+  flex: 1 1 auto; min-height: 0; overscroll-behavior: contain;
   padding: 18px 22px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
   background:
     radial-gradient(340px 340px at 96% -40px, rgb(201 151 63 / .14), transparent 65%),
@@ -395,7 +402,7 @@
 
 /* ---- mobile ---- */
 @media (max-width: 640px) {
-  .sve-ak-modal { width: 98vw; max-height: 94dvh; outline-offset: -5px; }
+  .sve-ak-modal { width: 98vw; max-height: min(92dvh, calc(100dvh - 24px)); outline-offset: -5px; }
   .sve-ak-modal .sve-ak-header { padding: 11px 14px 15px; gap: 8px; }
   .sve-ak-modal .sve-ak-title { font-size: clamp(1rem, 5.2vw, 1.25rem); }
   .sve-ak-modal .sve-ak-header-actions { flex-basis: 100%; justify-content: flex-end; }
