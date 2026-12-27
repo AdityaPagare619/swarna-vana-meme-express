@@ -66,7 +66,7 @@ describe('onboarding lives on the homepage, skippable, non-blocking', () => {
 
 describe('preload wiring is bundled (fix round: @vite-ignore import 404d in prod)', () => {
   it('statically imports startPreload and calls it at boot', () => {
-    expect(main).toContain("import { startPreload } from './game/preload';");
+    expect(main).toContain("import { startPreload, prefetchTier } from './game/preload';");
     expect(main).toContain('startPreload();');
     expect(main).not.toContain('@vite-ignore');
   });

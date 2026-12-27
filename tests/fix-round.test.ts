@@ -11,7 +11,7 @@ const cutscene = readFileSync(new URL('../src/ui/openingCutscene.ts', import.met
 
 describe('preload wiring', () => {
   it('static import + call, no @vite-ignore dynamic import', () => {
-    expect(main).toContain("import { startPreload } from './game/preload';");
+    expect(main).toContain("import { startPreload, prefetchTier } from './game/preload';");
     expect(main).toContain('startPreload();');
     expect(main).not.toContain('@vite-ignore');
     expect(main).not.toContain('wirePreload');

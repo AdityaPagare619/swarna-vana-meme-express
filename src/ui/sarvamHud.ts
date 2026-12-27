@@ -198,14 +198,26 @@ export interface LiveStatus {
   offerKey: boolean;
 }
 
+/** Pill check budget: never linger on "Checking…" past this. */
+export const STATUS_CHECK_TIMEOUT_MS = 2_500;
+/** A settled status is reused this long instead of re-checking. */
+export const STATUS_CACHE_MS = 60_000;
+export function isStatusCacheFresh(cachedAt: number, now: number): boolean {
+  return now - cachedAt >= 0 && now - cachedAt < STATUS_CACHE_MS;
+}
+
 export function deriveLiveStatus(input: {
   health: { live: boolean; liveVia?: string | null; capped?: boolean } | null | undefined;
   hasKey: boolean;
   lastSource?: FlightEvent['source'];
+  /** Check hit STATUS_CHECK_TIMEOUT_MS — say so, don't claim offline. */
+  timedOut?: boolean;
 }): LiveStatus {
   if (input.health === undefined) return { kind: 'checking', label: 'Checking Sarvam…', offerKey: false };
   if (input.health === null) {
-    return { kind: 'offline', label: 'Offline — scripted journey only', offerKey: !input.hasKey };
+    return input.timedOut
+      ? { kind: 'offline', label: 'Sarvam check timed out — scripted journey only', offerKey: !input.hasKey }
+      : { kind: 'offline', label: 'Offline — scripted journey only', offerKey: !input.hasKey };
   }
   if (input.health.capped && !input.hasKey) {
     return { kind: 'capped', label: 'Live limit reached — add your key for unlimited', offerKey: true };
@@ -255,13 +267,17 @@ export function mountLiveStatusBar(host?: HTMLElement): void {
   parent.appendChild(bar);
 
   let health: { live: boolean; liveVia?: string | null; capped?: boolean } | null | undefined;
+  let timedOut = false;
   let refreshSeq = 0;
+  // 60s cache, keyed by key-presence only (never the key itself).
+  let cache: { at: number; hasKey: boolean; health: typeof health; timedOut: boolean } | null = null;
 
   const render = () => {
     const st = deriveLiveStatus({
       health,
       hasKey: !!getStoredApiKey(),
       lastSource: events[0]?.source,
+      timedOut,
     });
     bar.innerHTML = `
       <span aria-hidden="true" style="width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:${STATUS_DOT[st.kind]};${st.kind === 'live' ? 'box-shadow:0 0 0 3px rgba(56,224,138,0.25);' : ''}"></span>
@@ -284,39 +300,54 @@ export function mountLiveStatusBar(host?: HTMLElement): void {
     renderByokModal(hostEl, {
       required: false,
       serverKeyAvailable: false,
-      onValidated: () => { void refresh(); },
-      onRemoved: () => { void refresh(); },
-      onClose: () => { void refresh(); },
+      onValidated: () => { void refresh(true); },
+      onRemoved: () => { void refresh(true); },
+      onClose: () => { void refresh(true); },
     });
   };
 
-  const refresh = async () => {
+  const refresh = async (force = false) => {
+    const hasKey = !!getStoredApiKey();
+    if (!force && cache && cache.hasKey === hasKey && isStatusCacheFresh(cache.at, Date.now())) {
+      health = cache.health; timedOut = cache.timedOut; render(); return;
+    }
     // Seq-guard, mirroring main.ts refreshServerHealth: a key save fires
     // BYOK_CHANGED twice (clear, then set) plus onValidated/onClose
-    // refreshes. The old `if (checking) return` dropped the post-save
-    // refresh whenever a pre-save check was in flight, so the bar
-    // settled on the stale no-key result. Now every refresh runs with
-    // current headers and only the latest may write health/render.
+    // refreshes. Only the latest refresh may write health/render.
     const seq = ++refreshSeq;
+    // Hard 2.5s budget: a slow cold start must not leave "Checking
+    // Sarvam…" up for 5s+ — abort and show the honest fallback.
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), STATUS_CHECK_TIMEOUT_MS) : undefined;
     try {
-      const r = await fetch('/api/turn', { headers: { ...sarvamAuthHeaders() } });
+      const r = await fetch('/api/turn', {
+        headers: { ...sarvamAuthHeaders() },
+        ...(ctl ? { signal: ctl.signal } : {}),
+      });
       const j = (await r.json().catch(() => null)) as
         { live?: unknown; liveVia?: unknown; capped?: unknown } | null;
       if (seq !== refreshSeq) return;
+      timedOut = false;
       health = r.ok && j ? {
         live: j.live === true,
         liveVia: typeof j.liveVia === 'string' ? j.liveVia : null,
         capped: j.capped === true,
       } : null;
-    } catch {
+    } catch (err) {
       if (seq !== refreshSeq) return;
+      timedOut = !!ctl?.signal.aborted
+        || (err instanceof Error && err.name === 'AbortError');
       health = null;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
+    if (seq !== refreshSeq) return;
+    cache = { at: Date.now(), hasKey, health, timedOut };
     render();
   };
 
   listeners.add(render);
-  window.addEventListener(BYOK_CHANGED_EVENT, () => { void refresh(); });
+  window.addEventListener(BYOK_CHANGED_EVENT, () => { void refresh(true); });
   render();
   void refresh();
 }

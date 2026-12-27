@@ -31,27 +31,20 @@ import {
 } from './ui/dialogue';
 import { renderSkillsDrawer, computeSpeechActStats } from './ui/skillsDrawer';
 import { renderJourneyHub, type JourneyProgress } from './ui/worldActivities';
-import { renderLogbook, type LogbookHandle } from './ui/logbook';
-import { renderRhymeClash, type RhymeClashHandle } from './ui/rhymeClash';
-import { renderAksharaCompanion, type AksharaCompanionHandle, type AksharaTab } from './ui/aksharaCompanion';
-import { renderAddaArcade, type AddaArcadeHandle, type AddaTab } from './ui/addaArcade';
+import type { LogbookHandle } from './ui/logbook';
+import type { RhymeClashHandle } from './ui/rhymeClash';
+import type { AksharaCompanionHandle, AksharaTab } from './ui/aksharaCompanion';
+import type { AddaArcadeHandle, AddaTab } from './ui/addaArcade';
 import { renderByokModal, getStoredApiKey, sarvamAuthHeaders, BYOK_CHANGED_EVENT } from './ui/byok';
-import { startPreload } from './game/preload';
+import { startPreload, prefetchTier } from './game/preload';
 import { renderOpeningCutscene } from './ui/openingCutscene';
 import { renderColdOpen } from './ui/coldOpen';
-import { mountBol, bolCoachEntered } from './ui/bolIntegration';
-import { renderDiary, emptyDiaryData } from './ui/diary';
-import { renderRelayPlayer } from './ui/relayPlayer';
-import { KANNADA_RELAYS } from './content/relays';
-import { saveAdhuri } from './game/relayEngine';
 import { RADIO_STATIONS, stationIdForRoute, TrainRadio } from './audio/radio';
-import { renderKhidkiWindow, type KhidkiWindowHandle } from './ui/khidkiWindow';
+import type { KhidkiWindowHandle } from './ui/khidkiWindow';
 import {
   checkDialogueAppliesKhidkiWord, KHIDKI_SONGS, khidkiSongForRouteOrCoach, loadKhidkiProgress,
 } from './content/khidkiSongs';
-import {
-  mainQuestProgressCount, renderQuestNotebook, type NotebookTab, type QuestNotebookHandle,
-} from './ui/questNotebook';
+import type { NotebookTab, QuestNotebookHandle } from './ui/questNotebook';
 import {
   mountFlightRecorder,
   recordSarvamCall,
@@ -75,11 +68,6 @@ import { openPostcardModal } from './ui/postcard';
 import { openVoiceLabModal, playCoachDrama } from './ui/voiceLab';
 import type { ScriptLangCode } from './content/aksharaData';
 import { BOGIE_MYSTERIES } from './content/mysteries';
-import {
-  logbookWordsForRoute,
-  rhymeClashForNpc,
-  telegramsForRoute,
-} from './content/rhymeClashes';
 import {
   JOURNEY_OBJECTIVES,
   phraseForRole,
@@ -195,6 +183,72 @@ let activeAdda: AddaArcadeHandle | null = null;
 let activeKhidki: KhidkiWindowHandle | null = null;
 let activeNotebook: QuestNotebookHandle | null = null;
 let flightRecorder: FlightRecorderHandle | null = null;
+
+// Code-splitting (PERF lane C): heavy panels dynamic-import() at first open
+// instead of riding the initial bundle. overlayGen invalidates a pending
+// panel load whenever another overlay opens/closes first, so a slow chunk
+// can never render over whatever superseded it.
+let overlayGen = 0;
+const PANEL_LOADING_HTML =
+  '<div role="status" style="padding:28px 36px;border-radius:16px;background:#f6ecd9;color:#3d2c17;font:600 15px system-ui,sans-serif">Loading…</div>';
+function lazyPanel<T>(
+  load: () => Promise<T>,
+  render: (mod: T) => void,
+  onDrop?: () => void,
+): void {
+  const gen = ++overlayGen;
+  const host = document.getElementById('modal')!;
+  host.innerHTML = PANEL_LOADING_HTML;
+  load().then(
+    (mod) => {
+      if (gen !== overlayGen) { onDrop?.(); return; }
+      host.innerHTML = ''; // logbook/rhymeClash appendChild without clearing
+      render(mod);
+    },
+    () => {
+      if (gen !== overlayGen) { onDrop?.(); return; }
+      host.innerHTML = '';
+      modalOpen = false;
+      onDrop?.();
+      syncPauseState();
+      toast('That panel could not load — check your connection and tap again.');
+    },
+  );
+}
+
+// bolIntegration (Vanu + word powers + Conductor) loads at first boarding,
+// not on the homepage. Coach entries before it lands queue in order and
+// replay after mount (the module dedupes seen coaches itself).
+type BolModule = typeof import('./ui/bolIntegration');
+let bolModule: BolModule | null = null;
+let bolLoad: Promise<BolModule> | null = null;
+let bolMountGen = 0;
+const bolCoachQueue: string[] = [];
+function loadBol(): Promise<BolModule> {
+  bolLoad ??= import('./ui/bolIntegration').then(
+    (m) => { bolModule = m; return m; },
+    (e: unknown) => { bolLoad = null; throw e; },
+  );
+  return bolLoad;
+}
+function bolCoachEnteredLazy(zone: string): void {
+  if (bolModule) bolModule.bolCoachEntered(zone);
+  else bolCoachQueue.push(zone);
+}
+
+// Quest HUD counter lives in the lazy questNotebook chunk; the button keeps
+// its default label until the chunk lands, then updateSkillsBtn re-runs.
+type QuestCountFn = typeof import('./ui/questNotebook')['mainQuestProgressCount'];
+let questCountFn: QuestCountFn | null = null;
+let questCountLoading = false;
+function ensureQuestCount(): void {
+  if (questCountFn || questCountLoading) return;
+  questCountLoading = true;
+  void import('./ui/questNotebook').then(
+    (m) => { questCountFn = m.mainQuestProgressCount; questCountLoading = false; updateSkillsBtn(); },
+    () => { questCountLoading = false; },
+  );
+}
 let activeDramaStop: (() => void) | null = null;
 let lastRepairNotice: RepairNotice | undefined;
 let lastPronunciation: { heard: string; target: string; ratio: number; slowText?: string; product?: 'dictate' | 'saaras' } | undefined;
@@ -405,15 +459,37 @@ function fallbackSpeechSynth(
   }
 }
 
+// rhymeClashes content loads lazily (seeding + rhyme panel only). The seed
+// callback is registered on the shared promise before any panel open can
+// register its render, so logbook/rhyme always see seeded state; the ref
+// guard drops a seed whose route was already switched away from.
+type RhymeContent = typeof import('./content/rhymeClashes');
+let rhymeContentLoad: Promise<RhymeContent> | null = null;
+function loadRhymeContent(): Promise<RhymeContent> {
+  rhymeContentLoad ??= import('./content/rhymeClashes').catch((e: unknown) => {
+    rhymeContentLoad = null;
+    throw e;
+  });
+  return rhymeContentLoad;
+}
+
 function initApnaStateForRoute(routeId: string): void {
   apnaState = loadApnaState(routeId);
-  seedLogbookWords(apnaState, logbookWordsForRoute(routeId));
-  if (apnaState.telegrams.length === 0) {
-    const seeded = telegramsForRoute(routeId);
-    for (let i = seeded.length - 1; i >= 0; i--) {
-      addTelegram(apnaState, seeded[i]);
-    }
-  }
+  const seededState = apnaState;
+  void loadRhymeContent().then(
+    ({ logbookWordsForRoute, telegramsForRoute }) => {
+      if (apnaState !== seededState) return; // route switched while loading
+      seedLogbookWords(apnaState, logbookWordsForRoute(routeId));
+      if (apnaState.telegrams.length === 0) {
+        const seeded = telegramsForRoute(routeId);
+        for (let i = seeded.length - 1; i >= 0; i--) {
+          addTelegram(apnaState, seeded[i]);
+        }
+      }
+      saveApnaState(routeId, apnaState);
+    },
+    () => { /* seeding retries on next board; panels surface load errors */ },
+  );
   saveApnaState(routeId, apnaState);
 }
 
@@ -815,6 +891,7 @@ async function speakForNpc(
 }
 
 function closeActiveOverlays(): void {
+  overlayGen++; // a panel chunk still in flight must not render after this
   if (activeLogbook) {
     const handle = activeLogbook;
     activeLogbook = null;
@@ -1007,45 +1084,46 @@ function openLogbook(): void {
   modalOpen = true;
   syncPauseState();
 
-  const host = document.getElementById('modal')!;
-  activeLogbook = renderLogbook(host, {
-    state: apnaState,
-    route,
-    lang: route.lang,
-    knownNpcs: game?.getProximityNpcs().map((n) => n.name),
-    onSpeak: (text, npcName) => speakForNpc(text, npcName),
-    onGuessChange: () => saveApnaState(route.id, apnaState),
-    onGenerateTelegram: async () => {
-      const res = await postTurnApi({
-        kind: 'generate_event',
-        routeId: route.id,
-        lang: route.lang,
-        stationName: route.halt,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = await res.json();
-      if (j?.apna) {
-        mergeServerApna(apnaState, j.apna);
-        saveApnaState(route.id, apnaState);
-      }
-      sound?.telegramChime();
-      if (j?.telegram) {
-        return { telegram: j.telegram, rumor: j.rumor, apna: j.apna };
-      }
-      return null;
-    },
-    onClose: () => {
-      activeLogbook = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => Promise.all([import('./ui/logbook'), loadRhymeContent()]), ([{ renderLogbook }]) => {
+    const host = document.getElementById('modal')!;
+    activeLogbook = renderLogbook(host, {
+      state: apnaState,
+      route,
+      lang: route.lang,
+      knownNpcs: game?.getProximityNpcs().map((n) => n.name),
+      onSpeak: (text, npcName) => speakForNpc(text, npcName),
+      onGuessChange: () => saveApnaState(route.id, apnaState),
+      onGenerateTelegram: async () => {
+        const res = await postTurnApi({
+          kind: 'generate_event',
+          routeId: route.id,
+          lang: route.lang,
+          stationName: route.halt,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const j = await res.json();
+        if (j?.apna) {
+          mergeServerApna(apnaState, j.apna);
+          saveApnaState(route.id, apnaState);
+        }
+        sound?.telegramChime();
+        if (j?.telegram) {
+          return { telegram: j.telegram, rumor: j.rumor, apna: j.apna };
+        }
+        return null;
+      },
+      onClose: () => {
+        activeLogbook = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
 function openRhymeClash(npc?: NearestNpcInfo): void {
   if (!started) return;
   const target = npc ?? nearestNpcInfo ?? syntheticNpcForKind('card-duel');
-  const clash = rhymeClashForNpc(route.id, target.archetypeId || target.id || target.name);
 
   closeDialogue();
   closeActiveOverlays();
@@ -1058,123 +1136,128 @@ function openRhymeClash(npc?: NearestNpcInfo): void {
   modalOpen = true;
   syncPauseState();
 
-  const matchingEntry = Object.values(apnaState.logbook).find((entry) =>
-    clash.acceptedTerms.some(
-      (term) =>
-        term.trim() &&
-        (entry.native === term.trim() || entry.phonetic.toLowerCase() === term.trim().toLowerCase()),
-    ),
-  );
-  const targetWordId = matchingEntry?.wordId;
+  lazyPanel(
+    () => Promise.all([import('./ui/rhymeClash'), loadRhymeContent()]),
+    ([{ renderRhymeClash }, { rhymeClashForNpc }]) => {
+      const clash = rhymeClashForNpc(route.id, target.archetypeId || target.id || target.name);
+    const matchingEntry = Object.values(apnaState.logbook).find((entry) =>
+      clash.acceptedTerms.some(
+        (term) =>
+          term.trim() &&
+          (entry.native === term.trim() || entry.phonetic.toLowerCase() === term.trim().toLowerCase()),
+      ),
+    );
+    const targetWordId = matchingEntry?.wordId;
 
-  const slipPairs: RhymeClashSlipPair[] = [];
-  const seenHeard = new Set<string>();
-  for (const p of clash.slipPairs) {
-    for (const candidate of [p.slipNative, p.slipPhonetic]) {
-      const heard = candidate?.trim();
-      if (!heard || seenHeard.has(heard) || slipPairs.length >= 20) continue;
-      seenHeard.add(heard);
-      slipPairs.push({
-        heard,
-        intended: heard === p.slipNative ? p.intendedNative : p.intendedPhonetic,
-        badgeTitle: p.badgeTitle,
-        badgeIcon: p.badgeIcon,
-        rumorText: p.rumorLine,
-      });
+    const slipPairs: RhymeClashSlipPair[] = [];
+    const seenHeard = new Set<string>();
+    for (const p of clash.slipPairs) {
+      for (const candidate of [p.slipNative, p.slipPhonetic]) {
+        const heard = candidate?.trim();
+        if (!heard || seenHeard.has(heard) || slipPairs.length >= 20) continue;
+        seenHeard.add(heard);
+        slipPairs.push({
+          heard,
+          intended: heard === p.slipNative ? p.intendedNative : p.intendedPhonetic,
+          badgeTitle: p.badgeTitle,
+          badgeIcon: p.badgeIcon,
+          rumorText: p.rumorLine,
+        });
+      }
     }
-  }
 
-  let chorusPlayedForVerdict = false;
-  const host = document.getElementById('modal')!;
-  activeRhymeClash = renderRhymeClash(host, {
-    clash: {
-      id: clash.id,
-      title: clash.title,
-      npcKey: clash.npcKey,
-      npcName: clash.npcName,
-      coach: clash.coach,
-      setupNative: clash.setupNative,
-      setupPhonetic: clash.setupPhonetic,
-      setupContext: `${clash.npcName} · Coach ${clash.coach} — finish the beat!`,
-      blankLineNative: clash.blankLineNative,
-      blankLinePhonetic: clash.blankLinePhonetic,
-      blankSlotHint: clash.blankSlotHint,
-      jugaadBluff: clash.jugaadBluff,
-      targetWordId,
-      targetNative: matchingEntry?.native ?? clash.acceptedTerms[0],
-    },
-    route,
-    lang: route.lang,
-    apnaState,
-    onSubmit: async (text, mode) => {
-      chorusPlayedForVerdict = false;
-      const hintStripped = Boolean(targetWordId && apnaState.logbook[targetWordId]?.hintStripped);
-      const res = await postTurnApi({
-        kind: 'rhyme_clash',
-        routeId: route.id,
-        lang: route.lang,
-        coach: normalizeCoach(clash.coach),
-        npc: clash.npcName,
-        hookPrompt: `${clash.setupNative}\n${clash.blankLineNative}`,
-        expectedHint: clash.blankSlotHint,
-        acceptedTerms: clash.acceptedTerms,
-        slipPairs,
-        playerText: text,
-        mode,
-        hintStripped,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = (await res.json()) as RhymeClashResult;
+    let chorusPlayedForVerdict = false;
+    const host = document.getElementById('modal')!;
+    activeRhymeClash = renderRhymeClash(host, {
+      clash: {
+        id: clash.id,
+        title: clash.title,
+        npcKey: clash.npcKey,
+        npcName: clash.npcName,
+        coach: clash.coach,
+        setupNative: clash.setupNative,
+        setupPhonetic: clash.setupPhonetic,
+        setupContext: `${clash.npcName} · Coach ${clash.coach} — finish the beat!`,
+        blankLineNative: clash.blankLineNative,
+        blankLinePhonetic: clash.blankLinePhonetic,
+        blankSlotHint: clash.blankSlotHint,
+        jugaadBluff: clash.jugaadBluff,
+        targetWordId,
+        targetNative: matchingEntry?.native ?? clash.acceptedTerms[0],
+      },
+      route,
+      lang: route.lang,
+      apnaState,
+      onSubmit: async (text, mode) => {
+        chorusPlayedForVerdict = false;
+        const hintStripped = Boolean(targetWordId && apnaState.logbook[targetWordId]?.hintStripped);
+        const res = await postTurnApi({
+          kind: 'rhyme_clash',
+          routeId: route.id,
+          lang: route.lang,
+          coach: normalizeCoach(clash.coach),
+          npc: clash.npcName,
+          hookPrompt: `${clash.setupNative}\n${clash.blankLineNative}`,
+          expectedHint: clash.blankSlotHint,
+          acceptedTerms: clash.acceptedTerms,
+          slipPairs,
+          playerText: text,
+          mode,
+          hintStripped,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const j = (await res.json()) as RhymeClashResult;
 
-      if (j.apna) {
-        mergeServerApna(apnaState, j.apna);
-      }
-      if (j.sealedWord) {
-        markSealedWordInApna(j.sealedWord);
-        toast(`✨ Sealed in gold! "${j.sealedWord}"`);
-      }
-      saveApnaState(route.id, apnaState);
+        if (j.apna) {
+          mergeServerApna(apnaState, j.apna);
+        }
+        if (j.sealedWord) {
+          markSealedWordInApna(j.sealedWord);
+          toast(`✨ Sealed in gold! "${j.sealedWord}"`);
+        }
+        saveApnaState(route.id, apnaState);
 
-      if (j.newBadge) {
-        toast(`🏷️ Gossip Badge: ${j.newBadge.icon ? `${j.newBadge.icon} ` : ''}${j.newBadge.title}`);
-      }
-      if (j.newRumor) {
-        toast(`🗣️ Rumor spread: ${j.newRumor}`);
-      }
+        if (j.newBadge) {
+          toast(`🏷️ Gossip Badge: ${j.newBadge.icon ? `${j.newBadge.icon} ` : ''}${j.newBadge.title}`);
+        }
+        if (j.newRumor) {
+          toast(`🗣️ Rumor spread: ${j.newRumor}`);
+        }
 
-      if (
-        j.chorusEvent === 'cheer' ||
-        j.chorusEvent === 'laugh' ||
-        j.chorusEvent === 'gasp' ||
-        j.chorusEvent === 'snap'
-      ) {
-        chorusPlayedForVerdict = true;
-        proximityVoices?.playChorus(j.chorusEvent as ChorusKind);
-        if (j.chorusEvent === 'snap' || j.sealedWord) {
+        if (
+          j.chorusEvent === 'cheer' ||
+          j.chorusEvent === 'laugh' ||
+          j.chorusEvent === 'gasp' ||
+          j.chorusEvent === 'snap'
+        ) {
+          chorusPlayedForVerdict = true;
+          proximityVoices?.playChorus(j.chorusEvent as ChorusKind);
+          if (j.chorusEvent === 'snap' || j.sealedWord) {
+            sound?.epiphanySnap();
+          } else if (j.chorusEvent === 'cheer') {
+            sound?.chorusClap();
+          }
+        } else if (j.sealedWord) {
           sound?.epiphanySnap();
-        } else if (j.chorusEvent === 'cheer') {
+        }
+
+        return j;
+      },
+      onSpeak: (text) => speakForNpc(text, clash.npcName),
+      voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,
+      onWahWah: () => {
+        if (!chorusPlayedForVerdict) {
+          proximityVoices?.playChorus('cheer');
           sound?.chorusClap();
         }
-      } else if (j.sealedWord) {
-        sound?.epiphanySnap();
-      }
-
-      return j;
-    },
-    onSpeak: (text) => speakForNpc(text, clash.npcName),
-    voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,
-    onWahWah: () => {
-      if (!chorusPlayedForVerdict) {
-        proximityVoices?.playChorus('cheer');
-        sound?.chorusClap();
-      }
-    },
-    onSwitchToChat: () => openDialogue(target),
-    onClose: () => {
-      activeRhymeClash = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+      },
+      onSwitchToChat: () => openDialogue(target),
+      onClose: () => {
+        activeRhymeClash = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1193,36 +1276,38 @@ function openAksharaLab(
   }
   modalOpen = true;
   syncPauseState();
-  const host = document.getElementById('modal')!;
-  activeAkshara = renderAksharaCompanion(host, {
-    route,
-    initialTab: initialTab ?? 'decoder',
-    initialScript,
-    initialWord: initialWord ?? (initialScript ? undefined : currentPhrase?.native),
-    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Sarvi', lang),
-    onQuizComplete: (score, total) => {
-      const gained = score * 12;
-      state.xp = (state.xp ?? 0) + gained;
-      saveState(state);
-      updateSkillsBtn();
-      sound?.epiphanySnap();
-      proximityVoices?.playChorus(score >= total - 1 ? 'snap' : 'cheer');
-      toast(`✨ Sarvi cheers! ${score}/${total} Aksharas decoded (+${gained} XP)!`);
-    },
-    onForgeComplete: (score, total, scriptId) => {
-      const gained = score * 15;
-      state.xp = (state.xp ?? 0) + gained;
-      saveState(state);
-      updateSkillsBtn();
-      sound?.epiphanySnap();
-      proximityVoices?.playChorus('snap');
-      toast(`🧩 Shabd Forge cleared (${scriptId.toUpperCase()})! ${score}/${total} built (+${gained} XP)!`);
-    },
-    onClose: () => {
-      activeAkshara = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => import('./ui/aksharaCompanion'), ({ renderAksharaCompanion }) => {
+    const host = document.getElementById('modal')!;
+    activeAkshara = renderAksharaCompanion(host, {
+      route,
+      initialTab: initialTab ?? 'decoder',
+      initialScript,
+      initialWord: initialWord ?? (initialScript ? undefined : currentPhrase?.native),
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Sarvi', lang),
+      onQuizComplete: (score, total) => {
+        const gained = score * 12;
+        state.xp = (state.xp ?? 0) + gained;
+        saveState(state);
+        updateSkillsBtn();
+        sound?.epiphanySnap();
+        proximityVoices?.playChorus(score >= total - 1 ? 'snap' : 'cheer');
+        toast(`✨ Sarvi cheers! ${score}/${total} Aksharas decoded (+${gained} XP)!`);
+      },
+      onForgeComplete: (score, total, scriptId) => {
+        const gained = score * 15;
+        state.xp = (state.xp ?? 0) + gained;
+        saveState(state);
+        updateSkillsBtn();
+        sound?.epiphanySnap();
+        proximityVoices?.playChorus('snap');
+        toast(`🧩 Shabd Forge cleared (${scriptId.toUpperCase()})! ${score}/${total} built (+${gained} XP)!`);
+      },
+      onClose: () => {
+        activeAkshara = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1237,43 +1322,45 @@ function openAddaArcade(initialTab: AddaTab = 'meme-battle', initialMemeId?: str
   }
   modalOpen = true;
   syncPauseState();
-  const host = document.getElementById('modal')!;
-  activeAdda = renderAddaArcade(host, {
-    route,
-    initialTab,
-    initialMemeId,
-    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Card Squad', lang),
-    onCheer: (kind) => {
-      proximityVoices?.playChorus(kind);
-      if (kind === 'snap') sound?.epiphanySnap();
-      else if (kind === 'cheer') sound?.chorusClap();
-    },
-    onAwardXp: (xp, label) => {
-      state.xp = (state.xp ?? 0) + xp;
-      saveState(state);
-      updateSkillsBtn();
-      toast(`🎪 ${label} +${xp} XP`);
-    },
-    onOpenAkshara: (word, scriptKey) => openAksharaLab(word, scriptKey, 'decoder'),
-    onMemeVictory: (meme) => {
-      addBadge(apnaState, {
-        id: `meme-${meme.id}`,
-        title: meme.badgeTitle,
-        icon: meme.badgeIcon,
-        story: meme.gossipSeed,
-        triggeredBy: meme.name,
-      });
-      addRumor(apnaState, meme.gossipSeed);
-      saveApnaState(route.id, apnaState);
-      sound?.epiphanySnap();
-      proximityVoices?.playChorus('snap');
-      toast(`🏆 Meme Legend Cleared! ${meme.badgeIcon} ${meme.badgeTitle}`);
-    },
-    onClose: () => {
-      activeAdda = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => import('./ui/addaArcade'), ({ renderAddaArcade }) => {
+    const host = document.getElementById('modal')!;
+    activeAdda = renderAddaArcade(host, {
+      route,
+      initialTab,
+      initialMemeId,
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Card Squad', lang),
+      onCheer: (kind) => {
+        proximityVoices?.playChorus(kind);
+        if (kind === 'snap') sound?.epiphanySnap();
+        else if (kind === 'cheer') sound?.chorusClap();
+      },
+      onAwardXp: (xp, label) => {
+        state.xp = (state.xp ?? 0) + xp;
+        saveState(state);
+        updateSkillsBtn();
+        toast(`🎪 ${label} +${xp} XP`);
+      },
+      onOpenAkshara: (word, scriptKey) => openAksharaLab(word, scriptKey, 'decoder'),
+      onMemeVictory: (meme) => {
+        addBadge(apnaState, {
+          id: `meme-${meme.id}`,
+          title: meme.badgeTitle,
+          icon: meme.badgeIcon,
+          story: meme.gossipSeed,
+          triggeredBy: meme.name,
+        });
+        addRumor(apnaState, meme.gossipSeed);
+        saveApnaState(route.id, apnaState);
+        sound?.epiphanySnap();
+        proximityVoices?.playChorus('snap');
+        toast(`🏆 Meme Legend Cleared! ${meme.badgeIcon} ${meme.badgeTitle}`);
+      },
+      onClose: () => {
+        activeAdda = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1289,39 +1376,41 @@ function openKhidkiWindow(): void {
   modalOpen = true;
   syncPauseState();
   trainRadio?.duck(true);
-  const host = document.getElementById('modal')!;
   const initialSongId = khidkiSongForRouteOrCoach(route.id, activeCoachZone);
-  activeKhidki = renderKhidkiWindow(host, {
-    initialSongId,
-    sessionId,
-    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName, lang),
-    onOpenAkshara: (word, lang) => {
-      // Keep the activeKhidki handle: openAksharaLab → closeActiveOverlays
-      // destroys it (releasing the bgmGate suspend hold + un-ducking the
-      // radio exactly once). Nulling the handle here leaked the suspend
-      // hold, so radio BGM never restored after Khidki → Akshara.
-      openAksharaLab(word, lang, 'decoder');
-    },
-    onAwardXp: (xp, msg) => {
-      state.xp = (state.xp ?? 0) + xp;
-      saveState(state);
-      updateSkillsBtn();
-      sound?.epiphanySnap();
-      toast(msg);
-    },
-    onSongUnlocked: (id, title) => {
-      void trainRadio?.setStation(id, false);
-      addRumor(apnaState, `Amit hummed "${title}" by the window — the whole coach is smiling!`);
-      saveApnaState(route.id, apnaState);
-      toast(`📻 Vinyl unlocked! "${title}" added to Train FM!`);
-    },
-    onClose: () => {
-      activeKhidki = null;
-      modalOpen = false;
-      trainRadio?.duck(false);
-      syncPauseState();
-    },
-  });
+  lazyPanel(() => import('./ui/khidkiWindow'), ({ renderKhidkiWindow }) => {
+    const host = document.getElementById('modal')!;
+    activeKhidki = renderKhidkiWindow(host, {
+      initialSongId,
+      sessionId,
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName, lang),
+      onOpenAkshara: (word, lang) => {
+        // Keep the activeKhidki handle: openAksharaLab → closeActiveOverlays
+        // destroys it (releasing the bgmGate suspend hold + un-ducking the
+        // radio exactly once). Nulling the handle here leaked the suspend
+        // hold, so radio BGM never restored after Khidki → Akshara.
+        openAksharaLab(word, lang, 'decoder');
+      },
+      onAwardXp: (xp, msg) => {
+        state.xp = (state.xp ?? 0) + xp;
+        saveState(state);
+        updateSkillsBtn();
+        sound?.epiphanySnap();
+        toast(msg);
+      },
+      onSongUnlocked: (id, title) => {
+        void trainRadio?.setStation(id, false);
+        addRumor(apnaState, `Amit hummed "${title}" by the window — the whole coach is smiling!`);
+        saveApnaState(route.id, apnaState);
+        toast(`📻 Vinyl unlocked! "${title}" added to Train FM!`);
+      },
+      onClose: () => {
+        activeKhidki = null;
+        modalOpen = false;
+        trainRadio?.duck(false);
+        syncPauseState();
+      },
+    });
+  }, () => trainRadio?.duck(false));
 }
 
 function openQuestNotebook(initialTab: NotebookTab = 'quests'): void {
@@ -1335,32 +1424,34 @@ function openQuestNotebook(initialTab: NotebookTab = 'quests'): void {
   }
   modalOpen = true;
   syncPauseState();
-  const host = document.getElementById('modal')!;
-  activeNotebook = renderQuestNotebook(host, {
-    state,
-    apnaState,
-    route,
-    activeCoach: activeCoachZone,
-    initialTab,
-    onJumpCoach: (zone) => {
-      game?.jumpToCoach(zone);
-      toast(`Jumped to ${zone === 'PLATFORM' ? 'Platform Halt' : `Coach ${zone}`}`);
-    },
-    onOpenKhidki: () => openKhidkiWindow(),
-    onOpenSarvi: () => openAksharaLab(),
-    onOpenAdda: () => openAddaArcade(),
-    onOpenHalt: () => openJourneyHub(),
-    onAuditionNpc: (npcName, text) => {
-      void auditionVoiceLine({ text, lang: route.lang, npc: npcName, coach: normalizeCoach(activeCoachZone) }).then((r) => {
-        if (r?.speakerUsed) toast(`🔊 ${npcName} · bulbul:v4-flash (${r.speakerUsed}) · ${r.latencyMs}ms`);
-      });
-    },
-    onOpenPostcard: () => openPostcard(),
-    onClose: () => {
-      activeNotebook = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => import('./ui/questNotebook'), ({ renderQuestNotebook }) => {
+    const host = document.getElementById('modal')!;
+    activeNotebook = renderQuestNotebook(host, {
+      state,
+      apnaState,
+      route,
+      activeCoach: activeCoachZone,
+      initialTab,
+      onJumpCoach: (zone) => {
+        game?.jumpToCoach(zone);
+        toast(`Jumped to ${zone === 'PLATFORM' ? 'Platform Halt' : `Coach ${zone}`}`);
+      },
+      onOpenKhidki: () => openKhidkiWindow(),
+      onOpenSarvi: () => openAksharaLab(),
+      onOpenAdda: () => openAddaArcade(),
+      onOpenHalt: () => openJourneyHub(),
+      onAuditionNpc: (npcName, text) => {
+        void auditionVoiceLine({ text, lang: route.lang, npc: npcName, coach: normalizeCoach(activeCoachZone) }).then((r) => {
+          if (r?.speakerUsed) toast(`🔊 ${npcName} · bulbul:v4-flash (${r.speakerUsed}) · ${r.latencyMs}ms`);
+        });
+      },
+      onOpenPostcard: () => openPostcard(),
+      onClose: () => {
+        activeNotebook = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1408,8 +1499,12 @@ function updateSkillsBtn(): void {
   }
   const qbtn = document.getElementById('btn-quests');
   if (qbtn && state) {
-    const qp = mainQuestProgressCount(state, apnaState);
-    qbtn.textContent = `📓 Quests (${qp.done}/${qp.total})`;
+    if (questCountFn) {
+      const qp = questCountFn(state, apnaState);
+      qbtn.textContent = `📓 Quests (${qp.done}/${qp.total})`;
+    } else {
+      ensureQuestCount();
+    }
   }
 }
 
@@ -2025,7 +2120,7 @@ function startGame(): void {
         }
         void warmAmbientVoices(norm, route.halt);
         updateCoachUi(zone);
-        bolCoachEntered(zone);
+        bolCoachEnteredLazy(zone);
       } else if (zoneChanged) {
         sound?.vestibuleClank();
         updateCoachUi(zone);
@@ -2078,11 +2173,19 @@ function startGame(): void {
   if (adhuriBtn) adhuriBtn.onclick = () => showRelay(0);
   const diaryBtn = document.getElementById('btn-diary');
   if (diaryBtn) diaryBtn.onclick = () => openDiaryOverlay(`${route.trainName} · ${route.language}`);
-  mountBol(document.getElementById('stage-wrap') ?? document.body, {
-    speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
-    toast, openTwin: () => document.getElementById('btn-twin')?.click(),
-    isLive: () => document.getElementById('mode-pill')?.textContent?.includes('Live') ?? false,
-  });
+  const bolGen = ++bolMountGen;
+  void loadBol().then(
+    (bol) => {
+      if (bolGen !== bolMountGen) return; // re-boarded while loading; latest mount wins
+      bol.mountBol(document.getElementById('stage-wrap') ?? document.body, {
+        speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
+        toast, openTwin: () => document.getElementById('btn-twin')?.click(),
+        isLive: () => document.getElementById('mode-pill')?.textContent?.includes('Live') ?? false,
+      });
+      for (const zone of bolCoachQueue.splice(0)) bol.bolCoachEntered(zone);
+    },
+    () => toast('Vanu could not load — check your connection and re-board to retry.'),
+  );
 }
 
 function updateLens(npc: NearestNpcInfo | null): void {
@@ -2945,34 +3048,56 @@ function showRelay(index: number): void {
   modalOpen = true; syncPauseState();
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;z-index:120;overflow:auto;background:#f6ecd9';
+  host.innerHTML = PANEL_LOADING_HTML;
   document.body.appendChild(host);
-  relayCleanup = renderRelayPlayer(host, {
-    relay: KANNADA_RELAYS[index],
-    hasNextRelay: index < KANNADA_RELAYS.length - 1,
-    onLedger: (entry, detail) => {
-      try {
-        const led = JSON.parse(localStorage.getItem('adhuri-relay-ledger') ?? '[]')
-          .filter((e: { id?: string }) => e.id !== entry.relayId);
-        led.push({
-          id: entry.relayId, fromName: detail.fromName, toName: detail.toName,
-          fromLanguage: 'Kannada', fromLang: 'kn-IN', toLanguage: 'Kannada', toLang: 'kn-IN',
-          intent: detail.intent, amitSentence: detail.carryUtterance,
-          amitSentenceRoman: entry.sentencePhonetic, gist: entry.diaryLine,
-          station: detail.station, whenLabel: 'today', landedAs: detail.landedAs,
-          direction: 'carried',
-        });
-        localStorage.setItem('adhuri-relay-ledger', JSON.stringify(led));
-      } catch { /* private mode */ }
+  // Until the chunk lands, cleanup = cancel: a newer showRelay (or any
+  // relayCleanup call) removes the placeholder and the late render is dropped.
+  let relayCancelled = false;
+  relayCleanup = () => { relayCancelled = true; host.remove(); };
+  void Promise.all([
+    import('./ui/relayPlayer'),
+    import('./content/relays'),
+    import('./game/relayEngine'),
+  ]).then(
+    ([{ renderRelayPlayer }, { KANNADA_RELAYS }, { saveAdhuri }]) => {
+      if (relayCancelled) return;
+      host.innerHTML = '';
+      relayCleanup = renderRelayPlayer(host, {
+        relay: KANNADA_RELAYS[index],
+        hasNextRelay: index < KANNADA_RELAYS.length - 1,
+        onLedger: (entry, detail) => {
+          try {
+            const led = JSON.parse(localStorage.getItem('adhuri-relay-ledger') ?? '[]')
+              .filter((e: { id?: string }) => e.id !== entry.relayId);
+            led.push({
+              id: entry.relayId, fromName: detail.fromName, toName: detail.toName,
+              fromLanguage: 'Kannada', fromLang: 'kn-IN', toLanguage: 'Kannada', toLang: 'kn-IN',
+              intent: detail.intent, amitSentence: detail.carryUtterance,
+              amitSentenceRoman: entry.sentencePhonetic, gist: entry.diaryLine,
+              station: detail.station, whenLabel: 'today', landedAs: detail.landedAs,
+              direction: 'carried',
+            });
+            localStorage.setItem('adhuri-relay-ledger', JSON.stringify(led));
+          } catch { /* private mode */ }
+        },
+        onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
+        onAdhuri: (record) => { saveAdhuri(localStorage, record); },
+        onDone: (result) => {
+          relayCleanup = null;
+          modalOpen = false; syncPauseState();
+          host.remove();
+          if (result.action === 'next-relay' && index < KANNADA_RELAYS.length - 1) showRelay(index + 1);
+        },
+      });
     },
-    onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
-    onAdhuri: (record) => { saveAdhuri(localStorage, record); },
-    onDone: (result) => {
+    () => {
+      if (relayCancelled) return;
       relayCleanup = null;
       modalOpen = false; syncPauseState();
       host.remove();
-      if (result.action === 'next-relay' && index < KANNADA_RELAYS.length - 1) showRelay(index + 1);
+      toast('Adhuri Baat could not load — check your connection and tap again.');
     },
-  });
+  );
 }
 
 // ── Homepage onboarding (Adhuri Baat cold open) ─────────────────────────
@@ -2993,25 +3118,35 @@ function boardRoute(routeId: string, nativeTongue: string): void {
 }
 function openDiaryOverlay(label: string): void {
   const host = document.createElement('div');
+  host.innerHTML = PANEL_LOADING_HTML;
   document.body.appendChild(host);
-  const data = emptyDiaryData(label);
-  try {
-    const raw = localStorage.getItem('adhuri-diary-first-proof');
-    if (raw) { const e = JSON.parse(raw); data.firstProof = { id: e.phraseId, sentence: e.native, roman: e.phonetic, gist: e.gloss, language: e.language, lang: 'mr-IN' as never, withWhom: 'the chai wallah', headline: e.stamp }; }
-    const led = localStorage.getItem('adhuri-relay-ledger');
-    if (led) data.ledger = JSON.parse(led);
-  } catch { /* private mode */ }
-  // Real can-dos from completed relays (honest: only what was carried).
-  data.canDos = (Array.isArray(data.ledger) ? data.ledger : []).map((e: any, i: number) => ({
-    id: `cando-${e.id ?? i}`, statement: `Carry a sentence for ${e.fromName ?? 'a passenger'} in ${e.fromLanguage ?? 'Kannada'}`,
-    language: e.fromLanguage ?? 'Kannada', lang: e.fromLang ?? 'kn-IN',
-    sceneId: e.id ?? `relay-${i}`, sceneLabel: e.station ?? 'on the train',
-    phraseUsed: e.amitSentence ?? '', whenLabel: e.whenLabel === 'today' ? 'this journey' : (e.whenLabel ?? 'this journey'),
-  }));
-  renderDiary(host, data, {
-    onClose: () => host.remove(),
-    onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
-  });
+  void import('./ui/diary').then(
+    ({ renderDiary, emptyDiaryData }) => {
+      const data = emptyDiaryData(label);
+      try {
+        const raw = localStorage.getItem('adhuri-diary-first-proof');
+        if (raw) { const e = JSON.parse(raw); data.firstProof = { id: e.phraseId, sentence: e.native, roman: e.phonetic, gist: e.gloss, language: e.language, lang: 'mr-IN' as never, withWhom: 'the chai wallah', headline: e.stamp }; }
+        const led = localStorage.getItem('adhuri-relay-ledger');
+        if (led) data.ledger = JSON.parse(led);
+      } catch { /* private mode */ }
+      // Real can-dos from completed relays (honest: only what was carried).
+      data.canDos = (Array.isArray(data.ledger) ? data.ledger : []).map((e: any, i: number) => ({
+        id: `cando-${e.id ?? i}`, statement: `Carry a sentence for ${e.fromName ?? 'a passenger'} in ${e.fromLanguage ?? 'Kannada'}`,
+        language: e.fromLanguage ?? 'Kannada', lang: e.fromLang ?? 'kn-IN',
+        sceneId: e.id ?? `relay-${i}`, sceneLabel: e.station ?? 'on the train',
+        phraseUsed: e.amitSentence ?? '', whenLabel: e.whenLabel === 'today' ? 'this journey' : (e.whenLabel ?? 'this journey'),
+      }));
+      host.innerHTML = '';
+      renderDiary(host, data, {
+        onClose: () => host.remove(),
+        onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
+      });
+    },
+    () => {
+      host.remove();
+      toast('Your diary could not load — check your connection and tap again.');
+    },
+  );
 }
 function showColdOpenOverlay(): void {
   coldOpenCleanup?.();
@@ -3050,5 +3185,13 @@ function showColdOpenOverlay(): void {
 // Onboarding is one tap from the homepage and skippable — never a wall.
 // Static import so Vite bundles the preload module (the old ignored
 // variable dynamic import 404'd in production and preload never ran).
-try { startPreload(); } catch { /* preload is an optimisation, never a gate */ }
+try {
+  startPreload();
+  // Predictive: after homepage settles, idle-warm near tier (sprites,
+  // paintings, Vanu expressions) at concurrency 2 / low priority so
+  // boarding feels instant — never competes with first paint.
+  const warm = () => { const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; if (c?.saveData || c?.effectiveType === '2g' || c?.effectiveType === 'slow-2g') return; void prefetchTier('near'); };
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 6000 });
+  else setTimeout(warm, 4000);
+} catch { /* preload is an optimisation, never a gate */ }
 showOpeningStory();

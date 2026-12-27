@@ -8,8 +8,10 @@ import {
   VANU_NAME,
   VANU_TURBANS,
   isStickyExpression,
+  clampVanuSize,
   mountVanu,
   oneLineHint,
+  vanuPlacement,
   reactionForEvent,
   vanuSpriteUrl,
 } from '../src/ui/vanu';
@@ -34,9 +36,9 @@ describe('vanu sprites on disk', () => {
     }
   });
 
-  it('the head-only full-body generation is gone, nani-home kept', () => {
+  it('the head-only full-body generation is gone, nani-home removed (perf: unused)', () => {
     expect(existsSync(join(SPRITE_DIR, 'media-generation-vanu-full-body-0-50067c35-d4e6-4098-92d0-5fc064475c1f.webp'))).toBe(false);
-    expect(existsSync(join(SPRITE_DIR, 'media-generation-nani-home-0-fcf9c93d-8da3-42a6-a8dd-4a79e3cd5541.webp'))).toBe(true);
+    expect(existsSync(join(SPRITE_DIR, 'media-generation-nani-home-0-fcf9c93d-8da3-42a6-a8dd-4a79e3cd5541.webp'))).toBe(false);
   });
 });
 
@@ -203,9 +205,9 @@ describe('mountVanu', () => {
     const vanu = mountVanu(container, { anchor, size: 96 });
     const root = container.children[0];
     expect(root.className).toContain('sve-vanu--anchored');
-    // anchor right=380, offset x=-8, size 96 -> left 276; top 500-72=428
+    // size 96 clamps to 104; above anchor: left 380-104=276, top 500-104-10=386
     expect(root.style.left).toBe('276px');
-    expect(root.style.top).toBe('428px');
+    expect(root.style.top).toBe('386px');
     vanu.setAnchor(null);
     expect(root.className).not.toContain('sve-vanu--anchored');
     vanu.destroy();
@@ -218,5 +220,37 @@ describe('mountVanu', () => {
     vanu.react('wake');
     expect(vanu.expression).toBe('idle');
     vanu.destroy();
+  });
+});
+
+describe('PERF lane D — presence, placement, bubble flip', () => {
+  it('clamps display size into the 104-118px box band (78-88px visible)', () => {
+    expect(clampVanuSize(35)).toBe(104);
+    expect(clampVanuSize(92)).toBe(104);
+    expect(clampVanuSize(110)).toBe(110);
+    expect(clampVanuSize(400)).toBe(118);
+    expect(clampVanuSize(undefined)).toBe(110);
+  });
+  it('sprite sources are >=320px so the bigger display stays crisp', () => {
+    for (const expr of VANU_EXPRESSIONS) {
+      const b = readFileSync(join(SPRITE_DIR, `vanu-${expr}.png`));
+      expect(b.readUInt32BE(16), expr).toBeGreaterThanOrEqual(320); // IHDR width
+    }
+  });
+  it('floats above a mid-screen anchor (above Amit), bubble above her', () => {
+    const p = vanuPlacement({ left: 400, right: 460, top: 400, bottom: 470 }, 110, { width: 1024, height: 768 });
+    expect(p).toMatchObject({ x: 350, y: 280, bubble: 'above', bubbleAlign: 'center' });
+  });
+  it('top-hugging anchor (objective pill): drops below it, bubble below her', () => {
+    const p = vanuPlacement({ left: 400, right: 620, top: 6, bottom: 38 }, 110, { width: 1024, height: 768 });
+    expect(p.y).toBe(48);
+    expect(p.bubble).toBe('below');
+  });
+  it('bubble aligns inward near viewport edges; position stays on-screen', () => {
+    const vp = { width: 390, height: 700 };
+    expect(vanuPlacement({ left: 0, right: 60, top: 400, bottom: 460 }, 110, vp).bubbleAlign).toBe('start');
+    const right = vanuPlacement({ left: 330, right: 390, top: 400, bottom: 460 }, 110, vp);
+    expect(right.bubbleAlign).toBe('end');
+    expect(right.x).toBeLessThanOrEqual(390 - 110 - 8);
   });
 });

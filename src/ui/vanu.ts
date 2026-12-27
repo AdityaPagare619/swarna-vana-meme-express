@@ -42,6 +42,55 @@ export const VANU_TURBANS: readonly VanuTurban[] = [
 
 const DEFAULT_BASE = '/images/vanu';
 
+/**
+ * Display size contract (PERF lane D): sprites are 320px sources whose
+ * painted head fills ~75% of the frame, so a 104-118px box shows a
+ * 78-88px Vanu — unmissable in-train, still crisp (source >> display).
+ * Requests outside the band are clamped, never honoured into invisibility.
+ */
+export const VANU_SIZE_MIN = 104;
+export const VANU_SIZE_MAX = 118;
+export const VANU_SIZE_DEFAULT = 110;
+export function clampVanuSize(size: number | undefined): number {
+  const n = typeof size === 'number' && Number.isFinite(size) ? size : VANU_SIZE_DEFAULT;
+  return Math.min(VANU_SIZE_MAX, Math.max(VANU_SIZE_MIN, Math.round(n)));
+}
+
+export interface VanuPlacement {
+  x: number; y: number;
+  /** Speech bubble side: below her near the top edge, above otherwise. */
+  bubble: 'above' | 'below';
+  /** Bubble horizontal alignment so it never leaves the viewport. */
+  bubbleAlign: 'start' | 'center' | 'end';
+}
+
+/**
+ * Anchor placement: prefer floating ABOVE the anchor (above Amit, clear
+ * offset); when the anchor hugs the top (objective pill), drop below it
+ * instead of clamping over the HUD. Bubble flips with her so it never
+ * covers the pill/HUD or runs off an edge.
+ */
+export function vanuPlacement(
+  rect: { left: number; right: number; top: number; bottom: number },
+  size: number,
+  viewport: { width: number; height: number },
+  offset: { x: number; y: number } = { x: 0, y: 0 },
+): VanuPlacement {
+  const GAP = 10, EDGE = 8;
+  const maxX = Math.max(EDGE, viewport.width - size - EDGE);
+  const maxY = Math.max(EDGE, viewport.height - size - EDGE);
+  const x = Math.min(Math.max(rect.right - size + offset.x, EDGE), maxX);
+  let y = rect.top - size - GAP + offset.y;
+  if (y < EDGE) y = rect.bottom + GAP + offset.y;
+  y = Math.min(Math.max(y, EDGE), maxY);
+  const centre = x + size / 2;
+  return {
+    x, y,
+    bubble: y < 150 ? 'below' : 'above',
+    bubbleAlign: centre < 130 ? 'start' : centre > viewport.width - 130 ? 'end' : 'center',
+  };
+}
+
 /** Sprite URL for an expression. Turban colour applies to idle only. */
 export function vanuSpriteUrl(
   expression: VanuExpression,
@@ -101,7 +150,7 @@ export function oneLineHint(text: string, max: number = VANU_HINT_MAX): string {
 }
 
 export interface VanuOptions {
-  /** Head size in px (width; height follows). Default 96. */
+  /** Head box px; clamped to 104-118 so she reads 78-88px. Default 110. */
   size?: number;
   turban?: VanuTurban;
   basePath?: string;
@@ -111,7 +160,7 @@ export interface VanuOptions {
    * A function is re-read every frame, so re-rendered anchors still work.
    */
   anchor?: HTMLElement | (() => HTMLElement | null) | null;
-  /** Offset from the anchor's top-right corner. Default { x: -8, y: -72 }. */
+  /** Extra offset from the computed above/below-anchor spot. Default 0,0. */
   anchorOffset?: { x: number; y: number };
   /** Tap/click (and Enter/Space) handler — e.g. ask for the next hint. */
   onTap?: () => void;
@@ -159,6 +208,19 @@ const CSS = `
 .sve-vanu__hint::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);
   border:6px solid transparent;border-top-color:var(--sve-brass,#c9973f);border-bottom:0}
 .sve-vanu__hint--on{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
+.sve-vanu__hint{max-width:min(230px,calc(100vw - 24px));z-index:2}
+.sve-vanu__hint--below{bottom:auto;top:calc(100% + 12px);transform:translateX(-50%) translateY(-4px)}
+.sve-vanu__hint--below.sve-vanu__hint--on{transform:translateX(-50%) translateY(0)}
+.sve-vanu__hint--below::after{top:auto;bottom:100%;border-top-color:transparent;
+  border-bottom:6px solid var(--sve-brass,#c9973f);border-top:0}
+.sve-vanu__hint--start{left:0;transform:translateY(4px)}
+.sve-vanu__hint--start.sve-vanu__hint--on{transform:translateY(0)}
+.sve-vanu__hint--start::after{left:24px;transform:none}
+.sve-vanu__hint--end{left:auto;right:0;transform:translateY(4px)}
+.sve-vanu__hint--end.sve-vanu__hint--on{transform:translateY(0)}
+.sve-vanu__hint--end::after{left:auto;right:18px;transform:none}
+.sve-vanu--paused .sve-vanu__bob,.sve-vanu--paused .sve-vanu__shadow,
+.sve-vanu--paused .sve-vanu__img--pop{animation-play-state:paused}
 @keyframes sve-vanu-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
 @keyframes sve-vanu-shadow{0%,100%{transform:scaleX(1);opacity:.9}50%{transform:scaleX(.82);opacity:.6}}
 @keyframes sve-vanu-pop{0%{transform:scale(.92)}55%{transform:scale(1.06)}100%{transform:scale(1)}}
@@ -179,13 +241,13 @@ export function mountVanu(container: HTMLElement, options: VanuOptions = {}): Va
   const doc = container.ownerDocument ?? document;
   ensureStyle(doc);
 
-  const size = options.size ?? 96;
+  const size = clampVanuSize(options.size);
   const basePath = options.basePath ?? DEFAULT_BASE;
   const hintMs = options.hintMs ?? 6000;
   let turban: VanuTurban = options.turban ?? 'teal';
   let expression: VanuExpression = 'idle';
   let anchor = options.anchor ?? null;
-  const offset = options.anchorOffset ?? { x: -8, y: -72 };
+  const offset = options.anchorOffset ?? { x: 0, y: 0 };
   let destroyed = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
@@ -267,19 +329,23 @@ export function mountVanu(container: HTMLElement, options: VanuOptions = {}): Va
     if (next !== 'sleep') armSleep();
   }
 
+  let hintPlace = '';
+  function paintHint(on: boolean): void {
+    hintEl.className = 'sve-vanu__hint' + hintPlace + (on ? ' sve-vanu__hint--on' : '');
+  }
   function showHint(text: string): void {
     if (destroyed) return;
     const line = oneLineHint(text);
     if (!line) { hideHint(); return; }
     hintEl.textContent = line;
-    hintEl.className = 'sve-vanu__hint sve-vanu__hint--on';
+    paintHint(true);
     if (hintTimer) clearTimeout(hintTimer);
     if (hintMs > 0) hintTimer = setTimeout(hideHint, hintMs);
   }
 
   function hideHint(): void {
     if (hintTimer) { clearTimeout(hintTimer); hintTimer = undefined; }
-    hintEl.className = 'sve-vanu__hint';
+    paintHint(false);
   }
 
   function react(event: VanuEvent, opts: { hint?: string; holdMs?: number } = {}): void {
@@ -294,29 +360,54 @@ export function mountVanu(container: HTMLElement, options: VanuOptions = {}): Va
     }
   }
 
+  let paused = false;
+  function paintRoot(): void {
+    el.className = 'sve-vanu'
+      + (anchor ? ' sve-vanu--anchored' : '')
+      + (options.onTap ? ' sve-vanu--tappable' : '')
+      + (paused ? ' sve-vanu--paused' : '');
+  }
+  let lastX = -1, lastY = -1, lastPlace = '';
   function followAnchor(): void {
-    if (destroyed || !anchor) return;
+    if (destroyed || !anchor || paused) return;
     const target = typeof anchor === 'function' ? anchor() : anchor;
     if (target) {
       const rect = target.getBoundingClientRect();
       const view = doc.defaultView;
-      const maxX = (view?.innerWidth ?? rect.right + size) - size - 4;
-      const maxY = (view?.innerHeight ?? rect.bottom + size) - size - 4;
-      const x = Math.min(Math.max(rect.right + offset.x - size, 4), Math.max(maxX, 4));
-      const y = Math.min(Math.max(rect.top + offset.y, 4), Math.max(maxY, 4));
-      el.style.left = `${x}px`;
-      el.style.top = `${y}px`;
+      const place = vanuPlacement(rect, size, {
+        width: view?.innerWidth ?? rect.right + size,
+        height: view?.innerHeight ?? rect.bottom + size,
+      }, offset);
+      // Write styles only on real movement — no per-frame layout churn.
+      if (place.x !== lastX || place.y !== lastY) {
+        lastX = place.x; lastY = place.y;
+        el.style.left = `${place.x}px`;
+        el.style.top = `${place.y}px`;
+      }
+      const suffix = (place.bubble === 'below' ? ' sve-vanu__hint--below' : '')
+        + (place.bubbleAlign !== 'center' ? ` sve-vanu__hint--${place.bubbleAlign}` : '');
+      if (suffix !== lastPlace) {
+        lastPlace = suffix; hintPlace = suffix;
+        paintHint(hintEl.className.includes('--on'));
+      }
     }
     if (typeof requestAnimationFrame !== 'undefined') raf = requestAnimationFrame(followAnchor);
   }
+
+  // Ambient bob/shadow + follow loop pause while the tab is hidden.
+  const onVisibility = (): void => {
+    paused = doc.hidden === true;
+    paintRoot();
+    if (!paused && anchor && !destroyed) followAnchor();
+  };
+  doc.addEventListener?.('visibilitychange', onVisibility);
 
   function setAnchor(next: VanuOptions['anchor']): void {
     anchor = next ?? null;
     if (raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf);
     raf = 0;
-    el.className = 'sve-vanu'
-      + (anchor ? ' sve-vanu--anchored' : '')
-      + (options.onTap ? ' sve-vanu--tappable' : '');
+    lastX = -1; lastY = -1;
+    paintRoot();
     if (anchor) followAnchor();
     else { el.style.left = ''; el.style.top = ''; }
   }
@@ -352,6 +443,7 @@ export function mountVanu(container: HTMLElement, options: VanuOptions = {}): Va
       if (hintTimer) clearTimeout(hintTimer);
       if (sleepTimer) clearTimeout(sleepTimer);
       if (raf && typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf);
+      doc.removeEventListener?.('visibilitychange', onVisibility);
       if (options.onTap) {
         el.removeEventListener('click', onClick);
         el.removeEventListener('keydown', onKey);

@@ -1,14 +1,23 @@
-// Lane B: smart preloading — manifest coverage of public/, tier
-// priority, dedupe, concurrency caps, idle/paint gating, data-saver
-// skips, failure tolerance, cancel, and startPreload singleton joins.
+// PERF lane A: LAZY-BY-DEFAULT loading. Auto = critical tier only
+// (<1.5 MB, no audio/video); near/idle load only via prefetchTier /
+// prefetchUrls (idle-gated, priority low, concurrency 2); radio mp3s,
+// morph videos, remix, nani-home webp and opening_hero.jpg are out of
+// the manifest entirely. Engine behaviour (tier order, dedupe,
+// concurrency caps, gating, data-saver, failure tolerance, cancel,
+// singleton joins) is covered below too.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   __resetPreloadForTests,
+  AUTO_PRELOAD_MANIFEST,
+  AUTO_PRELOAD_TOTAL_BYTES,
   createPreloadRun,
   CRITICAL_PRELOAD_URLS,
   dedupeAssets,
+  PREFETCH_CONCURRENCY,
+  prefetchTier,
+  prefetchUrls,
   PRELOAD_MANIFEST,
   PRELOAD_TOTAL_BYTES,
   startPreload,
@@ -54,56 +63,132 @@ function deferredLoader() {
 beforeEach(() => __resetPreloadForTests());
 afterEach(() => __resetPreloadForTests());
 
-describe('PRELOAD_MANIFEST vs public/', () => {
-  it('covers every game asset in public/ (only README art excluded)', () => {
+describe('PRELOAD_MANIFEST vs public/ (lazy-by-default)', () => {
+  // Deliberately NOT in the manifest: feature code loads these itself,
+  // on demand. They used to auto-flood 36.9 MB in the background.
+  const EXCLUDED = [
+    '/audio/radio/bn.mp3',
+    '/audio/radio/hi.mp3',
+    '/audio/radio/kn.mp3',
+    '/audio/radio/mr.mp3',
+    '/audio/radio/pa.mp3',
+    '/audio/radio/ta.mp3',
+    '/images/opening_hero.jpg',
+    '/images/vanu/media-generation-nani-home-0-fcf9c93d-8da3-42a6-a8dd-4a79e3cd5541.webp',
+    '/opening_seq/morph_hero_outro.mp4',
+    '/opening_seq/morph_souls_chorus.mp4',
+    '/opening_seq/opening_remix.mp3',
+    '/opening_seq/souls_alive.mp4',
+    '/readme/hero_demo.gif',
+  ];
+
+  it('covers public/ minus the deliberate exclusions, nothing stale', () => {
     const onDisk = readdirSync(join(process.cwd(), 'public'), { recursive: true })
       .map((p) => `/${String(p).split('\\').join('/')}`)
-      .filter((p) => /\.(png|jpe?g|gif|mp3|mp4|json)$/.test(p));
+      .filter((p) => /\.(png|jpe?g|gif|webp|mp3|mp4|json)$/.test(p))
+      .filter((p) => !/\.tmp\./.test(p)); // transcode scratch, not assets
     const listed = new Set(PRELOAD_MANIFEST.map((a) => a.url));
-    const missing = onDisk.filter(
-      (p) => p !== '/readme/hero_demo.gif' && !listed.has(p),
-    );
-    expect(missing).toEqual([]);
-    expect(listed.has('/readme/hero_demo.gif')).toBe(false);
+    // Every public asset is classified or deliberately excluded.
+    // (Subset, not equality: an excluded file may later be deleted
+    // from public/ entirely, which is also fine.)
+    for (const p of onDisk.filter((p) => !listed.has(p))) {
+      expect(EXCLUDED).toContain(p);
+    }
+    // ...and every manifest entry still exists on disk.
+    expect([...listed].filter((u) => !onDisk.includes(u))).toEqual([]);
   });
 
   it('has unique URLs, sane tiers/kinds/bytes, and known anchors', () => {
     const urls = PRELOAD_MANIFEST.map((a) => a.url);
     expect(new Set(urls).size).toBe(urls.length);
-    expect(PRELOAD_MANIFEST.length).toBeGreaterThanOrEqual(125);
+    expect(PRELOAD_MANIFEST).toHaveLength(136);
     expect(PRELOAD_TOTAL_BYTES).toBe(
       PRELOAD_MANIFEST.reduce((s, a) => s + a.bytes, 0),
     );
     for (const a of PRELOAD_MANIFEST) {
       expect(a.bytes).toBeGreaterThan(0);
       expect(['critical', 'near', 'idle', 'heavy']).toContain(a.tier);
+      // No audio/video anywhere in the manifest any more.
+      expect(['image', 'data']).toContain(a.kind);
+      expect(a.url).not.toMatch(/\.(mp3|mp4|webp)$/);
     }
     const tierOf = (url: string) =>
       PRELOAD_MANIFEST.find((a) => a.url === url)?.tier;
-    // First screen + next screen are critical; bulk media is heavy.
+    const count = (tier: PreloadTier) =>
+      PRELOAD_MANIFEST.filter((a) => a.tier === tier).length;
+    expect(count('critical')).toBe(15);
+    expect(count('near')).toBe(60);
+    expect(count('idle')).toBe(61);
+    expect(count('heavy')).toBe(0);
+    // Auto tier: hero, departure, Vanu idle, Amit/Ajji/chai/TTE.
     expect(tierOf('/opening_seq/hero.jpg')).toBe('critical');
     expect(tierOf('/images/departure_junction.jpg')).toBe('critical');
+    expect(tierOf('/images/vanu/vanu-idle.png')).toBe('critical');
     expect(tierOf('/sprites/amit_down_idle.png')).toBe('critical');
-    expect(tierOf('/opening_seq/opening_remix.mp3')).toBe('near');
+    expect(tierOf('/sprites/ajji_seated.png')).toBe('critical');
+    expect(tierOf('/sprites/chai_right_a.png')).toBe('critical');
+    expect(tierOf('/sprites/tte_stand.png')).toBe('critical');
+    // Film/remix data is on-demand now, with the film scenes.
+    expect(tierOf('/opening_seq/remix_energy.json')).toBe('near');
     expect(tierOf('/khidki/mr.jpg')).toBe('near');
     expect(tierOf('/sprites/anim/meme_binod_f0.png')).toBe('idle');
-    expect(tierOf('/audio/radio/hi.mp3')).toBe('heavy');
-    expect(tierOf('/opening_seq/souls_alive.mp4')).toBe('heavy');
-    // Every sprite anim frame + radio track is listed.
+    // Removed entirely — loaded by their features, on demand.
+    for (const url of EXCLUDED) expect(tierOf(url)).toBeUndefined();
     expect(urls.filter((u) => u.startsWith('/sprites/anim/'))).toHaveLength(54);
-    expect(urls.filter((u) => u.startsWith('/audio/radio/'))).toHaveLength(6);
     expect(urls.filter((u) => u.startsWith('/khidki/'))).toHaveLength(5);
   });
 
-  it('index.html preloads only critical first-paint assets', () => {
-    const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
-    const preloads = [...html.matchAll(/rel="preload"[^>]*href="([^"]+)"/g)]
-      .map((m) => m[1]);
-    expect(preloads).toContain('/opening_seq/hero.jpg');
-    for (const href of preloads) {
-      expect(CRITICAL_PRELOAD_URLS).toContain(href);
-      expect(href).not.toMatch(/\.(mp3|mp4)$/);
+  it('AUTO manifest: critical only, <1.5 MB, no audio/video', () => {
+    expect(AUTO_PRELOAD_MANIFEST).toHaveLength(15);
+    expect(AUTO_PRELOAD_TOTAL_BYTES).toBeLessThan(1_500_000);
+    expect(AUTO_PRELOAD_TOTAL_BYTES).toBe(
+      AUTO_PRELOAD_MANIFEST.reduce((s, a) => s + a.bytes, 0),
+    );
+    for (const a of AUTO_PRELOAD_MANIFEST) {
+      expect(a.tier).toBe('critical');
+      expect(a.kind).not.toBe('audio');
+      expect(a.kind).not.toBe('video');
     }
+    expect(CRITICAL_PRELOAD_URLS).toEqual(
+      AUTO_PRELOAD_MANIFEST.map((a) => a.url),
+    );
+  });
+
+  it('index.html preloads only the hero image', () => {
+    const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
+    const preloads = [...html.matchAll(/rel="preload" as="image"[^>]*href="([^"]+)"/g)]
+      .map((m) => m[1]);
+    expect(preloads).toEqual(['/opening_seq/hero.jpg']);
+    expect(CRITICAL_PRELOAD_URLS).toContain(preloads[0]);
+  });
+
+  it('vercel.json caches hashed assets immutable, public art 7d + SWR', () => {
+    const vercel = JSON.parse(
+      readFileSync(join(process.cwd(), 'vercel.json'), 'utf8'),
+    ) as {
+      headers: Array<{
+        source: string;
+        headers: Array<{ key: string; value: string }>;
+      }>;
+    };
+    const cacheOf = (source: string) =>
+      vercel.headers
+        .find((h) => h.source === source)
+        ?.headers.find((h) => h.key === 'Cache-Control')?.value;
+    expect(cacheOf('/assets/(.*)')).toBe(
+      'public, max-age=31536000, immutable',
+    );
+    for (const source of [
+      '/images/(.*)',
+      '/sprites/(.*)',
+      '/opening_seq/(.*)',
+      '/khidki/(.*)',
+    ]) {
+      expect(cacheOf(source)).toContain('public');
+      expect(cacheOf(source)).toContain('max-age=604800');
+      expect(cacheOf(source)).toContain('stale-while-revalidate');
+    }
+    expect(cacheOf('/audio/(.*)')).toContain('max-age=604800');
   });
 });
 
@@ -292,12 +377,12 @@ describe('createPreloadRun queue', () => {
   });
 });
 
-describe('startPreload singleton', () => {
+describe('startPreload singleton (auto = critical only)', () => {
   it('concurrent calls join one run; later calls do not refetch', async () => {
     const fetched: string[] = [];
     const options = {
       ...noWait,
-      manifest: [asset('/a.png', 'critical'), asset('/b.png', 'near')],
+      manifest: [asset('/a.png', 'critical'), asset('/b.png', 'critical')],
       loader: async (a: PreloadAsset) => { fetched.push(a.url); },
     };
     const seenA: number[] = [];
@@ -321,7 +406,7 @@ describe('startPreload singleton', () => {
     const fetched: string[] = [];
     const options = {
       ...noWait,
-      manifest: [asset('/a.png', 'critical'), asset('/b.png', 'near')],
+      manifest: [asset('/a.png', 'critical'), asset('/b.png', 'critical')],
       loader: async (a: PreloadAsset) => {
         fetched.push(a.url);
         if (a.url === '/b.png' && failB) throw new Error('offline');
@@ -333,5 +418,144 @@ describe('startPreload singleton', () => {
     const second = await startPreload(undefined, options).promise;
     expect(second).toMatchObject({ loaded: 2, failed: 0 });
     expect(fetched).toEqual(['/a.png', '/b.png', '/b.png']); // /a.png cached
+  });
+
+  it('NEVER auto-fetches near/idle/heavy, even from a custom manifest', async () => {
+    const fetched: string[] = [];
+    const summary = await startPreload(undefined, {
+      ...noWait,
+      manifest: [
+        asset('/crit.png', 'critical'),
+        asset('/near.png', 'near'),
+        asset('/idle.png', 'idle'),
+        asset('/radio.mp3', 'heavy'),
+      ],
+      loader: async (a) => { fetched.push(a.url); },
+    }).promise;
+    expect(fetched).toEqual(['/crit.png']);
+    expect(summary).toMatchObject({ total: 1, loaded: 1, done: true });
+  });
+
+  it('default manifest auto-loads exactly the 15 critical assets', async () => {
+    const fetched: string[] = [];
+    const summary = await startPreload(undefined, {
+      ...noWait,
+      loader: async (a) => { fetched.push(a.url); },
+    }).promise;
+    expect(fetched.sort()).toEqual([...CRITICAL_PRELOAD_URLS].sort());
+    expect(fetched).toContain('/images/vanu/vanu-idle.png');
+    expect(summary.totalBytes).toBe(AUTO_PRELOAD_TOTAL_BYTES);
+    expect(summary.totalBytes).toBeLessThan(1_500_000);
+  });
+});
+
+describe('on-demand prefetch API', () => {
+  it('prefetchTier loads only that tier, idle-gated, concurrency 2', async () => {
+    const idleCbs: Array<() => void> = [];
+    const d = deferredLoader();
+    const run = prefetchTier('near', {
+      connection: null,
+      scheduleIdle: (cb) => idleCbs.push(cb),
+      loader: d.loader,
+    });
+    await flush();
+    expect(d.started).toEqual([]); // nothing before an idle slot
+    idleCbs.forEach((cb) => cb());
+    await flush();
+    expect(d.started).toHaveLength(PREFETCH_CONCURRENCY);
+    expect(PREFETCH_CONCURRENCY).toBe(2);
+    // Drain: resolve whatever is pending until the run settles.
+    for (let guard = 0; guard < 100 && d.pending.size > 0; guard++) {
+      for (const url of [...d.pending.keys()]) d.pending.get(url)!.resolve();
+      await flush();
+    }
+    const summary = await run.promise;
+    const nearUrls = PRELOAD_MANIFEST
+      .filter((a) => a.tier === 'near')
+      .map((a) => a.url);
+    expect(d.started.sort()).toEqual([...nearUrls].sort());
+    expect(summary).toMatchObject({ loaded: 60, failed: 0, done: true });
+    expect(d.maxInFlight()).toBeLessThanOrEqual(2);
+  });
+
+  it('prefetchTier(heavy) is a no-op; warmed tiers are not refetched', async () => {
+    const fetched: string[] = [];
+    const loader = async (a: PreloadAsset) => { fetched.push(a.url); };
+    const heavy = await prefetchTier('heavy', {
+      connection: null, scheduleIdle: immediate, loader,
+    }).promise;
+    expect(heavy).toMatchObject({ total: 0, loaded: 0, done: true });
+    expect(fetched).toEqual([]);
+
+    await prefetchTier('idle', {
+      connection: null, scheduleIdle: immediate, loader,
+    }).promise;
+    expect(fetched).toHaveLength(61);
+    const again = await prefetchTier('idle', {
+      connection: null, scheduleIdle: immediate, loader,
+    }).promise;
+    expect(again.loaded).toBe(61); // counted from warmed cache
+    expect(fetched).toHaveLength(61); // zero refetches
+  });
+
+  it('identical concurrent prefetch calls join one run', async () => {
+    const d = deferredLoader();
+    const options = {
+      connection: null, scheduleIdle: immediate, loader: d.loader,
+    } as const;
+    const first = prefetchUrls(['/khidki/mr.jpg', '/opening_seq/souls.jpg'], options);
+    const second = prefetchUrls(['/opening_seq/souls.jpg', '/khidki/mr.jpg'], options);
+    expect(second).toBe(first);
+    await flush();
+    expect(d.started.sort()).toEqual(['/khidki/mr.jpg', '/opening_seq/souls.jpg']);
+    for (const url of [...d.pending.keys()]) d.pending.get(url)!.resolve();
+    await expect(first.promise).resolves.toMatchObject({ loaded: 2 });
+  });
+
+  it('prefetchUrls dedupes, classifies unknown audio/video, respects data-saver', async () => {
+    const fetched: string[] = [];
+    const loader = async (a: PreloadAsset) => { fetched.push(a.url); };
+    const summary = await prefetchUrls(
+      ['/audio/radio/mr.mp3', '/audio/radio/mr.mp3', '/opening_seq/hero.jpg'],
+      { connection: null, scheduleIdle: immediate, loader },
+    ).promise;
+    expect(fetched.sort()).toEqual([
+      '/audio/radio/mr.mp3', '/opening_seq/hero.jpg',
+    ]);
+    expect(summary.loaded).toBe(2);
+
+    // Save-Data still skips heavy (radio) unless explicitly opted out.
+    const skipped = await prefetchUrls(['/audio/radio/hi.mp3'], {
+      connection: { saveData: true }, scheduleIdle: immediate, loader,
+    }).promise;
+    expect(skipped).toMatchObject({ loaded: 0, skipped: 1 });
+    const optedOut = await prefetchUrls(['/audio/radio/hi.mp3'], {
+      connection: { saveData: true },
+      respectDataSaver: false,
+      scheduleIdle: immediate,
+      loader,
+    }).promise;
+    expect(optedOut.loaded).toBe(1);
+  });
+
+  it('default on-demand loader fetches at priority low; auto at high', async () => {
+    const calls: Array<{ url: string; priority?: string }> = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), priority: init?.priority });
+      return { ok: true, status: 200, blob: async () => new Blob([]) };
+    }) as typeof fetch;
+    try {
+      await prefetchUrls(['/khidki/pa.jpg'], {
+        connection: null, scheduleIdle: immediate,
+      }).promise;
+      expect(calls).toEqual([{ url: '/khidki/pa.jpg', priority: 'low' }]);
+      calls.length = 0;
+      await startPreload(undefined, { ...noWait }).promise;
+      expect(calls).toHaveLength(15);
+      expect(calls.every((c) => c.priority === 'high')).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

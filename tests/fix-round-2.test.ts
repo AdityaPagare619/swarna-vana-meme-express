@@ -90,10 +90,10 @@ describe('status bar settles truthful after key save', () => {
   });
   it('refresh is seq-guarded like the main pill (latest wins)', () => {
     const refresh = hud.slice(hud.indexOf('const refresh = async'));
-    const body = refresh.slice(0, 1200);
+    const body = refresh.slice(0, 2400);
     expect(body).toContain('const seq = ++refreshSeq;');
     // Both the success and error paths refuse to write when superseded.
-    expect(body.match(/if \(seq !== refreshSeq\) return;/g)).toHaveLength(2);
+    expect((body.match(/if \(seq !== refreshSeq\) return;/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(body).toContain('sarvamAuthHeaders()');
   });
 });

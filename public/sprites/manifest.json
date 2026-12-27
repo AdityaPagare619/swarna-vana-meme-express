@@ -155,8 +155,8 @@
   },
   "card_squad": {
     "file": "sprites/card_squad.png",
-    "w": 460,
-    "h": 280,
+    "w": 384,
+    "h": 234,
     "raw_box": [
       117,
       177,

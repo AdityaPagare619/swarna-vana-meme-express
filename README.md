@@ -10,7 +10,7 @@
 
 *Don't study a language. Travel in it.*
 
-<img src="public/readme/hero_demo.gif" alt="The Swarna Vana Express train world — coaches, passengers, musical window" width="720" />
+<img src="docs/hero_demo.gif" alt="The Swarna Vana Express train world — coaches, passengers, musical window" width="720" />
 
 </div>
 
