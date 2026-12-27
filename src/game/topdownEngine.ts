@@ -818,6 +818,7 @@ export class TopDownGame {
     let best: NearestNpcInfo | null = null;
     for (const n of this.npcs) {
       if (!bubbleCoachMatches(playerCoach, n.coach)) continue;
+      if (n.coach === 'PLATFORM' && !this.haltActive) continue; // crowd only at halt
       const dist = Math.hypot(this.player.x - n.x, this.player.y - n.y);
       if (dist < n.radius && (!best || dist < best.dist)) {
         best = {

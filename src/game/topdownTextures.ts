@@ -15,6 +15,7 @@ export interface TexturePatterns {
   tactileYellow: CanvasPattern | null;
   teak: CanvasPattern | null;
   ballast: CanvasPattern | null;
+  grassVerge: CanvasPattern | null;
   paperGrain: CanvasPattern | null;
 }
 
@@ -187,6 +188,27 @@ export function createPatterns(ctx: CanvasRenderingContext2D): TexturePatterns {
       g.fillStyle = cols[Math.floor(rnd() * cols.length)];
       g.fillRect(rnd() * 128, rnd() * 96, 1.5 + rnd() * 2, 1.5 + rnd() * 2);
     }
+    // Weathering: tea stains, hairline cracks, patched tar seams
+    for (let i = 0; i < 7; i++) {
+      g.fillStyle = 'rgba(122,92,58,0.10)';
+      g.beginPath();
+      g.ellipse(rnd() * 128, rnd() * 96, 8 + rnd() * 16, 5 + rnd() * 9, rnd() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.strokeStyle = 'rgba(51,36,26,0.28)';
+    g.lineWidth = 0.9;
+    for (let i = 0; i < 5; i++) {
+      let cx = rnd() * 128;
+      let cy = rnd() * 96;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      for (let k = 0; k < 4; k++) {
+        cx += (rnd() - 0.3) * 22;
+        cy += (rnd() - 0.5) * 14;
+        g.lineTo(cx, cy);
+      }
+      g.stroke();
+    }
     return ctx.createPattern(c, 'repeat');
   })();
 
@@ -202,6 +224,11 @@ export function createPatterns(ctx: CanvasRenderingContext2D): TexturePatterns {
         g.beginPath();
         g.arc(x, y, 1.9, 0, Math.PI * 2);
         g.fill();
+        g.fillStyle = 'rgba(255,240,190,0.8)';
+        g.beginPath();
+        g.arc(x - 0.6, y - 0.7, 0.8, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#b98212';
       }
     }
     g.strokeStyle = 'rgba(51,36,26,0.18)';
@@ -227,17 +254,72 @@ export function createPatterns(ctx: CanvasRenderingContext2D): TexturePatterns {
     return ctx.createPattern(c, 'repeat');
   })();
 
-  // 10. Crushed railway ballast gravel
+  // 10. Crushed railway ballast: angular fractured stones with shaded
+  // facets and dark crevices, not confetti rectangles.
   const ballast = (() => {
     const c = makeCanvas(128, 128);
     const g = c.getContext('2d')!;
     const rnd = seededRandom(999);
-    g.fillStyle = '#8b8378';
+    g.fillStyle = '#6e665c';
     g.fillRect(0, 0, 128, 128);
-    const cols = ['#6f685e', '#9c9387', '#7b746a', '#aea598', '#5c554d'];
-    for (let i = 0; i < 420; i++) {
+    const cols = ['#7b746a', '#8b8378', '#9c9387', '#655d53', '#a89d8e', '#5c554d'];
+    for (let i = 0; i < 340; i++) {
+      const cx = rnd() * 128;
+      const cy = rnd() * 128;
+      const r = 2.4 + rnd() * 4.2;
+      const a0 = rnd() * Math.PI * 2;
       g.fillStyle = cols[Math.floor(rnd() * cols.length)];
-      g.fillRect(rnd() * 128, rnd() * 128, 2 + rnd() * 3.5, 2 + rnd() * 3);
+      g.strokeStyle = 'rgba(38,32,26,0.5)';
+      g.lineWidth = 0.7;
+      g.beginPath();
+      for (let k = 0; k < 5; k++) {
+        const a = a0 + (k * Math.PI * 2) / 5;
+        const rr2 = r * (0.72 + rnd() * 0.45);
+        const px = cx + Math.cos(a) * rr2;
+        const py = cy + Math.sin(a) * rr2 * 0.78;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fill();
+      g.stroke();
+      // Sunlit top facet
+      g.fillStyle = 'rgba(255,244,214,0.22)';
+      g.beginPath();
+      g.ellipse(cx - r * 0.22, cy - r * 0.3, r * 0.42, r * 0.22, -0.4, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Rust dust + sparse dry grass flecks between stones
+    for (let i = 0; i < 46; i++) {
+      g.fillStyle = rnd() > 0.5 ? 'rgba(150,84,44,0.28)' : 'rgba(110,138,74,0.4)';
+      g.fillRect(rnd() * 128, rnd() * 128, 2.4, 1.2);
+    }
+    return ctx.createPattern(c, 'repeat');
+  })();
+
+  // 10b. Grass verge spilling past the platform edge / track cess
+  const grassVerge = (() => {
+    const c = makeCanvas(96, 32);
+    const g = c.getContext('2d')!;
+    const rnd = seededRandom(4242);
+    g.fillStyle = '#6d8a4c';
+    g.fillRect(0, 0, 96, 32);
+    const cols = ['#5a7a3e', '#7fa055', '#93b464', '#4f7038'];
+    for (let i = 0; i < 260; i++) {
+      const gx = rnd() * 96;
+      const gy = 6 + rnd() * 26;
+      g.strokeStyle = cols[Math.floor(rnd() * cols.length)];
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(gx, gy);
+      g.quadraticCurveTo(gx + (rnd() - 0.5) * 4, gy - 4, gx + (rnd() - 0.5) * 7, gy - 6 - rnd() * 4);
+      g.stroke();
+    }
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = rnd() > 0.5 ? '#f2d06b' : '#fdf3d0';
+      g.beginPath();
+      g.arc(rnd() * 96, 8 + rnd() * 20, 1.5, 0, Math.PI * 2);
+      g.fill();
     }
     return ctx.createPattern(c, 'repeat');
   })();
@@ -265,6 +347,7 @@ export function createPatterns(ctx: CanvasRenderingContext2D): TexturePatterns {
     tactileYellow,
     teak,
     ballast,
+    grassVerge,
     paperGrain,
   };
 }

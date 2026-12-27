@@ -37,6 +37,26 @@ import { layoutBubbles, OBJECTIVE_ZONE_PX } from './bubbleLayout';
 
 const INK = '#33241a';
 
+/**
+ * Platform-crowd gate (Aditya's bug: mother + balloon kid standing beside
+ * a MOVING train). Platform props were already halt-gated, but platform
+ * NPCs were added to the Y-sorted scene unconditionally, so they stood on
+ * the south ballast while the countryside rushed past. Every renderer
+ * surface that can show an NPC — body, bubble, objective ring/marker,
+ * speaking ring, voice badge, gossip ripple, debug tick — now consumes
+ * this one filtered list, so the crowd exists only at a station halt.
+ */
+export function isPlatformNpc(n: Pick<NpcPlacement, 'coach'>): boolean {
+  return n.coach === 'PLATFORM';
+}
+
+export function visibleNpcsForHalt<T extends Pick<NpcPlacement, 'coach'>>(
+  npcs: readonly T[],
+  haltActive: boolean,
+): T[] {
+  return haltActive ? [...npcs] : npcs.filter((n) => !isPlatformNpc(n));
+}
+
 export interface PlayerState {
   x: number;
   y: number;
@@ -160,6 +180,9 @@ export class TrainRenderer {
     } = state;
 
     const pal = BIOME_PALETTES[biomeKind] || BIOME_PALETTES.deccan;
+    // Single choke point: no platform figure (or its bubble/marker/badge)
+    // can render while the train is moving. Interior coach NPCs unaffected.
+    const visibleNpcs = visibleNpcsForHalt(npcs, haltActive);
     const swayY = haltActive ? 0 : Math.sin(t * 2.1) * 0.9 + Math.sin(t * 9.8) * 0.35;
     const railBump = haltActive ? 0 : Math.pow(Math.max(0, Math.sin(t * 4.4)), 14) * 1.1;
 
@@ -197,7 +220,7 @@ export class TrainRenderer {
     this.drawWashrooms(geom);
 
     // 5b. Pulsing golden floor beacon ring beneath the active objective NPC
-    this.drawObjectiveFloorRing(npcs, hawker, objectiveNpcId, t);
+    this.drawObjectiveFloorRing(visibleNpcs, hawker, objectiveNpcId, t);
 
     // 5c. Subtle animated golden destination ripple ring for tap-to-walk (below entities)
     if (walkTarget) {
@@ -205,12 +228,12 @@ export class TrainRenderer {
     }
 
     // 6. Strict Y-sorted furniture + platform props + NPCs + Hawker + Amit
-    this.drawYSortedScene(geom, player, npcs, hawker, t, haltActive, haltName);
+    this.drawYSortedScene(geom, player, visibleNpcs, hawker, t, haltActive, haltName);
 
     // 7. North & South cutaway walls, windows, south platform exit doors
     this.drawCutawayWalls(geom, haltActive);
     this.drawGangwayDoors(geom);
-    this.drawExteriorBadges();
+    this.drawExteriorBadges(state.trainName);
     this.drawMarigoldTorans(t);
     this.drawMemeCoachFestiveCanopy(t);
     if (haltActive) this.drawPlatformPigeons(t);
@@ -218,7 +241,7 @@ export class TrainRenderer {
     // 8. Fluttering curtains, diagonal sunbeams, fan blade shadows, gossip ripples, particles
     drawSunbeamsAndCurtains(ctx, geom.windows, trainScroll, t);
     drawFanShadows(ctx, geom.fans, t);
-    drawGossipRipples(ctx, npcs, t);
+    drawGossipRipples(ctx, visibleNpcs, t);
     drawParticles(ctx, atmosphere.steamPuffs, atmosphere.dustMotes);
 
     // 9. Drifting clouds, soaring V-formation birds, darting sparrows, passing poles
@@ -227,16 +250,16 @@ export class TrainRenderer {
     drawPassingPolesAndWires(ctx, visX0, visX1, trainScroll, t, haltActive);
 
     // 9b. Subtle stereo acoustic soundwave ring above whichever NPC is speaking
-    this.drawSpeakingRing(npcs, hawker, speakingNpc, t);
+    this.drawSpeakingRing(visibleNpcs, hawker, speakingNpc, t);
 
     // 9c. Live Sarvam Model / Bulbul Voice Profile head badges (auto on speaking/nearest, all in [X] X-Ray mode)
-    this.drawSarvamBadges(player, npcs, hawker, speakingNpc, xRayMode, voiceLang, npcVoiceMeta, camera, vpW, vpH);
+    this.drawSarvamBadges(player, visibleNpcs, hawker, speakingNpc, xRayMode, voiceLang, npcVoiceMeta, camera, vpW, vpH);
 
     // 10. Floating golden objective diamond + "PLAY!" badge above target NPC
-    this.drawObjectiveMarker(npcs, hawker, objectiveNpcId, t, camera, vpH);
+    this.drawObjectiveMarker(visibleNpcs, hawker, objectiveNpcId, t, camera, vpH);
 
     // 11. Smart zero-ghost proximity speech bubbles (clamped below #objective-pill & edges)
-    const npcBubbleRect = this.drawProximityBubbles(player, npcs, hawker, t, hawkerLine, hawkerGloss, camera, vpW, vpH);
+    const npcBubbleRect = this.drawProximityBubbles(player, visibleNpcs, hawker, t, hawkerLine, hawkerGloss, camera, vpW, vpH);
 
     // 11b. TOPMOST overlay: Vanu + her bubble, after world/NPCs/walls/bubbles —
     // never occluded by berth/NPC artwork near top berths.
@@ -249,7 +272,7 @@ export class TrainRenderer {
 
     // 11. Optional debug hitboxes overlay
     if (debug) {
-      this.drawDebugOverlay(geom, player, npcs, hawker, haltActive);
+      this.drawDebugOverlay(geom, player, visibleNpcs, hawker, haltActive);
     }
 
     ctx.restore();
@@ -315,6 +338,72 @@ export class TrainRenderer {
       ctx.fill();
     }
 
+    // Slab expansion joints + drainage channel along the south edge
+    ctx.strokeStyle = 'rgba(51,36,26,0.20)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let jx = x0 + 128; jx < x1; jx += 128) {
+      ctx.moveTo(jx, y0 + 24);
+      ctx.lineTo(jx, WORLD.platformBottom - 14);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(51,36,26,0.28)';
+    ctx.fillRect(x0 + 6, WORLD.platformBottom - 13, x1 - x0 - 12, 5);
+    ctx.fillStyle = 'rgba(255,248,232,0.35)';
+    for (let gx = x0 + 22; gx < x1 - 16; gx += 44) ctx.fillRect(gx, WORLD.platformBottom - 12, 18, 2.4);
+
+    // White safety line behind the tactile strip + worn edge coping stones
+    ctx.fillStyle = 'rgba(253,248,236,0.85)';
+    ctx.fillRect(x0 + 4, y0 + 22, x1 - x0 - 8, 3.5);
+    for (let cx = x0 + 8; cx < x1 - 40; cx += 56) {
+      ctx.fillStyle = (cx / 56) % 2 < 1 ? 'rgba(120,108,92,0.35)' : 'rgba(255,248,232,0.20)';
+      ctx.fillRect(cx, y0 + 1.5, 50, 2.6);
+    }
+
+    // Painted coach-position markers so the halt reads as a real station:
+    // each marker sits under its coach centre, clear of the tactile strip.
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const c of COACHES) {
+      const mx = (c.x0 + c.x1) / 2;
+      if (mx < x0 + 60 || mx > x1 - 60) continue;
+      ctx.fillStyle = 'rgba(22,40,60,0.78)';
+      ctx.strokeStyle = 'rgba(253,248,236,0.8)';
+      ctx.lineWidth = 1.4;
+      rr(ctx, mx - 34, y0 + 30, 68, 17, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fdf3d0';
+      ctx.font = '800 10px Inter, sans-serif';
+      ctx.fillText(`▼ ${c.label}`, mx, y0 + 39);
+    }
+    ctx.restore();
+
+    // Grass verge + weeds spilling over the south platform edge, with a
+    // low post-and-rail fence behind it (station boundary, not void).
+    if (this.patterns.grassVerge) {
+      ctx.fillStyle = this.patterns.grassVerge;
+      ctx.fillRect(x0, WORLD.platformBottom, x1 - x0, 16);
+    }
+    ctx.strokeStyle = 'rgba(51,36,26,0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, WORLD.platformBottom + 12);
+    ctx.lineTo(x1, WORLD.platformBottom + 12);
+    ctx.stroke();
+    ctx.fillStyle = '#6d5a43';
+    for (let fx = x0 + 30; fx < x1; fx += 118) ctx.fillRect(fx, WORLD.platformBottom + 4, 5, 13);
+    ctx.strokeStyle = '#4f7c46';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let wx = x0 + 18; wx < x1 - 10; wx += 37) {
+      const lean = Math.sin(wx * 0.7) * 3;
+      ctx.moveTo(wx, WORLD.platformBottom + 2);
+      ctx.quadraticCurveTo(wx + lean, WORLD.platformBottom - 5, wx + lean * 1.6, WORLD.platformBottom - 9);
+    }
+    ctx.stroke();
+
     // Subtle painted platform stencil
     ctx.save();
     ctx.fillStyle = 'rgba(51,36,26,0.22)';
@@ -338,6 +427,28 @@ export class TrainRenderer {
         ctx.fillStyle = '#68737d';
         ctx.fillRect(bx + 6, WORLD.southWallBottom + 1, 14, 5);
         ctx.fillRect(bx + 40, WORLD.southWallBottom + 1, 14, 5);
+        // Wheel discs + axleboxes + coil-spring ticks on the bogie frame
+        for (const wx of [bx + 13, bx + 47]) {
+          ctx.fillStyle = '#1d2227';
+          ctx.strokeStyle = '#8b96a1';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(wx, WORLD.southWallBottom + 7, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#aeb8c0';
+          ctx.beginPath();
+          ctx.arc(wx, WORLD.southWallBottom + 7, 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(174,184,192,0.8)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        for (let sx = bx + 24; sx <= bx + 36; sx += 4) {
+          ctx.moveTo(sx, WORLD.southWallBottom);
+          ctx.lineTo(sx + 2, WORLD.southWallBottom + 6);
+        }
+        ctx.stroke();
       }
       ctx.fillStyle = 'rgba(20,16,10,0.16)';
       ctx.fillRect(c.x0, WORLD.northWallTop - 7, c.x1 - c.x0, 7);
@@ -605,6 +716,9 @@ export class TrainRenderer {
       });
     }
     for (const n of npcs) {
+      // Defence in depth: even if a caller passes the unfiltered list,
+      // platform figures never draw beside a moving train.
+      if (!haltActive && isPlatformNpc(n)) continue;
       items.push({ sortY: n.sortY ?? n.y, draw: () => this.drawNpc(n, t) });
     }
     items.push({ sortY: hawker.y, draw: () => this.drawHawker(hawker) });
@@ -1368,6 +1482,25 @@ export class TrainRenderer {
       ctx.moveTo(c.x0, WORLD.southWallRimBottom);
       ctx.lineTo(c.x1, WORLD.southWallRimBottom);
       ctx.stroke();
+      // Exterior panel seams + rivet row: the south flank is a riveted
+      // steel coach side, not a flat colour band.
+      ctx.strokeStyle = 'rgba(10,16,24,0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let px = c.x0 + 112; px < c.x1 - 40; px += 112) {
+        ctx.moveTo(px, WORLD.southWallRimBottom + 2);
+        ctx.lineTo(px, WORLD.southWallBottom - 2);
+      }
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(246,236,217,0.55)';
+      for (let rx = c.x0 + 18; rx < c.x1 - 10; rx += 36) {
+        ctx.beginPath();
+        ctx.arc(rx, WORLD.southWallBottom - 4, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Lower skirt shadow so the body sits on its bogies
+      ctx.fillStyle = 'rgba(10,14,20,0.30)';
+      ctx.fillRect(c.x0, WORLD.southWallBottom - 3, c.x1 - c.x0, 3);
     }
 
     // Platform south exit doorways (visually open onto concrete platform when halted!)
@@ -1440,23 +1573,47 @@ export class TrainRenderer {
     }
   }
 
-  private drawExteriorBadges(): void {
+  private drawExteriorBadges(trainName = 'Swarna Vana Express'): void {
     const ctx = this.ctx;
     for (const c of COACHES) {
-      const bx = c.x0 + 36;
       const by = WORLD.southWallRimBottom + 4;
+      const plate = (x: number, w: number, text: string, font: string) => {
+        ctx.fillStyle = c.floorStyle === 'meme' ? '#4b2338' : '#16283c';
+        ctx.strokeStyle = c.floorStyle === 'meme' ? '#ff9f1c' : '#e3b95c';
+        ctx.lineWidth = 1.6;
+        rr(ctx, x, by, w, 20, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Corner rivets
+        ctx.fillStyle = '#e3b95c';
+        for (const [rx, ry] of [[x + 4, by + 4], [x + w - 4, by + 4], [x + 4, by + 16], [x + w - 4, by + 16]] as const) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = c.floorStyle === 'meme' ? '#fff3d0' : '#f6ecd9';
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, x + w / 2, by + 10.5);
+      };
+
+      // West-end coach class plate (A1 · 2AC etc.)
       ctx.font = '800 10px Inter, sans-serif';
       const badgeW = Math.max(106, Math.ceil(ctx.measureText(c.shortTag).width + 24));
-      ctx.fillStyle = c.floorStyle === 'meme' ? '#4b2338' : '#16283c';
-      ctx.strokeStyle = c.floorStyle === 'meme' ? '#ff9f1c' : '#e3b95c';
-      ctx.lineWidth = 1.6;
-      rr(ctx, bx, by, badgeW, 20, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = c.floorStyle === 'meme' ? '#fff3d0' : '#f6ecd9';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(c.shortTag, bx + badgeW / 2, by + 10.5);
+      plate(c.x0 + 36, badgeW, c.shortTag, '800 10px Inter, sans-serif');
+
+      // Centre destination board, as painted on Indian coach flanks
+      const dest = trainName.toUpperCase().slice(0, 30);
+      ctx.font = '700 8.5px Inter, sans-serif';
+      const destW = Math.ceil(ctx.measureText(dest).width + 30);
+      const destX = (c.x0 + c.x1) / 2 - destW / 2;
+      if (destX > c.x0 + 36 + badgeW + 24) {
+        plate(destX, destW, dest, '700 8.5px Inter, sans-serif');
+      }
+
+      // East-end coach number plate
+      plate(c.x1 - 36 - 52, 52, c.label, '800 11px Inter, sans-serif');
     }
   }
 

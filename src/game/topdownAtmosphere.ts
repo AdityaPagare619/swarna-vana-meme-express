@@ -207,6 +207,18 @@ export interface AtmosphereState {
 
 const INK = '#33241a';
 
+/** Parallax layers move slower than the train: hills 0.35x, fields 0.92x,
+ *  poles 1.15x (foreground). Pure so tests can pin the depth ordering. */
+export function parallaxOffset(scroll: number, factor: number): number {
+  return scroll * factor;
+}
+
+/** Lower-quadrant semaphore: horizontal arm + red lamp while halted at a
+ *  station, arm raised 45 degrees + green lamp when running clear. */
+export function semaphoreAspect(haltActive: boolean): 'stop' | 'clear' {
+  return haltActive ? 'stop' : 'clear';
+}
+
 function hash(i: number, salt = 0): number {
   let n = Math.imul(i | 0, 374761393) + Math.imul(salt | 0, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -417,6 +429,50 @@ export function drawOutsideLandscape(
     ctx.fillStyle = grad;
     ctx.fillRect(x0, yStart, x1 - x0, yEnd - yStart);
 
+    // Far parallax hills + tree line on the outer edge of each band,
+    // scrolling at 0.35x so depth reads against the 0.92x fields and
+    // 1.15x foreground poles. Clipped to the band; deterministic humps.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, yStart, x1 - x0, yEnd - yStart);
+    ctx.clip();
+    const hillOff = parallaxOffset(scroll, 0.35);
+    const hillPitch = 460;
+    const h0 = Math.floor((x0 + hillOff) / hillPitch) - 1;
+    const h1 = Math.ceil((x1 + hillOff) / hillPitch) + 1;
+    for (let i = h0; i <= h1; i++) {
+      const hx = i * hillPitch - hillOff;
+      const hr = 150 + hash(i, side === 'north' ? 307 : 311) * 130;
+      const hy = side === 'north' ? yStart - hr * 0.42 : yEnd + hr * 0.42;
+      ctx.fillStyle = side === 'north' ? 'rgba(62,94,58,0.38)' : 'rgba(52,84,50,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(hx + hillPitch / 2, hy, hr, hr * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,244,200,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(hx + hillPitch / 2 - hr * 0.3, hy - hr * 0.18, hr * 0.42, hr * 0.2, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Tree-line scallops riding the hill foot, 0.55x
+    const tlOff = parallaxOffset(scroll, 0.55);
+    const tlPitch = 64;
+    const t0 = Math.floor((x0 + tlOff) / tlPitch) - 1;
+    const t1 = Math.ceil((x1 + tlOff) / tlPitch) + 1;
+    ctx.fillStyle = pal.treeDark;
+    for (let i = t0; i <= t1; i++) {
+      if (hash(i, side === 'north' ? 401 : 409) < 0.3) continue;
+      const tx = i * tlPitch - tlOff;
+      const ty = side === 'north' ? yStart + 16 + hash(i, 419) * 12 : yEnd - 16 - hash(i, 421) * 12;
+      const tr = 13 + hash(i, 431) * 10;
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath();
+      ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+      ctx.arc(tx + tr * 0.8, ty + 3, tr * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
     // Optional glistening river / coast backwater ribbon
     if (pal.waterBand) {
       const wy = side === 'north' ? yStart + 4 : yEnd - 72;
@@ -622,18 +678,56 @@ export function drawOutsideLandscape(
   }
   ctx.stroke();
 
-  // Sleepers (concrete/wood ties)
+  // Ballast shoulder: sunlit crest + shaded toe on each bed so the track
+  // sits on a raised embankment instead of a flat gravel rectangle.
+  const shoulder = (bedTop: number) => {
+    ctx.fillStyle = 'rgba(255,244,214,0.20)';
+    ctx.fillRect(x0, bedTop, x1 - x0, 5);
+    ctx.fillStyle = 'rgba(34,26,18,0.24)';
+    ctx.fillRect(x0, bedTop + 47, x1 - x0, 7);
+    ctx.fillStyle = 'rgba(34,26,18,0.14)';
+    ctx.fillRect(x0, bedTop + 42, x1 - x0, 5);
+  };
+  shoulder(WORLD.northTrackBottom - 46);
+  if (showSouthBand) shoulder(WORLD.southTrackTop - 6);
+
+  // Sleepers (concrete/wood ties) with end grain, chair plates under each
+  // rail, and grass tufts colonising the cess between ties.
   const sleeperPitch = 34;
   const sOff = scroll % sleeperPitch;
   const sx0 = Math.floor((x0 + sOff) / sleeperPitch) * sleeperPitch - sOff;
-  ctx.fillStyle = '#5a4636';
-  ctx.strokeStyle = 'rgba(34,24,16,0.45)';
-  ctx.lineWidth = 1;
-  for (let x = sx0; x <= x1; x += sleeperPitch) {
-    ctx.fillRect(x, WORLD.northTrackBottom - 40, 10, 44);
-    if (showSouthBand) {
-      ctx.fillRect(x, WORLD.southTrackTop - 2, 10, 44);
+  const drawSleeperRow = (topY: number, railYs: number[]) => {
+    for (let x = sx0; x <= x1; x += sleeperPitch) {
+      const idx = Math.round((x + scroll) / sleeperPitch);
+      ctx.fillStyle = idx % 2 ? '#5f4a38' : '#53402f';
+      ctx.strokeStyle = 'rgba(34,24,16,0.5)';
+      ctx.lineWidth = 1;
+      rr(ctx, x, topY, 11, 44, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,238,200,0.18)';
+      ctx.fillRect(x + 1.5, topY + 2, 3, 40);
+      // Rail chair plates + clips
+      ctx.fillStyle = '#3a4046';
+      for (const ry of railYs) ctx.fillRect(x - 1.5, ry - 4, 14, 8);
+      // Grass tuft in the cess, deterministic per sleeper
+      if (hash(idx, 503) > 0.55) {
+        const gx = x + 16 + hash(idx, 509) * 10;
+        const gy = topY + 6 + hash(idx, 521) * 32;
+        ctx.strokeStyle = pal.treeLight;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (const lean of [-4, 0, 4]) {
+          ctx.moveTo(gx, gy);
+          ctx.quadraticCurveTo(gx + lean, gy - 6, gx + lean * 1.7, gy - 9);
+        }
+        ctx.stroke();
+      }
     }
+  };
+  drawSleeperRow(WORLD.northTrackBottom - 40, [WORLD.northTrackBottom - 31, WORLD.northTrackBottom - 9]);
+  if (showSouthBand) {
+    drawSleeperRow(WORLD.southTrackTop - 2, [WORLD.southTrackTop + 9, WORLD.southTrackTop + 31]);
   }
 
   // Gleaming steel rails
@@ -642,6 +736,10 @@ export function drawOutsideLandscape(
     ctx.fillRect(x0, ry - 2, x1 - x0, 5);
     ctx.fillStyle = '#cfd5db';
     ctx.fillRect(x0, ry - 1, x1 - x0, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillRect(x0, ry - 1, x1 - x0, 0.8);
+    ctx.fillStyle = 'rgba(120,72,40,0.35)'; // rust bloom on the rail foot
+    ctx.fillRect(x0, ry + 2, x1 - x0, 1.2);
   };
   drawRail(WORLD.northTrackBottom - 31);
   drawRail(WORLD.northTrackBottom - 9);
@@ -666,35 +764,69 @@ export function drawClouds(ctx: CanvasRenderingContext2D, clouds: CloudShadow[])
 }
 
 export function drawBirds(ctx: CanvasRenderingContext2D, flocks: BirdFlock[], sparrows: DartingSparrow[]): void {
+  // Crows/birds pacing the moving train are CORRECT and stay: layered
+  // parallax flocks (far echo layer smaller/fainter), crow bodies with
+  // fan tails and fingered wingtips on the big flock, soft ground shadows.
   ctx.save();
-  // Soaring V-formation flocks with soft ground shadows below them
   for (const fl of flocks) {
     const dir = fl.vx >= 0 ? 1 : -1;
-    for (let i = 0; i < fl.count; i++) {
-      const side = i === 0 ? 0 : (i % 2 === 0 ? -1 : 1);
-      const rank = Math.ceil(i / 2);
-      const bx = fl.x - dir * rank * 18 * fl.scale;
-      const by = fl.y + side * rank * 11 * fl.scale;
-      const wing = Math.sin(fl.flapPhase + i * 0.7) * 5.2 * fl.scale;
-      const s = 7.5 * fl.scale;
+    const isCrow = fl.count >= 7; // the big south flock reads as crows
+    for (const layer of [0, 1] as const) {
+      const lScale = layer === 0 ? 0.62 : 1;
+      const lAlpha = layer === 0 ? 0.38 : 1;
+      const lOffX = layer === 0 ? -dir * 90 : 0;
+      const lOffY = layer === 0 ? -34 : 0;
+      for (let i = 0; i < fl.count; i++) {
+        const side = i === 0 ? 0 : (i % 2 === 0 ? -1 : 1);
+        const rank = Math.ceil(i / 2);
+        const bx = fl.x + lOffX - dir * rank * 18 * fl.scale * lScale;
+        const by = fl.y + lOffY + side * rank * 11 * fl.scale * lScale
+          + Math.sin(fl.flapPhase * 0.5 + i) * 1.6;
+        const wing = Math.sin(fl.flapPhase + i * 0.7) * 5.2 * fl.scale * lScale;
+        const sz = 7.5 * fl.scale * lScale;
 
-      // Soft ground shadow offset south-east
-      ctx.strokeStyle = 'rgba(26,22,16,0.18)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(bx + 18 - s, by + 22 + wing * 0.6);
-      ctx.quadraticCurveTo(bx + 18, by + 20, bx + 18 + s, by + 22 + wing * 0.6);
-      ctx.stroke();
+        if (layer === 1) {
+          ctx.strokeStyle = 'rgba(26,22,16,0.18)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(bx + 18 - sz, by + 22 + wing * 0.6);
+          ctx.quadraticCurveTo(bx + 18, by + 20, bx + 18 + sz, by + 22 + wing * 0.6);
+          ctx.stroke();
+        }
 
-      // Bird crisp dark-ink silhouette
-      ctx.strokeStyle = '#2d2219';
-      ctx.lineWidth = 2.0 * fl.scale;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(bx - s, by + wing);
-      ctx.quadraticCurveTo(bx - s * 0.35, by - 3 * fl.scale, bx, by);
-      ctx.quadraticCurveTo(bx + s * 0.35, by - 3 * fl.scale, bx + s, by + wing);
-      ctx.stroke();
+        ctx.globalAlpha = lAlpha;
+        ctx.strokeStyle = isCrow ? '#241d18' : '#2d2219';
+        ctx.lineWidth = 2.0 * fl.scale * lScale;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx - sz, by + wing);
+        ctx.quadraticCurveTo(bx - sz * 0.35, by - 3 * fl.scale * lScale, bx, by);
+        ctx.quadraticCurveTo(bx + sz * 0.35, by - 3 * fl.scale * lScale, bx + sz, by + wing);
+        ctx.stroke();
+        if (isCrow) {
+          // Body + fan tail + fingered primary feathers at the wingtips
+          ctx.fillStyle = '#241d18';
+          ctx.beginPath();
+          ctx.ellipse(bx, by + 0.5, sz * 0.42, sz * 0.2, dir * 0.15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(bx - dir * sz * 0.35, by);
+          ctx.lineTo(bx - dir * sz * 0.95, by - sz * 0.28);
+          ctx.lineTo(bx - dir * sz * 0.95, by + sz * 0.34);
+          ctx.closePath();
+          ctx.fill();
+          ctx.lineWidth = 1.1 * fl.scale * lScale;
+          ctx.beginPath();
+          for (const tip of [-1, 1] as const) {
+            for (const f of [-0.16, 0, 0.16]) {
+              ctx.moveTo(bx + tip * sz, by + wing);
+              ctx.lineTo(bx + tip * sz * 1.22, by + wing + f * sz * 2.2);
+            }
+          }
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
@@ -710,6 +842,10 @@ export function drawBirds(ctx: CanvasRenderingContext2D, flocks: BirdFlock[], sp
     ctx.lineTo(sp.x, sp.y);
     ctx.lineTo(sp.x + 5, sp.y + wing);
     ctx.stroke();
+    ctx.fillStyle = '#6b4c30';
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y + 0.6, 3, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -727,14 +863,21 @@ export function drawPassingPolesAndWires(
   const i0 = Math.floor((visX0 + off) / pitch) - 1;
   const i1 = Math.ceil((visX1 + off) / pitch) + 1;
 
-  // Overhead catenary wire line sweeping faintly across north track
   ctx.save();
-  ctx.strokeStyle = 'rgba(40,46,52,0.42)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(visX0 - 120, WORLD.northTrackBottom - 62);
-  ctx.lineTo(visX1 + 120, WORLD.northTrackBottom - 62);
-  ctx.stroke();
+  // Catenary wires with real sag between masts (two contact wires),
+  // instead of one ruler-straight line.
+  for (const wy of [WORLD.northTrackBottom - 62, WORLD.northTrackBottom - 56]) {
+    ctx.strokeStyle = 'rgba(40,46,52,0.42)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let i = i0 - 1; i <= i1; i++) {
+      const px = i * pitch - off;
+      const nx = (i + 1) * pitch - off;
+      ctx.moveTo(px + 4, wy);
+      ctx.quadraticCurveTo((px + nx) / 2, wy + 7, nx + 4, wy);
+    }
+    ctx.stroke();
+  }
 
   for (let i = i0; i <= i1; i++) {
     const px = i * pitch - off;
@@ -748,6 +891,86 @@ export function drawPassingPolesAndWires(
     // Mast shadow streaking across ballast
     ctx.fillStyle = 'rgba(20,16,10,0.18)';
     ctx.fillRect(px + 8, WORLD.northTrackBottom - 44, 18, 44);
+    // Crossarm + porcelain insulators + registration dropper to the wire
+    ctx.fillStyle = '#3d454c';
+    ctx.fillRect(px - 16, WORLD.northTrackBottom - 72, 40, 4);
+    ctx.strokeStyle = 'rgba(40,46,52,0.7)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(px + 4, WORLD.northTrackBottom - 68);
+    ctx.lineTo(px + 22, WORLD.northTrackBottom - 60);
+    ctx.stroke();
+    ctx.fillStyle = '#e8e2d4';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    for (const ix of [px - 12, px + 4, px + 20]) {
+      ctx.beginPath();
+      ctx.arc(ix, WORLD.northTrackBottom - 74, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Lower-quadrant semaphore every third mast: red arm horizontal at a
+    // halt, raised green when running clear — the exterior tells the
+    // same stopped/moving story as the platform crowd gate.
+    if (((i % 3) + 3) % 3 === 0) {
+      const sx = px + 34;
+      const baseY = WORLD.northTrackBottom - 40;
+      const topY = baseY - 52;
+      ctx.strokeStyle = '#e8e2d4';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(sx, baseY);
+      ctx.lineTo(sx, topY);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(sx - 2, baseY);
+      ctx.lineTo(sx - 2, topY);
+      ctx.moveTo(sx + 2, baseY);
+      ctx.lineTo(sx + 2, topY);
+      ctx.stroke();
+      // Ladder rungs + finial
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let ry = baseY - 8; ry > topY + 10; ry -= 9) {
+        ctx.moveTo(sx - 4, ry);
+        ctx.lineTo(sx + 4, ry);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#c9432b';
+      ctx.beginPath();
+      ctx.arc(sx, topY - 3, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const aspect = semaphoreAspect(haltActive);
+      const armAng = aspect === 'stop' ? 0 : -Math.PI / 4;
+      ctx.save();
+      ctx.translate(sx, topY + 8);
+      ctx.rotate(armAng);
+      ctx.fillStyle = '#c9302c';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      rr(ctx, 0, -4, 34, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fdf8ec';
+      ctx.fillRect(20, -4, 7, 8);
+      ctx.restore();
+      // Spectacle lamp: red at halt, green when clear
+      const lampCol = aspect === 'stop' ? '#ff4f33' : '#2ecc71';
+      ctx.fillStyle = 'rgba(20,16,10,0.35)';
+      ctx.beginPath();
+      ctx.arc(sx, topY + 20, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = lampCol;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sx, topY + 20, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // Occasional blinking level-crossing signal lamp
     if (!haltActive && Math.abs(i) % 5 === 0) {

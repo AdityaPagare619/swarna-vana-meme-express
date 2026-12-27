@@ -2205,6 +2205,7 @@ function startGame(): void {
       bol.mountBol(document.getElementById('stage-wrap') ?? document.body, {
         speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
         toast, openTwin: () => document.getElementById('btn-twin')?.click(), openAkshara: () => openAksharaLab(),
+        route: { id: route.id, lang: route.lang, language: route.language, nativeName: route.nativeName, trainName: route.trainName, accent: route.accent, coach: normalizeCoach(activeCoachZone) },
         isLive: () => document.getElementById('mode-pill')?.textContent?.includes('Live') ?? false,
       });
       for (const zone of bolCoachQueue.splice(0)) bol.bolCoachEntered(zone);
@@ -2218,6 +2219,7 @@ async function openWordPowers(): Promise<void> {
   bol.openBolPanel({
     speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
     toast, openTwin: () => document.getElementById('btn-twin')?.click(), openAkshara: () => openAksharaLab(),
+    route: { id: route.id, lang: route.lang, language: route.language, nativeName: route.nativeName, trainName: route.trainName, accent: route.accent, coach: normalizeCoach(activeCoachZone) },
   });
 }
 
