@@ -33,6 +33,7 @@ import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
 import { drawCustomCrowdNpc } from './crowdArt';
 import { drawVanuCompanion, vanuAnchor, currentVanuHint } from './vanuCanvas';
 import { voiceForNpc, type VoiceLangCode } from '../content/voices';
+import { layoutBubbles, OBJECTIVE_ZONE_PX } from './bubbleLayout';
 
 const INK = '#33241a';
 
@@ -1739,7 +1740,7 @@ export class TrainRenderer {
     const padX = 12 / camera.zoom;
     const minLeft = viewLeft + padX;
     const maxRight = viewRight - padX;
-    const minTop = Math.max(66, viewTop + 56 / camera.zoom);
+    const minTop = Math.max(66, viewTop + OBJECTIVE_ZONE_PX / camera.zoom);
     const maxBottom = Math.min(WORLD.height - 12, viewBottom - 16 / camera.zoom);
 
     const maxBubbleW = Math.min(240, Math.max(120, maxRight - minLeft));
@@ -1814,8 +1815,26 @@ export class TrainRenderer {
       chosen = { x: cx, y: cy, side: c.side };
       break;
     }
-    const bx = chosen ? chosen.x : clampX(sarviX - bw / 2);
-    const by = chosen ? chosen.y : clampY(sarviY - 44 - bh);
+    let bx = chosen ? chosen.x : clampX(sarviX - bw / 2);
+    let by = chosen ? chosen.y : clampY(sarviY - 44 - bh);
+    if (!chosen) {
+      // No candidate was clear: stack below the NPC bubble / player head
+      // (never over them, never in the objective zone). If even that
+      // cannot fit, the hint waits a frame instead of overlapping.
+      const [placedHint] = layoutBubbles(
+        [{ x: bx, y: by, w: bw, h: bh }],
+        {
+          minTop,
+          maxBottom,
+          minLeft,
+          maxRight,
+          avoid: avoidRect ? [avoidRect, headRect] : [headRect],
+        },
+      );
+      if (!placedHint) { ctx.restore(); return; }
+      bx = placedHint.x0;
+      by = placedHint.y0;
+    }
     const side = chosen ? chosen.side : 'top';
 
     // Subtle warm drop shadow
@@ -1945,12 +1964,19 @@ export class TrainRenderer {
         : []),
     ];
 
-    const placed: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
-    ctx.save();
-    for (const it of items) {
-      const show = xRayMode ? true : (it.isSpeaking || it.id === nearestId);
-      if (!show) continue;
+    // Cap simultaneous badges (speaker first, then nearest) and lay them
+    // out de-overlapped below the objective-pill zone — in every mode,
+    // not just X-Ray. A badge that cannot fit is dropped, never stacked
+    // on top of another label.
+    const shownItems = items
+      .filter((it) => (xRayMode ? true : it.isSpeaking || it.id === nearestId))
+      .sort((a, b) =>
+        Number(b.isSpeaking) - Number(a.isSpeaking) ||
+        Math.hypot(player.x - a.x, player.y - a.y) - Math.hypot(player.x - b.x, player.y - b.y))
+      .slice(0, xRayMode ? 8 : 2);
 
+    ctx.save();
+    const measured = shownItems.map((it) => {
       const meta = npcVoiceMeta?.[it.name] ?? npcVoiceMeta?.[it.id];
       const profile = voiceForNpc(it.name, lang);
       const speaker = meta?.speaker ?? profile.speaker;
@@ -1960,30 +1986,33 @@ export class TrainRenderer {
       const line2 = xRayMode
         ? `${speaker}  ·  ${profile.pace.toFixed(2)}× / ${profile.pitch >= 0 ? '+' : ''}${profile.pitch.toFixed(2)}`
         : '';
-
       ctx.font = '700 8.5px "JetBrains Mono", Consolas, monospace';
       const w1 = ctx.measureText(line1).width;
       ctx.font = '600 8px "JetBrains Mono", Consolas, monospace';
       const w2 = line2 ? ctx.measureText(line2).width : 0;
       const bw = Math.max(w1, w2) + 14;
       const bh = xRayMode ? 24 : 14;
-
-      const bx = it.x - bw / 2;
-      // Place neatly below feet on south row or above nameplate/head when X-Ray is on
       const baseTop = xRayMode
-        ? (it.side === 'south' ? Math.min(WORLD.height - bh - 6, it.y + 18) : Math.max(76, it.y - it.h - 24))
-        : (it.side === 'south' ? Math.min(WORLD.height - bh - 6, it.y + 10) : Math.max(88, it.y - it.h - 14));
+        ? (it.side === 'south' ? Math.min(WORLD.height - bh - 6, it.y + 18) : it.y - it.h - 24)
+        : (it.side === 'south' ? Math.min(WORLD.height - bh - 6, it.y + 10) : it.y - it.h - 14);
+      return { it, line1, line2, bw, bh, bx: it.x - bw / 2, by: baseTop };
+    });
+    const viewTop = camera ? camera.y - (vpH / 2) / camera.zoom : 0;
+    const badgeMinTop = camera
+      ? Math.max(96, viewTop + OBJECTIVE_ZONE_PX / camera.zoom)
+      : 96;
+    const laidOut = layoutBubbles(
+      measured.map((m) => ({ x: m.bx, y: m.by, w: m.bw, h: m.bh })),
+      { minTop: badgeMinTop, maxBottom: WORLD.height - 4, gap: 4, maxSimultaneous: xRayMode ? 8 : 2 },
+    );
 
-      // Gentle vertical stagger in X-Ray mode so neighbors never collide
-      let by = baseTop;
-      if (xRayMode) {
-        for (let bump = 0; bump < 3; bump++) {
-          const hit = placed.some((r) => !(bx + bw < r.x0 || bx > r.x1 || by + bh < r.y0 || by > r.y1));
-          if (!hit) break;
-          by += (it.side === 'south' ? bh + 4 : -(bh + 4));
-        }
-      }
-      placed.push({ x0: bx, x1: bx + bw, y0: by, y1: by + bh });
+    measured.forEach((m, i) => {
+      const rect = laidOut[i];
+      if (!rect) return;
+      const { it, line1, line2, bw, bh } = m;
+      const bx = rect.x0;
+      const by = rect.y0;
+      const cx = bx + bw / 2;
 
       ctx.fillStyle = it.isSpeaking ? 'rgba(192, 57, 31, 0.92)' : 'rgba(16, 28, 48, 0.88)';
       ctx.strokeStyle = it.isSpeaking ? '#ffd97a' : (xRayMode ? '#65d6ad' : 'rgba(242, 184, 75, 0.85)');
@@ -1996,13 +2025,13 @@ export class TrainRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillStyle = it.isSpeaking ? '#fff9e6' : (xRayMode ? '#a8f5d6' : '#fce39c');
       ctx.font = '700 8.5px "JetBrains Mono", Consolas, monospace';
-      ctx.fillText(line1, it.x, by + (xRayMode ? 7.5 : bh / 2 + 0.5));
+      ctx.fillText(line1, cx, by + (xRayMode ? 7.5 : bh / 2 + 0.5));
       if (xRayMode && line2) {
         ctx.fillStyle = '#f3e7cf';
         ctx.font = '600 8px "JetBrains Mono", Consolas, monospace';
-        ctx.fillText(line2, it.x, by + 17.5);
+        ctx.fillText(line2, cx, by + 17.5);
       }
-    }
+    });
     ctx.restore();
   }
 
@@ -2070,7 +2099,7 @@ export class TrainRenderer {
     const ctx = this.ctx;
     const bob = Math.sin(t * 5.2) * 5;
     const viewTop = camera.y - (vpH / 2) / camera.zoom;
-    const safeObjTop = Math.max(114, viewTop + 72 / camera.zoom);
+    const safeObjTop = Math.max(150, viewTop + (OBJECTIVE_ZONE_PX + 40) / camera.zoom);
     const anchorY = target.side === 'south'
       ? Math.min(WORLD.floorBottom - 118, target.y - target.h - 26)
       : Math.max(safeObjTop, target.y - target.h - 28);
@@ -2198,7 +2227,8 @@ export class TrainRenderer {
     const w1 = ctx.measureText(best.line).width;
     ctx.font = '500 10px Inter, sans-serif';
     const w2 = ctx.measureText(best.gloss).width;
-    const bw = Math.max(w1, w2) + 26;
+    const maxBw = camera ? Math.max(140, vpW / camera.zoom - 28) : 560;
+    const bw = Math.min(maxBw, Math.max(w1, w2) + 26);
     const bh = 42;
 
     const placeBelow = best.side === 'south';
@@ -2207,8 +2237,8 @@ export class TrainRenderer {
     // Keep north-bay bubbles cleanly below #objective-pill (top: 6px) across zoom modes & viewports
     const viewTop = camera ? camera.y - (vpH / 2) / camera.zoom : 0;
     const minNorthBubbleTop = camera
-      ? Math.max(106, viewTop + 44 / camera.zoom)
-      : 106;
+      ? Math.max(120, viewTop + OBJECTIVE_ZONE_PX / camera.zoom)
+      : 120;
     const by = placeBelow
       ? Math.min(WORLD.height - 20, best.y + 16 + bh + floatBob)
       : Math.max(minNorthBubbleTop + bh, best.y - best.h - 14 + floatBob);
@@ -2264,10 +2294,10 @@ export class TrainRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
     ctx.font = BUBBLE_INDIC_FONT;
-    ctx.fillText(best.line, bx, by - bh + 14.5);
+    ctx.fillText(best.line, bx, by - bh + 14.5, bw - 18);
     ctx.fillStyle = '#7d5514';
     ctx.font = '500 10px Inter, sans-serif';
-    ctx.fillText(best.gloss, bx, by - bh + 29.5);
+    ctx.fillText(best.gloss, bx, by - bh + 29.5, bw - 18);
     ctx.restore();
     return { x0: bx - bw / 2, x1: bx + bw / 2, y0: by - bh, y1: by };
   }

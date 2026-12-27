@@ -50,7 +50,8 @@
   background: radial-gradient(circle at 6px 50%, var(--ak-brass-bright) 2px, transparent 2.6px);
   background-size: 16px 9px; background-repeat: repeat-x;
 }
-.sve-ak-modal .sve-ak-brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.sve-ak-modal .sve-ak-brand { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1 1 auto; }
+.sve-ak-modal .sve-ak-brand > div { min-width: 0; flex: 1 1 auto; }
 .sve-ak-modal .sve-ak-mascot {
   flex: none; width: 58px; height: 58px; display: grid; place-items: center; overflow: hidden;
   border-radius: 50%; font-size: 1.7rem;
@@ -61,10 +62,13 @@
 .sve-ak-modal .sve-ak-mascot img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; }
 .sve-ak-modal .sve-ak-title {
   margin: 0; font-family: var(--ak-font-display); font-weight: 700;
-  font-size: clamp(1.25rem, 2.6vw, 1.7rem); color: #fff7e2; letter-spacing: .01em;
+  font-size: clamp(1.05rem, 2.6vw, 1.7rem); color: #fff7e2; letter-spacing: .01em;
+  line-height: 1.15; white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
 }
-.sve-ak-modal .sve-ak-sub { margin: 2px 0 0; font-size: .86rem; color: var(--sve-on-navy, #f3e7cf); }
-.sve-ak-modal .sve-ak-header-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+.sve-ak-modal .sve-ak-sub { margin: 2px 0 0; font-size: .86rem; color: var(--sve-on-navy, #f3e7cf); overflow-wrap: anywhere; }
+.sve-ak-modal .sve-ak-header { flex-wrap: wrap; }
+.sve-ak-modal .sve-ak-header-actions { display: flex; align-items: center; gap: 12px; flex: 0 1 auto; margin-left: auto; }
+.sve-ak-modal .sve-ak-script-select { max-width: min(240px, 52vw); }
 .sve-ak-modal .sve-ak-script-select {
   appearance: none; cursor: pointer; padding: 9px 34px 9px 14px; border-radius: 9px;
   font: 600 .92rem var(--ak-font-ui); color: #fff7e2;
@@ -392,7 +396,9 @@
 /* ---- mobile ---- */
 @media (max-width: 640px) {
   .sve-ak-modal { width: 98vw; max-height: 94dvh; outline-offset: -5px; }
-  .sve-ak-modal .sve-ak-header { padding: 11px 14px 15px; }
+  .sve-ak-modal .sve-ak-header { padding: 11px 14px 15px; gap: 8px; }
+  .sve-ak-modal .sve-ak-title { font-size: clamp(1rem, 5.2vw, 1.25rem); }
+  .sve-ak-modal .sve-ak-header-actions { flex-basis: 100%; justify-content: flex-end; }
   .sve-ak-modal .sve-ak-mascot { width: 46px; height: 46px; }
   .sve-ak-modal .sve-ak-sub { font-size: .76rem; }
   .sve-ak-modal .sve-ak-script-select { max-width: 138px; padding: 8px 28px 8px 10px; font-size: .82rem; }

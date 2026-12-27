@@ -101,6 +101,7 @@ import {
 } from './state/apnaState';
 import { hawkerOrder, tteCheck, dilemmaChoice } from './game/events';
 import { announce, isTypingTarget } from './ui/access';
+import { registerPanel, openPanelExclusive, closeAllPanels } from './ui/panelManager';
 import {
   TopDownGame,
   type BiomeKind,
@@ -561,7 +562,7 @@ async function postTurnApi(payload: Record<string, unknown>): Promise<Response> 
     } else if (kind === 'ivc_clone' || kind === 'ivc_speak' || kind === 'ivc_delete') {
       models.add('ivc');
     }
-    const rawSrc = j.cached === true ? 'cache' : j.source === 'live' ? 'live' : j.source === 'mock' ? 'mock' : res.ok ? 'mock' : 'error';
+    const rawSrc = j.capped === true ? 'mock' : j.cached === true ? 'cache' : j.source === 'live' ? 'live' : j.source === 'mock' ? 'mock' : res.ok ? 'mock' : 'error';
     const speaker = typeof j.speakerUsed === 'string' ? j.speakerUsed : undefined;
     const creditsSpent = typeof j.creditsSpent === 'number' ? j.creditsSpent : 0;
     recordSarvamCall({
@@ -894,6 +895,7 @@ async function speakForNpc(
 }
 
 function closeActiveOverlays(): void {
+  closeAllPanels();
   overlayGen++; // a panel chunk still in flight must not render after this
   if (activeLogbook) {
     const handle = activeLogbook;
@@ -1928,8 +1930,10 @@ function startGame(): void {
   });
   void trainRadio.start();
   syncRadioBtn();
+  registerPanel('train-fm', () => { if (radioPanelOpen) { radioPanelOpen = false; renderRadioPanel(); } });
   document.getElementById('btn-radio')!.onclick = () => {
     radioPanelOpen = !radioPanelOpen;
+    if (radioPanelOpen) openPanelExclusive('train-fm'); // closes Tools etc.
     renderRadioPanel();
   };
 
@@ -2023,10 +2027,15 @@ function startGame(): void {
   document.getElementById('btn-quests')!.onclick = () => openQuestNotebook('quests');
   const moreBtn = document.getElementById('btn-more')!;
   const morePop = document.getElementById('more-tools-pop')!;
+  registerPanel('tools', () => {
+    morePop.classList.remove('is-open');
+    moreBtn.setAttribute('aria-expanded', 'false');
+  });
   moreBtn.onclick = (ev) => {
     ev.stopPropagation();
     const open = morePop.classList.toggle('is-open');
     moreBtn.setAttribute('aria-expanded', String(open));
+    if (open) openPanelExclusive('tools'); // closes Train FM etc.
   };
   morePop.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
@@ -2074,7 +2083,7 @@ function startGame(): void {
     syncPauseState();
     const opener = route.phrases[0];
     renderTwinModal(document.getElementById('modal')!, {
-      liveMode,
+      liveMode: liveMode && !liveCapped,
       lang: route.lang,
       routeId: route.id,
       sampleText: opener?.native ?? route.hawkerCry.native,
@@ -2302,7 +2311,7 @@ function openJourneyHub(): void {
     route,
     state,
     progress: getJourneyProgress(),
-    liveMode,
+    liveMode: liveMode && !liveCapped,
     onTriggerHalt: (station) => {
       modalOpen = false;
       syncPauseState();
@@ -2418,7 +2427,8 @@ async function runNpcTurn(
       throw new Error(`HTTP ${res.status}`);
     }
 
-    const j = (await res.json()) as TurnResponse;
+    const j = (await res.json()) as TurnResponse & { capped?: boolean };
+    if (j.capped) { liveCapped = true; updateModePill(); }
     if (j.apna) {
       mergeServerApna(apnaState, j.apna);
       saveApnaState(route.id, apnaState);
@@ -2456,7 +2466,7 @@ async function runNpcTurn(
       evaluation: j.evaluation,
       detectedMix: j.detectedMix,
       modelUsed: j.modelUsed,
-      source: j.source,
+      source: j.capped ? 'capped' : j.source,
       speakerUsed: jExtra.speakerUsed,
       reviewWords: jExtra.reviewWords,
     });
@@ -2627,7 +2637,8 @@ function renderActiveDialogue(thinking = false): void {
     choices: choicesForNpc(npc),
     history: hist(npc.name),
     thinking,
-    liveMode,
+    liveMode: liveMode && !liveCapped,
+    liveCapped,
     recording: isRecording,
     micMessage,
     micIsError,
@@ -2734,7 +2745,8 @@ function openChatForHawker(): void {
     phrase: cry,
     choices: orderPhrases.slice(0, 4),
     history: hist('Chai Wallah'),
-    liveMode,
+    liveMode: liveMode && !liveCapped,
+    liveCapped,
     recording: isRecording,
     micMessage,
     micIsError,

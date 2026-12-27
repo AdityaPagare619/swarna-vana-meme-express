@@ -526,3 +526,12 @@
   .bol-belt-card,
   .bol-wave-bar { transition: none; }
 }
+
+/* Queued Future Amit / Voice Ladder offer: appears only after Word
+   Powers closes, centred as its own dialog — never stacked over gates. */
+.bol-future-host {
+  position: fixed; inset: 0; z-index: 120;
+  display: grid; place-items: center;
+  padding: 16px; background: rgb(10 16 26 / 0.55);
+}
+.bol-future-host .sve-fa-offer { max-height: calc(100dvh - 32px); overflow-y: auto; }

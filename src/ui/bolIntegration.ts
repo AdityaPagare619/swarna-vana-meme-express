@@ -96,7 +96,25 @@ export function openBolPanel(hooks: BolHooks = {}): void {
   </div>`;
   document.body.appendChild(panel);
   const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') closePanel(); };
-  const closePanel = (): void => { document.removeEventListener('keydown', onKey); panel.remove(); };
+  // Voice Ladder / Future Amit offer queues until Word Powers closes —
+  // never stack a second dialog over the gates panel.
+  let pendingOffer = false;
+  const closePanel = (): void => {
+    document.removeEventListener('keydown', onKey); panel.remove();
+    if (pendingOffer) {
+      pendingOffer = false;
+      const host = document.createElement('div');
+      host.className = 'bol-future-host';
+      document.body.appendChild(host);
+      const done = (): void => host.remove();
+      mountFutureAmitOffer(host, {
+        hasVoice: false,
+        onRecord: () => { done(); hooks.openTwin?.(); },
+        onUploadFallback: () => { done(); hooks.openTwin?.(); },
+        onNotNow: () => { offer = { ...offer, declinedThisRide: true }; done(); },
+      });
+    }
+  };
   document.addEventListener('keydown', onKey);
   panel.querySelector('.bol-x')!.addEventListener('click', closePanel);
   // ONE Nani waveform: mountWordBelt renders it above the belt and its
@@ -147,10 +165,10 @@ export function openBolPanel(hooks: BolHooks = {}): void {
         reactVanu('gate-open'); rideLog.push({ kind: 'word', label: gate.target.native, phonetic: gate.target.roman });
         const lamp = card.querySelector('#bol-lamp'); if (lamp) { lamp.classList.add('is-lit'); lamp.textContent = '💡 ದೀಪ! Light!'; }
         const n = noteGateOpened(offer); offer = n.state;
-        if (n.offerNow) mountFutureAmitOffer(panel.querySelector('#bol-future') as HTMLElement, {
-          hasVoice: false, onRecord: () => hooks.openTwin?.(), onUploadFallback: () => hooks.openTwin?.(),
-          onNotNow: () => { offer = { ...offer, declinedThisRide: true }; },
-        });
+        if (n.offerNow) {
+          pendingOffer = true;
+          hooks.toast?.('🎙 A voice offer is waiting — it opens when you close Word Powers.');
+        }
         void conductorBeat('gate_open', hooks, panel.querySelector('#bol-conductor') as HTMLElement);
       } else if (verdict.outcome === 'half') reactVanu('miss', verdict.showPoliteForm ? `Try the polite form: ${verdict.showPoliteForm}` : undefined);
       else if (verdict.countsAsMiss) reactVanu('miss');

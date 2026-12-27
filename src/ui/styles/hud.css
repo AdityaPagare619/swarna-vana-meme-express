@@ -391,6 +391,15 @@ body:has(#toprail) #sve-live-status { bottom: calc(116px + env(safe-area-inset-b
   overflow-wrap: anywhere;
   box-shadow: inset 0 0 0 1px rgb(247 220 154 / 0.85), 0 14px 30px -10px rgb(10 20 32 / 0.55);
 }
+/* Dialogue drawer open: its header (Voice/Chat tabs) sits at the top of
+   the bottom sheet, exactly where the toast (top:104px, z 99 > drawer 97)
+   used to land. Dock the toast just below the drawer header instead:
+   drawer top = 100dvh - 14px - min(80dvh, 100dvh - 76px); +86px clears
+   the ~78px header. A shorter drawer only moves its header down, so the
+   toast then floats over the stage — never over the tabs. */
+body:has(.sve-drawer) #toast {
+  top: calc(100dvh - 14px - min(80dvh, calc(100dvh - 76px)) + 86px);
+}
 #stage-wrap .sve-halt-pill {
   border: 2px solid var(--hud-brass-bright);
   border-radius: 9px;
@@ -506,15 +515,21 @@ body:has(#toprail) #sve-live-status { bottom: calc(116px + env(safe-area-inset-b
   background-image:
     url("/images/ui/corner-filigree-left.webp"),
     url("/images/ui/corner-filigree-right.webp"),
-    linear-gradient(180deg, var(--hud-navy) 0 34px, transparent 34px),
+    linear-gradient(180deg, var(--hud-navy) 0 52px, transparent 52px),
     linear-gradient(180deg, var(--hud-paper), var(--hud-cream));
   background-repeat: no-repeat;
-  background-position: left 34px, right 34px, 0 0, 0 0;
-  background-size: 46px auto, 46px auto, auto, auto;
+  /* Filigree sits below the TOOLS header band, small, in the padding
+     gutter — it must never cross the header text or the first rows. */
+  background-position: left 58px, right 58px, 0 0, 0 0;
+  background-size: 32px auto, 32px auto, auto, auto;
 }
 #toprail .sve-more-pop::before {
-  background: url("/images/ui/divider-lotus.webp") center bottom / 150px auto no-repeat;
-  padding-bottom: 16px;
+  /* Lotus divider gets its own reserved strip BELOW the TOOLS text:
+     110px wide art is ~22px tall, padding-bottom:26px keeps it clear. */
+  background: url("/images/ui/divider-lotus.webp") center bottom / 110px auto no-repeat;
+  line-height: 1.2;
+  padding-bottom: 26px;
+  margin-bottom: 8px;
   border-bottom: 0;
 }
 #toprail .sve-more-pop .sve-rail-btn { background-image: none; }

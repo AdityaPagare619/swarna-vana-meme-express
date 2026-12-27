@@ -752,7 +752,7 @@ export function renderRhymeClash(container: HTMLElement, opts: RhymeClashOptions
 
         <div class="sve-rc-result-foot">
           <span style="font-size:.7rem;font-weight:800;color:#6A533E;text-transform:uppercase;letter-spacing:.05em">
-            ${esc(v.modelUsed || 'sarvam-prism')} · ${esc(v.source || 'live')}${kinshipLabel ? ` · ${esc(kinshipLabel)}` : ''}
+            ${esc(v.modelUsed || 'sarvam-prism')} · ${esc(v.source || 'scripted')}${kinshipLabel ? ` · ${esc(kinshipLabel)}` : ''}
           </span>
           <button type="button" class="sve-rc-retry-btn" data-rc-retry>
             ↻ ${attempt === 1 ? 'Attempt 2 (Un-Hinted!)' : 'Recite Again'}

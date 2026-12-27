@@ -458,7 +458,13 @@
 .sve-adda-modal .sve-meme-roster-btn.is-active {
   background: linear-gradient(180deg, #fff3cf, #f6df9e);
   border-color: var(--ka-brass-deep);
+  /* theme.css .is-active pairs cream text with a navy bg; this sheet
+     overrides the bg to cream, so the name must go dark or it vanishes. */
+  color: var(--ka-ink);
   box-shadow: 0 3px 0 var(--ka-brass-deep), 0 0 16px rgb(243 206 114 / 0.65);
+}
+.sve-adda-modal .sve-meme-roster-btn.is-active .sve-meme-roster-label {
+  color: var(--ka-ink);
 }
 .sve-adda-modal .sve-meme-roster-coach {
   border-top: 2px dashed rgb(201 151 63 / 0.8);

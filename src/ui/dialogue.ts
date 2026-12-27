@@ -122,14 +122,27 @@ export type WordMasteryStage = 'seen' | 'tried' | 'spoken' | 'owned';
 export function dialogueLiveBadge(
   liveModeProp: boolean | undefined,
   history: ReadonlyArray<Pick<DialogueHistoryEntry, 'role' | 'source'>>,
+  capped?: boolean,
 ): { live: boolean; label: string; title: string } {
   const lastNpc = [...history].reverse().find((h) => h.role === 'npc' && h.source);
-  const live = lastNpc
-    ? lastNpc.source === 'live' || lastNpc.source === 'cache'
-    : !!liveModeProp;
+  // One truth: a capped/scripted latest reply (or a known cap) beats any
+  // stale liveMode prop. 'cache' was live once, not a live call now.
+  if (capped || lastNpc?.source === 'capped') {
+    return { live: false, label: 'Scripted · live limit reached — add your key', title: 'Host live limit reached — this reply is scripted. Add your Sarvam key for unlimited live replies.' };
+  }
+  const live = lastNpc ? lastNpc.source === 'live' : !!liveModeProp;
   return live
-    ? { live, label: '● Live Sarvam', title: 'Live Sarvam AI conversation — replies and voice run on your key' }
+    ? { live, label: '● Live Sarvam', title: 'Live Sarvam AI conversation — the latest reply came from a live Sarvam call' }
     : { live, label: 'Mock Rehearsal (₹0)', title: 'Scripted rehearsal — add your Sarvam key (bottom-left pill) for live replies and voice' };
+}
+
+/** Per-reply badge: '● live' ONLY when that reply's live call succeeded. */
+export function replySourceBadge(source: string | undefined): string {
+  if (source === 'live') return '● live';
+  if (source === 'cache') return 'cached reply';
+  if (source === 'capped') return 'scripted · limit reached';
+  if (source === 'error') return 'call failed';
+  return 'scripted';
 }
 
 export interface RepairNotice {
@@ -357,6 +370,8 @@ export interface DialogueRenderOptions {
   history?: DialogueHistoryEntry[];
   thinking?: boolean;
   liveMode?: boolean;
+  /** Host live cap hit — header must say scripted/capped, never Live. */
+  liveCapped?: boolean;
   recording?: boolean;
   micMessage?: string;
   micIsError?: boolean;
@@ -665,7 +680,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
               ? `<button type="button" class="sve-dialogue-tab sve-play-game-btn" role="tab" aria-selected="false" data-sve-switch-game>🎮 Play Game</button>`
               : `<button type="button" class="sve-dialogue-tab" role="tab" aria-selected="false" disabled title="No mini-game for this traveller yet">🎮 Play Game</button>`}
           </span>
-          ${(() => { const b = dialogueLiveBadge(liveMode, history); return `<span class="sve-live-badge ${b.live ? 'sve-live-badge--live' : 'sve-live-badge--scripted'}" title="${esc(b.title)}">${esc(b.label)}</span>`; })()}
+          ${(() => { const b = dialogueLiveBadge(liveMode, history, opts.liveCapped); return `<span class="sve-live-badge ${b.live ? 'sve-live-badge--live' : 'sve-live-badge--scripted'}" title="${esc(b.title)}">${esc(b.label)}</span>`; })()}
           <button type="button" class="sve-close" data-sve-close aria-label="Close conversation">✕</button>
         </div>
       </div>
@@ -758,7 +773,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                           ${h.audioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="1">▶ Listen</button>` : ''}
                           ${h.audioUrl || h.slowAudioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="0.72" data-slow="${h.slowAudioUrl ? '1' : '0'}">🐢 Slow 0.7×</button>` : ''}
                           ${h.speakerUsed ? `<span class="sve-mix-badge sve-sarvam-chip">🔊 ${esc(h.speakerUsed)}</span>` : ''}
-                          ${h.source ? `<span class="sve-mix-badge" title="Reply source">${h.source === 'live' || h.source === 'cache' ? '● live' : 'mock'}</span>` : ''}
+                          ${h.source ? `<span class="sve-mix-badge" title="Reply source">${replySourceBadge(h.source)}</span>` : ''}
                           ${h.reviewWords?.length ? `<span class="sve-mix-badge sve-embed-chip" title="Recalled via Sarvam EmbeddingGemma-2">🧠 EmbedGemma: ${esc(h.reviewWords.slice(0, 2).join(', '))}</span>` : ''}
                           ${h.detectedMix?.length ? `<span class="sve-mix-badge">Mix: ${esc(h.detectedMix.join(' + '))}</span>` : ''}
                         </div>`

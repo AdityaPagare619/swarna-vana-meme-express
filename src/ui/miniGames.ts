@@ -10,7 +10,7 @@
  *   4. renderChaiRushGame  — Chai Rush Order & Haggle Tray (Chai Wallah, Aisle)
  *
  * Every game mounts a consistent header tab bar:
- *   🎮 Play Game | 💬 Live Sarvam Chat | ✕ Close
+ *   🎮 Play Game | 💬 Chat | ✕ Close
  */
 
 import type { Phrase, RoutePack, SpeechAct } from '../../shared/contracts';
@@ -988,7 +988,7 @@ function mountShell(
   header.innerHTML = `
     <div class="svem-tabs" role="tablist">
       <button type="button" class="svem-tab svem-tab--active" role="tab" aria-selected="true">🎮 Play Game</button>
-      <button type="button" class="svem-tab" role="tab" aria-selected="false" data-action="chat">💬 Live Sarvam Chat</button>
+      <button type="button" class="svem-tab" role="tab" aria-selected="false" data-action="chat">💬 Chat</button>
     </div>
     <div class="svem-header-right">
       <span class="svem-route-tag">${esc(opts.route.language)} · ${esc(gameLabel)}</span>

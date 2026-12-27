@@ -640,15 +640,18 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-jx-bg{position:fixed;inset:0;z-index:0;background:url("/images/departure_junction.jpg") center 62%/cover no-repeat;animation:sve-jx-breathe 26s ease-in-out infinite alternate;pointer-events:none}
 @keyframes sve-jx-breathe{from{transform:scale(1.0)}to{transform:scale(1.045)}}
 .sve-jx-scrim{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(10,16,38,0.72) 0%,rgba(12,18,40,0.58) 44%,rgba(10,15,34,0.86) 100%)}
-.sve-jx-content{position:relative;z-index:2;max-width:1360px;margin:0 auto;padding:0 clamp(14px,2.4vw,28px)}
+/* padding-top reserves room for the fixed top-right button bar (Sound/Nani/…
+   in main.ts, top:10px, wraps to 2-3 rows when narrow) so the strip below
+   can never slide under it at any width. */
+.sve-jx-content{position:relative;z-index:2;max-width:1360px;margin:0 auto;padding:56px clamp(14px,2.4vw,28px) 0}
 
 /* Top Sarvam x Saaras bar */
-.sve-jx-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(242,184,75,0.28);margin-right:195px;font-size:.63rem;font-weight:800;letter-spacing:.1em}
+.sve-jx-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(242,184,75,0.28);font-size:.63rem;font-weight:800;letter-spacing:.1em}
 .sve-jx-collab-pill{display:inline-flex;align-items:center;gap:7px;padding:3px 11px;border-radius:999px;background:rgba(255,120,71,0.16);border:1px solid rgba(255,140,86,0.55);color:#ffd59e;white-space:nowrap}
 .sve-jx-pulse-dot{width:7px;height:7px;min-width:7px;min-height:7px;flex:0 0 7px;border-radius:50%;background:#ff7847;box-shadow:0 0 10px #ff7847;animation:sve-jx-dot 1.6s ease-in-out infinite}
 @keyframes sve-jx-dot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.4);opacity:.65}}
 .sve-jx-strip-mid{color:rgba(250,243,224,0.78)}
-.sve-jx-strip-right{color:#f2b84b}
+.sve-jx-strip-right{color:#f2b84b;white-space:normal;text-align:right}
 
 /* Hero split-flap title & live model train */
 .sve-jx-head{text-align:center;padding:8px 0 2px}
@@ -760,9 +763,13 @@ font-family:var(--sve-p-body);box-sizing:border-box}
   .sve-jx-brief{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:780px){
-  .sve-jx-strip{margin-right:0}
+  .sve-jx-content{padding-top:96px} /* fixed button bar wraps to 2 rows */
+  .sve-jx-strip-right{display:none} /* shed the stats line before it can crowd the pill */
   .sve-jx-routes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sve-jx-brief,.sve-jx-bottom{grid-template-columns:1fr}
+}
+@media(max-width:430px){
+  .sve-jx-content{padding-top:134px} /* fixed button bar wraps to 3 rows */
 }
 @media(prefers-reduced-motion:reduce){
   .sve-jx-bg,.sve-jx-pulse-dot,.sve-p-flap--rolling .sve-p-flap-char,.sve-p-stamp--spring{animation:none}
