@@ -1078,6 +1078,13 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
     } else if (act === 'adhuri-done') {
       finish('adhuri-waiting');
     } else if (act === 'step-away') {
+      // Two-step confirm: first tap arms, second leaves. No ending trap.
+      const btn = container.querySelector<HTMLButtonElement>('[data-act="step-away"]');
+      if (btn && btn.dataset.armed !== '1') {
+        btn.dataset.armed = '1';
+        btn.textContent = 'Sure? This baat stays unfinished — tap again to step away, or keep carrying it.';
+        return;
+      }
       if (screen === 'squeeze' && root.parallel) {
         legs = [root, root.parallel];
         legIndex = 0;

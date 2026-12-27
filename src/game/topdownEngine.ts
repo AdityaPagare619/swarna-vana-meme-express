@@ -731,7 +731,7 @@ export class TopDownGame {
     const wx = (sx - this.vpW / 2) / this.camera.zoom + this.camera.x;
     const wy = (sy - this.vpH / 2) / this.camera.zoom + this.camera.y;
 
-    // Click on floating "Sarvi · Akshara-Mitra" above Amit's head!
+    // Click on floating "Vanu · Akshara-Mitra" above Amit's head!
     if (this.opts.onSarviClick && isClickOnSarvi(wx, wy, this.player.x, this.player.y)) {
       this.walkTarget = null;
       this.walkStallSec = 0;

@@ -132,7 +132,7 @@ export function renderAksharaCompanion(
   function speak(text: string, lang: ScriptLangCode = pack.lang): void {
     const clean = text.trim();
     if (!clean) return;
-    void opts.onSpeak?.(clean, 'Sarvi', lang);
+    void opts.onSpeak?.(clean, 'Vanu', lang);
   }
 
   function switchScript(nextKey: string, nextWord?: string): void {
@@ -443,7 +443,7 @@ export function renderAksharaCompanion(
         ${forgeStatus === 'won' ? `
           <div class="sve-forge-feedback is-win">
             <div>
-              <strong>✨ Sarvi Cheers! <span class="sve-indic">${esc(formulaJoined)} → ${esc(puzzle.targetNative)}</span></strong>
+              <strong>✨ Vanu Cheers! <span class="sve-indic">${esc(formulaJoined)} → ${esc(puzzle.targetNative)}</span></strong>
               <p>${esc(puzzle.targetPhonetic)} · “${esc(puzzle.meaningEn)}” — ${esc(puzzle.hint)}</p>
             </div>
             <div class="sve-forge-feedback-btns">
@@ -539,7 +539,7 @@ export function renderAksharaCompanion(
     if (qDone) {
       return `
         <div class="sve-ak-quiz-done">
-          <div class="sve-ak-quiz-badge">✨ Sarvi Cheers!</div>
+          <div class="sve-ak-quiz-badge">✨ Vanu Cheers!</div>
           <h3>${qScore}/${quiz.length} Aksharas Decoded!</h3>
           <p>You can now spot ${esc(pack.scriptName)} sounds on train signboards, tea stalls, and NPC speech bubbles.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
@@ -604,13 +604,13 @@ export function renderAksharaCompanion(
               : renderDecoderTab();
 
     container.innerHTML = `
-      <div class="sve-modal-backdrop" role="dialog" aria-modal="true" aria-label="Sarvi Akshara-Mitra Script Guide">
+      <div class="sve-modal-backdrop" role="dialog" aria-modal="true" aria-label="Vanu Akshara-Mitra Script Guide">
         <div class="sve-modal sve-ak-modal">
           <header class="sve-ak-header">
             <div class="sve-ak-brand">
               <span class="sve-ak-mascot" aria-hidden="true">🪔</span>
               <div>
-                <h2 class="sve-ak-title">Sarvi · Akshara-Mitra</h2>
+                <h2 class="sve-ak-title">Vanu · Akshara-Mitra</h2>
                 <p class="sve-ak-sub">Amit’s pocket script spirit · ${esc(pack.displayLabel)}</p>
               </div>
             </div>

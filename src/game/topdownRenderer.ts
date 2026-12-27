@@ -1790,7 +1790,7 @@ export class TrainRenderer {
 
     const candidates: Array<{ x: number; y: number; side: 'right' | 'left' | 'top' }> = [
       { x: sarviX + 20, y: sarviY - bh / 2 - 4, side: 'right' },
-      { x: player.x - 28 - bw, y: sarviY - bh / 2 - 4, side: 'left' },
+      { x: player.x - 86 - bw, y: sarviY - bh / 2 - 4, side: 'left' }, // clear of 3x Vanu
       { x: clampX(sarviX - bw / 2), y: sarviY - 26 - bh, side: 'top' },
     ];
     if (avoidRect) {

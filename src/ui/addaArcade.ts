@@ -233,7 +233,7 @@ export function renderAddaArcade(
               <div class="sve-adda-actions" style="justify-content:center;">
                 <button type="button" class="sve-btn sve-btn--brass sve-btn--sm" id="meme-next-champion">Next Champion →</button>
                 <button type="button" class="sve-btn sve-btn--sm" id="meme-replay-match">↻ Replay ${esc(m.name)}</button>
-                <button type="button" class="sve-btn sve-btn--sm" data-adda-akshara="${esc(m.catchphraseNative)}" data-adda-script="${esc(m.scriptRouteKey)}">क→A Decode in Sarvi</button>
+                <button type="button" class="sve-btn sve-btn--sm" data-adda-akshara="${esc(m.catchphraseNative)}" data-adda-script="${esc(m.scriptRouteKey)}">क→A Decode with Vanu</button>
               </div>
             </div>
           ` : `

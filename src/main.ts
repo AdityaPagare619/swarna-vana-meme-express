@@ -151,6 +151,7 @@ let voicesOn = true;
 let serverKeyAvailable = false;
 let requireKeyMode = false;
 let liveMode = false;
+let liveCapped = false;
 let zoomMode: 'close' | 'fit' = 'close';
 let debugOn = false;
 let started = false;
@@ -279,6 +280,7 @@ function refreshServerHealth(): void {
     .then((j) => {
       if (seq !== healthSeq) return;
       liveMode = !!(j?.live ?? j?.mode === 'live');
+      liveCapped = !!j?.capped;
       serverKeyAvailable = !!j?.hasServerKey;
       requireKeyMode = !!j?.requireKey;
       updateModePill();
@@ -1283,7 +1285,7 @@ function openAksharaLab(
       initialTab: initialTab ?? 'decoder',
       initialScript,
       initialWord: initialWord ?? (initialScript ? undefined : currentPhrase?.native),
-      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Sarvi', lang),
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Vanu', lang),
       onQuizComplete: (score, total) => {
         const gained = score * 12;
         state.xp = (state.xp ?? 0) + gained;
@@ -1487,8 +1489,10 @@ function syncPauseState(): void {
 function updateModePill(): void {
   const pill = document.getElementById('mode-pill');
   if (!pill) return;
-  pill.textContent = liveMode ? '● Live Sarvam' : 'Mock Rehearsal (₹0)';
-  pill.classList.toggle('is-live', liveMode);
+  // One truth with the bottom status bar (deriveLiveStatus capped rule).
+  pill.textContent = liveCapped ? 'Live limit reached — add your key for unlimited'
+    : liveMode ? '● Live Sarvam' : 'Mock Rehearsal (₹0)';
+  pill.classList.toggle('is-live', liveMode && !liveCapped);
 }
 
 function updateSkillsBtn(): void {
@@ -1773,6 +1777,7 @@ function startGame(): void {
       </nav>
 
       <div class="sve-topbtns">
+        <button type="button" id="btn-wordpowers" class="sve-rail-btn" title="Word Powers — gates, Vanu, Conductor [V]">🚪 Word Powers</button>
         <button type="button" id="btn-adhuri" class="sve-rail-btn" title="Adhuri Baat — carry a sentence for someone">💌 Adhuri Baat</button>
         <button type="button" id="btn-diary" class="sve-rail-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein">📔 Diary</button>
         <button type="button" id="btn-quests" class="sve-rail-btn sve-rail-btn--quests" title="Main Quests, Achievements & Live Mini-Map [M]">📓 Quests (0/6)</button>
@@ -1784,6 +1789,7 @@ function startGame(): void {
           <button type="button" id="btn-more" class="sve-rail-btn" aria-haspopup="true" aria-expanded="false" title="More tools & settings">☰ Tools</button>
           <div id="more-tools-pop" class="sve-more-pop" role="menu">
             <span id="mode-pill" class="sve-mode-pill">Mock Rehearsal (₹0)</span>
+            <button type="button" id="btn-wordpowers-tools" class="sve-rail-btn">🚪 Word Powers</button>
             <button type="button" id="btn-logbook" class="sve-rail-btn sve-rail-btn--logbook">📓 Phrase Logbook</button>
             <button type="button" id="btn-rhyme" class="sve-rail-btn sve-rail-btn--rhyme">⚡ Rhyme Clash</button>
             <button type="button" id="btn-skills" class="sve-rail-btn sve-rail-btn--accent">Skills (0/8)</button>
@@ -2151,9 +2157,7 @@ function startGame(): void {
       if (dialogueOpen || skillsOpen || modalOpen) return;
       handleNpcInteract(npc);
     },
-    onSarviClick: () => {
-      openAksharaLab();
-    },
+    onSarviClick: () => { void openWordPowers(); },
   });
   game.setRouteBiome(biomeKind, route.trainName, route.halt);
   game.setRouteLanguage(route.id);
@@ -2173,19 +2177,31 @@ function startGame(): void {
   if (adhuriBtn) adhuriBtn.onclick = () => showRelay(0);
   const diaryBtn = document.getElementById('btn-diary');
   if (diaryBtn) diaryBtn.onclick = () => openDiaryOverlay(`${route.trainName} · ${route.language}`);
+  for (const id of ['btn-wordpowers', 'btn-wordpowers-tools']) {
+    const b = document.getElementById(id);
+    if (b) b.onclick = () => void openWordPowers();
+  }
   const bolGen = ++bolMountGen;
   void loadBol().then(
     (bol) => {
       if (bolGen !== bolMountGen) return; // re-boarded while loading; latest mount wins
       bol.mountBol(document.getElementById('stage-wrap') ?? document.body, {
         speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
-        toast, openTwin: () => document.getElementById('btn-twin')?.click(),
+        toast, openTwin: () => document.getElementById('btn-twin')?.click(), openAkshara: () => openAksharaLab(),
         isLive: () => document.getElementById('mode-pill')?.textContent?.includes('Live') ?? false,
       });
       for (const zone of bolCoachQueue.splice(0)) bol.bolCoachEntered(zone);
     },
     () => toast('Vanu could not load — check your connection and re-board to retry.'),
   );
+}
+
+async function openWordPowers(): Promise<void> {
+  const bol = await loadBol();
+  bol.openBolPanel({
+    speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
+    toast, openTwin: () => document.getElementById('btn-twin')?.click(), openAkshara: () => openAksharaLab(),
+  });
 }
 
 function updateLens(npc: NearestNpcInfo | null): void {
@@ -2977,6 +2993,11 @@ window.addEventListener('keydown', (e) => {
 
   if (k === 'f' && !dialogueOpen && !skillsOpen && !modalOpen) {
     flagHawker();
+    return;
+  }
+
+  if (k === 'v' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    void openWordPowers();
     return;
   }
 

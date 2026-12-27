@@ -186,7 +186,7 @@ const STYLE_ID = 'sve-vanu-style';
 const CSS = `
 .sve-vanu{position:relative;width:var(--vanu-size,96px);pointer-events:none;
   font-family:inherit;user-select:none;-webkit-user-select:none}
-.sve-vanu--anchored{position:fixed;z-index:60;left:0;top:0}
+.sve-vanu--anchored{position:fixed;z-index:95;left:0;top:0}
 .sve-vanu--tappable{pointer-events:auto;cursor:pointer}
 .sve-vanu__bob{animation:sve-vanu-bob 2.6s ease-in-out infinite;will-change:transform}
 .sve-vanu__img{display:block;width:100%;height:auto;pointer-events:none;

@@ -623,9 +623,9 @@ export function renderKhidkiWindow(
           <div class="sve-khd-explain">
             <div class="sve-khd-explain-head">
               <strong>${esc(explainState.word.word)} · <em>${esc(explainState.word.rom)}</em></strong>
-              <button type="button" class="sve-btn sve-btn--sm" id="khd-crack-sarvi">✨ Crack in Sarvi</button>
+              <button type="button" class="sve-btn sve-btn--sm" id="khd-crack-sarvi">✨ Crack with Vanu</button>
             </div>
-            <p>${explainState.loading ? 'Sarvi is listening to the cultural soul of this word…' : esc(explainState.note)}</p>
+            <p>${explainState.loading ? 'Vanu is listening to the cultural soul of this word…' : esc(explainState.note)}</p>
             ${!explainState.loading ? `<small class="sve-khd-ex">${esc(explainState.exNative)} — ${esc(explainState.exGloss)} ${explainState.source === 'live' ? '· Live 105B' : ''}</small>` : ''}
           </div>
         ` : ''}

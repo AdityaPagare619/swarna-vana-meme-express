@@ -11,7 +11,7 @@ import { mountNaniCall, type RideLogEntry } from './naniCall';
 import { createFutureAmitOfferState, noteGateOpened, mountFutureAmitOffer, type FutureAmitOfferState } from './voiceLab';
 import { renderCoachEntryCard, type CoachEntryId } from './coachEntryCard';
 
-export interface BolHooks { speak?: (text: string, lang?: string) => void; toast?: (m: string) => void; openTwin?: () => void; isLive?: () => boolean; }
+export interface BolHooks { speak?: (text: string, lang?: string) => void; toast?: (m: string) => void; openTwin?: () => void; openAkshara?: () => void; isLive?: () => boolean; }
 let vanu: VanuController | null = null;
 let world: World = createWorld();
 let session: Session | null = null;
@@ -40,16 +40,13 @@ async function conductorBeat(kind: 'gate_open' | 'manual', hooks: BolHooks, el: 
 export function mountBol(host: HTMLElement, hooks: BolHooks = {}): void {
   if (!session) { const { belt } = loadBelt(); session = createSession(belt, `sitting-${Date.now()}`); }
   vanu?.destroy();
-  vanu = mountVanu(document.body, { size: 92, idleSleepMs: 60000, anchor: () => document.getElementById('objective-pill'), onTap: () => openBolPanel(hooks) });
+  vanu = mountVanu(document.body, { size: 108, idleSleepMs: 60000, anchor: () => document.getElementById('objective-pill'), onTap: () => openBolPanel(hooks) });
   vanu.react('greet', { hint: 'I am Vanu. Tap me — words are power here.' });
-  const btn = document.createElement('button');
-  btn.id = 'btn-bol'; btn.className = 'sve-rail-btn'; btn.textContent = '🚪 Word Powers';
-  btn.title = 'Word powers, gates, Conductor, Nani call';
-  btn.onclick = () => openBolPanel(hooks);
-  document.querySelector('.sve-topbtns')?.prepend(btn);
+  // Word Powers button is static HUD markup in main.ts (always reachable,
+  // even before this lazy chunk lands) — never inject it from here.
 }
 
-function openBolPanel(hooks: BolHooks): void {
+export function openBolPanel(hooks: BolHooks = {}): void {
   document.getElementById('bol-panel')?.remove();
   const panel = document.createElement('div'); panel.id = 'bol-panel';
   panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Word powers and gates');
@@ -74,7 +71,7 @@ function openBolPanel(hooks: BolHooks): void {
   <input id="bol-goat-in" placeholder="Say it: ಹೋಗು / hogu" aria-label="Shoo the goat"> <button id="bol-goat">Shoo</button> <span id="bol-goat-fb" class="bol-fb"></span></div>
   <div id="bol-future"></div>
   <button class="bol-act" id="bol-nani">📞 Nani's call (finale)</button>
-  <button class="bol-act" id="bol-beat">🎩 Ask the Conductor</button>`;
+  <button class="bol-act" id="bol-beat">🎩 Ask the Conductor</button><button class="bol-act" id="bol-akshara">✨ Vanu · Akshara-Mitra (क→A)</button>`;
   document.body.appendChild(panel);
   panel.querySelector('.bol-x')!.addEventListener('click', () => panel.remove());
   const wave = panel.querySelector('#bol-wave') as HTMLElement;
@@ -135,6 +132,7 @@ function openBolPanel(hooks: BolHooks): void {
     if (r.resolved) { vanu?.react('correct'); rideLog.push({ kind: 'moment', label: 'the goat', phonetic: 'hogu' }); }
   });
   panel.querySelector('#bol-beat')!.addEventListener('click', () => void conductorBeat('manual', hooks, panel.querySelector('#bol-conductor') as HTMLElement));
+  panel.querySelector('#bol-akshara')!.addEventListener('click', () => { panel.remove(); hooks.openAkshara?.(); });
   panel.querySelector('#bol-nani')!.addEventListener('click', () => {
     const host = document.createElement('div'); document.body.appendChild(host);
     mountNaniCall(host, { rideLog, mode: 'scripted', // questions authored from ride log; live voice only — never overclaim

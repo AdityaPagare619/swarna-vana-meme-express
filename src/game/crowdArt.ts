@@ -425,7 +425,7 @@ export function drawCustomCrowdNpc(
 }
 
 /**
- * Draws the adorable imaginary floating spirit "Sarvi · Akshara-Mitra"
+ * Draws the adorable imaginary floating spirit "Vanu · Akshara-Mitra"
  * hovering gently above Amit's shoulder/head with orbiting Indic glyph sparks!
  */
 export function drawSarviCompanion(
@@ -439,6 +439,7 @@ export function drawSarviCompanion(
 
   ctx.save();
   ctx.translate(hoverX, hoverY);
+  ctx.scale(3, 3); // ~90px visible Vanu, never a 22px speck
 
   // Soft golden aura halo
   const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, 26);
@@ -522,5 +523,5 @@ export function isClickOnSarvi(
 ): boolean {
   const hoverX = playerX + 34;
   const hoverY = playerY - 122;
-  return Math.hypot(wx - hoverX, wy - hoverY) <= 30;
+  return Math.hypot(wx - hoverX, wy - hoverY) <= 78;
 }
