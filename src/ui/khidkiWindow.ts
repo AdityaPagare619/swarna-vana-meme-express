@@ -24,6 +24,7 @@ import {
   type KhidkiClozePrompt, type KhidkiProgressMap, type KhidkiSongPack, type KhidkiWordToken,
 } from '../content/khidkiSongs';
 import { sarvamAuthHeaders } from './byok';
+import { drawCrow } from '../game/topdownAtmosphere';
 import './styles/khidki-adda.css';
 
 export interface KhidkiWindowOptions {
@@ -41,6 +42,37 @@ export interface KhidkiWindowHandle {
 }
 
 type KhidkiTab = 'lyrics' | 'cloze' | 'companion';
+
+export interface KhidkiCrow { x: number; y: number; scale: number; flap: number; dir: 1 | -1 }
+
+/**
+ * Crows pacing the train outside the Khidki glass: two parallax rows in
+ * the upper landscape, always crossing the frame (wrap-around), wings
+ * flapping. Pure in (t, frame size) so tests can pin coverage.
+ */
+export function khidkiCrowFlock(tSec: number, rw: number, rh: number): KhidkiCrow[] {
+  const crows: KhidkiCrow[] = [];
+  const rows = [
+    { yFrac: 0.16, speed: 52, spacing: 150, scale: 0.85, dir: 1 as const },
+    { yFrac: 0.3, speed: 34, spacing: 230, scale: 0.6, dir: 1 as const },
+  ];
+  for (const [ri, row] of rows.entries()) {
+    const span = rw + row.spacing * 2;
+    const count = Math.ceil(span / row.spacing);
+    for (let i = 0; i < count; i++) {
+      const raw = i * row.spacing + tSec * row.speed + ri * 90;
+      const x = ((raw % span) + span) % span - row.spacing;
+      crows.push({
+        x,
+        y: rh * row.yFrac + Math.sin(tSec * 1.9 + i * 2.2 + ri * 3) * rh * 0.02,
+        scale: row.scale * Math.max(0.7, Math.min(1.25, rw / 640)),
+        flap: Math.sin(tSec * 11 + i * 1.4 + ri * 2),
+        dir: row.dir,
+      });
+    }
+  }
+  return crows;
+}
 
 const KHIDKI_UI_KEY = 'sve_khidki_ui_v1';
 interface KhidkiUiState {
@@ -887,6 +919,13 @@ export function renderKhidkiWindow(
           weatherCtx.beginPath();
           weatherCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           weatherCtx.fill();
+        }
+      }
+      // Crows pacing the moving train across the painted landscape —
+      // silhouettes over the scenery, fading in as the shutter opens.
+      if (shutterOpen > 0.04) {
+        for (const crow of khidkiCrowFlock(now / 1000, rw, rh)) {
+          drawCrow(weatherCtx, crow.x, crow.y, crow.scale, crow.flap, crow.dir, 0.88 * shutterOpen);
         }
       }
     }

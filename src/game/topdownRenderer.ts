@@ -22,6 +22,7 @@ import {
   drawOutsideLandscape,
   drawClouds,
   drawBirds,
+  drawVisibleCrows,
   drawPassingPolesAndWires,
   drawSunbeamsAndCurtains,
   drawFanShadows,
@@ -247,6 +248,10 @@ export class TrainRenderer {
     // 9. Drifting clouds, soaring V-formation birds, darting sparrows, passing poles
     drawClouds(ctx, atmosphere.clouds);
     drawBirds(ctx, atmosphere.flocks, atmosphere.sparrows);
+    // Guaranteed-visible crows pacing the moving train (camera-anchored,
+    // both exterior strips, clear of HUD) — drawn before poles/wires so
+    // foreground masts pass in front of them.
+    drawVisibleCrows(ctx, visX0, visX1, trainScroll, t, haltActive);
     drawPassingPolesAndWires(ctx, visX0, visX1, trainScroll, t, haltActive);
 
     // 9b. Subtle stereo acoustic soundwave ring above whichever NPC is speaking

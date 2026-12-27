@@ -251,11 +251,13 @@ export function createAtmosphereState(): AtmosphereState {
     phase: i * 0.7,
   }));
 
+  // Flocks live INSIDE the visible exterior strips (north y<116, south
+  // y>578), clear of the DOM HUD bands — never above/below the viewport.
   const flocks: BirdFlock[] = [
-    { x: 900, y: -18, vx: 62, vy: 2, count: 6, scale: 1.0, flapPhase: 0.2, side: 'north' },
-    { x: 2400, y: 26, vx: 54, vy: -1.5, count: 5, scale: 0.9, flapPhase: 1.7, side: 'north' },
-    { x: 3500, y: 650, vx: -58, vy: 1.2, count: 7, scale: 1.1, flapPhase: 3.1, side: 'south' },
-    { x: 1600, y: 695, vx: 48, vy: -2, count: 4, scale: 0.85, flapPhase: 4.5, side: 'south' },
+    { x: 900, y: 64, vx: 96, vy: 2, count: 7, scale: 1.15, flapPhase: 0.2, side: 'north' },
+    { x: 2400, y: 88, vx: 84, vy: -1.5, count: 6, scale: 1.0, flapPhase: 1.7, side: 'north' },
+    { x: 3500, y: 622, vx: -92, vy: 1.2, count: 8, scale: 1.25, flapPhase: 3.1, side: 'south' },
+    { x: 1600, y: 652, vx: 78, vy: -2, count: 6, scale: 1.0, flapPhase: 4.5, side: 'south' },
   ];
 
   const clouds: CloudShadow[] = [
@@ -355,10 +357,10 @@ export function stepAtmosphere(
     fl.flapPhase += dt * (6.2 + fl.scale * 1.2);
     if (fl.vx > 0 && fl.x > WORLD.width + 260) {
       fl.x = -240;
-      fl.y = fl.side === 'north' ? -40 + Math.random() * 76 : WORLD.southTrackTop + 46 + Math.random() * 110;
+      fl.y = fl.side === 'north' ? 50 + Math.random() * 42 : WORLD.southTrackTop + 34 + Math.random() * 72;
     } else if (fl.vx < 0 && fl.x < -260) {
       fl.x = WORLD.width + 240;
-      fl.y = fl.side === 'north' ? -40 + Math.random() * 76 : WORLD.southTrackTop + 46 + Math.random() * 110;
+      fl.y = fl.side === 'north' ? 50 + Math.random() * 42 : WORLD.southTrackTop + 34 + Math.random() * 72;
     }
   }
 
@@ -763,6 +765,116 @@ export function drawClouds(ctx: CanvasRenderingContext2D, clouds: CloudShadow[])
   ctx.restore();
 }
 
+export interface VisibleCrow {
+  x: number; y: number; scale: number; flap: number; dir: 1 | -1; side: 'north' | 'south';
+}
+
+/**
+ * Camera-anchored crows pacing the moving train. The world-space flocks
+ * alone were invisible in practice: scattered over a 5760px world, tiny,
+ * and parked in the HUD bands. This layer is deterministic in the visible
+ * range, so crows are ALWAYS on screen while moving — north strip
+ * (y 52..98, below the top HUD) and south strip (y 606..668, above the
+ * bottom dock), drifting at two parallax rates against trainScroll.
+ * Pure so tests can pin coverage for any camera window.
+ */
+export function visibleCrowPositions(
+  visX0: number, visX1: number, trainScroll: number, t: number,
+): VisibleCrow[] {
+  const crows: VisibleCrow[] = [];
+  const width = Math.max(0, visX1 - visX0);
+  const layers = [
+    { side: 'north' as const, yBase: 66, spacing: 300, parallax: 0.42, drift: 46, scale: 1.0, dir: 1 as const },
+    { side: 'north' as const, yBase: 92, spacing: 430, parallax: 0.62, drift: 30, scale: 0.78, dir: 1 as const },
+    { side: 'south' as const, yBase: 626, spacing: 340, parallax: 0.55, drift: 40, scale: 1.12, dir: -1 as const },
+    { side: 'south' as const, yBase: 658, spacing: 500, parallax: 0.78, drift: 24, scale: 0.85, dir: -1 as const },
+  ];
+  for (const [li, layer] of layers.entries()) {
+    const count = Math.ceil(width / layer.spacing) + 2;
+    // Birds pace the train: they creep slowly against the rushing scenery
+    // (parallax < 1) instead of whipping past like poles.
+    const offset = -((trainScroll * layer.parallax + t * layer.drift) % layer.spacing);
+    for (let i = 0; i < count; i++) {
+      const seed = hash(li * 131 + i * 17, 7);
+      crows.push({
+        x: visX0 + offset + i * layer.spacing + seed * 90,
+        y: layer.yBase + Math.sin(t * 1.7 + i * 1.9 + li * 2.4) * 7 + (seed - 0.5) * 12,
+        scale: layer.scale * (0.9 + seed * 0.25),
+        flap: Math.sin(t * 11 + i * 1.35 + li * 2.1),
+        dir: layer.dir,
+        side: layer.side,
+      });
+    }
+  }
+  return crows;
+}
+
+/** One unmistakable crow: broad flapping wings, body, head+beak, fan tail. */
+export function drawCrow(
+  ctx: CanvasRenderingContext2D, x: number, y: number,
+  scale: number, flap: number, dir: 1 | -1, alpha = 1,
+): void {
+  const sz = 17 * scale; // half wingspan — ~34px bird, readable at fit zoom
+  const wingY = flap * 8.5 * scale;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = '#1d1712';
+  ctx.fillStyle = '#1d1712';
+  ctx.lineCap = 'round';
+  // Wings (two-segment, tips sweep with the flap)
+  ctx.lineWidth = 4.4 * scale;
+  ctx.beginPath();
+  ctx.moveTo(x - sz, y + wingY);
+  ctx.quadraticCurveTo(x - sz * 0.45, y - 5 * scale - wingY * 0.35, x, y);
+  ctx.quadraticCurveTo(x + sz * 0.45, y - 5 * scale - wingY * 0.35, x + sz, y + wingY);
+  ctx.stroke();
+  // Fingered primary feathers
+  ctx.lineWidth = 1.8 * scale;
+  ctx.beginPath();
+  for (const tip of [-1, 1] as const) {
+    for (const f of [-0.22, 0, 0.22]) {
+      ctx.moveTo(x + tip * sz, y + wingY);
+      ctx.lineTo(x + tip * sz * 1.2, y + wingY + f * sz * 1.6);
+    }
+  }
+  ctx.stroke();
+  // Body + head + beak
+  ctx.beginPath();
+  ctx.ellipse(x, y + 1.5 * scale, sz * 0.46, sz * 0.24, dir * 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x + dir * sz * 0.52, y - 1.5 * scale, sz * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x + dir * sz * 0.68, y - 1.5 * scale);
+  ctx.lineTo(x + dir * sz * 0.95, y - 0.4 * scale);
+  ctx.lineTo(x + dir * sz * 0.66, y + 0.8 * scale);
+  ctx.closePath();
+  ctx.fill();
+  // Fan tail
+  ctx.beginPath();
+  ctx.moveTo(x - dir * sz * 0.4, y + scale);
+  ctx.lineTo(x - dir * sz * 1.05, y - sz * 0.3);
+  ctx.lineTo(x - dir * sz * 1.12, y + sz * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawVisibleCrows(
+  ctx: CanvasRenderingContext2D,
+  visX0: number, visX1: number, trainScroll: number, t: number, haltActive: boolean,
+): void {
+  if (haltActive) return; // pacing crows belong to the moving train
+  ctx.save();
+  for (const crow of visibleCrowPositions(visX0, visX1, trainScroll, t)) {
+    // Soft ground shadow offset so the bird reads as flying, not painted.
+    drawCrow(ctx, crow.x + 16, crow.y + 20, crow.scale * 0.9, crow.flap, crow.dir, 0.16);
+    drawCrow(ctx, crow.x, crow.y, crow.scale, crow.flap, crow.dir, 0.96);
+  }
+  ctx.restore();
+}
+
 export function drawBirds(ctx: CanvasRenderingContext2D, flocks: BirdFlock[], sparrows: DartingSparrow[]): void {
   // Crows/birds pacing the moving train are CORRECT and stay: layered
   // parallax flocks (far echo layer smaller/fainter), crow bodies with
@@ -783,7 +895,7 @@ export function drawBirds(ctx: CanvasRenderingContext2D, flocks: BirdFlock[], sp
         const by = fl.y + lOffY + side * rank * 11 * fl.scale * lScale
           + Math.sin(fl.flapPhase * 0.5 + i) * 1.6;
         const wing = Math.sin(fl.flapPhase + i * 0.7) * 5.2 * fl.scale * lScale;
-        const sz = 7.5 * fl.scale * lScale;
+        const sz = 12 * fl.scale * lScale;
 
         if (layer === 1) {
           ctx.strokeStyle = 'rgba(26,22,16,0.18)';
@@ -796,7 +908,7 @@ export function drawBirds(ctx: CanvasRenderingContext2D, flocks: BirdFlock[], sp
 
         ctx.globalAlpha = lAlpha;
         ctx.strokeStyle = isCrow ? '#241d18' : '#2d2219';
-        ctx.lineWidth = 2.0 * fl.scale * lScale;
+        ctx.lineWidth = 3.0 * fl.scale * lScale;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(bx - sz, by + wing);
