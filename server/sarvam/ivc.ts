@@ -29,7 +29,7 @@
 //  Whether pace/pitch are accepted on clone speak is UNVERIFIED (§9);
 //  sent only when the caller sets them, clamped to Bulbul ranges.
 import type { LangCode } from '../../shared/contracts.js';
-import { PRICING, SarvamApiError, SarvamValidationError, asNumber, asString, estimate, guarded, pick, redact, sarvamMode, getActiveApiKey, sarvamFetch, sarvamPostJson } from './guard.js';
+import { PRICING, SarvamApiError, SarvamValidationError, asNumber, asString, estimate, guarded, pick, redact, sarvamMode, getActiveApiKey, sarvamFetch, } from './guard.js';
 import type { CallMeta } from './guard.js';
 import { hashString, mockAudioBase64 } from './mock.js';
 import { RomanizedTextError, assertNativeScript } from './bulbul.js';
@@ -46,6 +46,19 @@ export const IVC_DELETE_ENDPOINT = (svcId: string): string =>
 export const IVC_MAX_VOICES = 50;
 /** Speak cap per request (research §2.9) — chunk twin lines below this. */
 export const IVC_MAX_SPEAK_CHARS = 1_000;
+/** Sarvam create/clone formats (docs 27 Dec 2026) — webm/ogg/mp4 REJECTED. */
+export const IVC_SUPPORTED_MIMES: Record<string, string> = {
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3',
+  'audio/flac': 'flac', 'audio/opus': 'opus', 'audio/aac': 'aac',
+  'audio/x-mulaw': 'mulaw', 'audio/basic': 'alaw', 'audio/L16': 'linear16',
+};
+export function ivcFileExt(mimeType?: string): string {
+  const base = (mimeType ?? '').split(';')[0].trim().toLowerCase();
+  const ext = IVC_SUPPORTED_MIMES[base] ?? IVC_SUPPORTED_MIMES[mimeType ?? ''];
+  if (!ext) throw new SarvamValidationError(
+    `ivc: unsupported audio format "${base || 'unknown'}" — Sarvam accepts WAV/MP3/FLAC/OPUS/AAC (not webm). Convert to WAV and retry.`);
+  return ext;
+}
 
 export class ConsentError extends SarvamValidationError {}
 
@@ -155,6 +168,7 @@ export async function cloneVoice(o: CloneVoiceInput): Promise<CloneVoiceResult> 
   requireConsent(o.consent);
   if (!o.audioBase64 && !o.audioBytes)
     throw new SarvamValidationError('ivc: provide a reference voice clip');
+  ivcFileExt(o.mimeType ?? 'audio/wav'); // webm etc. rejected by Sarvam — fail clearly here
   if (voiceRegistry.size >= IVC_MAX_VOICES)
     throw new SarvamValidationError(`ivc: voice cap (${IVC_MAX_VOICES}) reached — delete a twin first`);
 
@@ -165,8 +179,9 @@ export async function cloneVoice(o: CloneVoiceInput): Promise<CloneVoiceResult> 
     live: async (signal) => {
       const bytes = o.audioBytes ??
         Uint8Array.from(atob(o.audioBase64 as string), (c) => c.charCodeAt(0));
+      const ext = ivcFileExt(o.mimeType ?? 'audio/wav');
       const form = new FormData();
-      form.append('file', new Blob([bytes as BlobPart], { type: o.mimeType ?? 'audio/webm' }), `twin.${(o.mimeType ?? 'audio/webm').split('/')[1]?.split(';')[0].replace('mpeg','mp3').replace('x-m4a','m4a') || 'webm'}`);
+      form.append('file', new Blob([bytes as BlobPart], { type: o.mimeType ?? 'audio/wav' }), `twin.${ext}`);
       // B12: `language` (required), `name`; no language_code, no consent
       // field — consent is our own gate above, not an API field.
       form.append('language', o.lang);
@@ -205,19 +220,25 @@ export async function speakAsTwin(o: SpeakTwinInput): Promise<SpeakTwinResult> {
     cacheKey: `ivc:${o.refAudioBase64 ? 'ref' + hashString(o.refAudioBase64) : o.voiceHandle}:${o.lang}:${pace ?? ''}:${pitch ?? ''}:${loudness ?? ''}:${o.text}`,
     fallback: () => ({ audioBase64: mockAudioBase64() }),
     live: async (signal) => {
-      // B4: speak = POST /voices/clone with voice_id XOR ref_audio.
-      // pace/pitch/loudness acceptance UNVERIFIED (§9) — only when caller-set.
-      const res = await sarvamPostJson(IVC_SPEAK_ENDPOINT, {
-        ...(o.refAudioBase64
-          ? { ref_audio: o.refAudioBase64 }
-          : { voice_id: svcId }),
-        text: o.text, language_code: o.lang,
-        ...(pace !== undefined ? { pace } : {}),
-        ...(pitch !== undefined ? { pitch } : {}),
-        ...(loudness !== undefined ? { loudness } : {}),
-      }, { signal });
+      // Docs /voices/clone (27 Dec 2026): multipart/form-data, exactly
+      // one of voice_id | ref_audio (FILE upload, not base64 JSON);
+      // text + language_code form fields; response audio_b64/audio.
+      const form = new FormData();
+      if (o.refAudioBase64) {
+        const ext = ivcFileExt(o.refMimeType ?? 'audio/wav');
+        const bytes = Uint8Array.from(atob(o.refAudioBase64), (c) => c.charCodeAt(0));
+        form.append('ref_audio', new Blob([bytes as BlobPart], { type: o.refMimeType ?? 'audio/wav' }), `twin-ref.${ext}`);
+      } else {
+        form.append('voice_id', svcId as string);
+      }
+      form.append('text', o.text);
+      form.append('language_code', o.lang);
+      if (pace !== undefined) form.append('pace', String(pace));
+      if (pitch !== undefined) form.append('pitch', String(pitch));
+      if (loudness !== undefined) form.append('loudness', String(loudness));
+      const res = await sarvamFetch(IVC_SPEAK_ENDPOINT, { method: 'POST', body: form, signal });
       const audios = pick(res, 'audios');
-      const audioBase64 = asString(pick(res, 'audio'))
+      const audioBase64 = asString(pick(res, 'audio_b64')) ?? asString(pick(res, 'audio'))
         ?? (Array.isArray(audios) ? asString(audios[0]) : undefined);
       if (!audioBase64) throw new Error('ivc: live speak response had no audio');
       return { audioBase64 };

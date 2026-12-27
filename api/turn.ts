@@ -546,6 +546,15 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
       return;
     }
 
+    const ivcError = (meta: { error?: { status: number; code?: string; failureReasons?: string[]; failedChecks?: string[]; message: string } }, what: string) => {
+      const e = meta.error;
+      const reasons = [...(e?.failureReasons ?? []), ...(e?.failedChecks ?? []).map((c) => `failed check: ${c}`)];
+      return {
+        error: `${what} failed on Sarvam${e ? ` (HTTP ${e.status}${e.code ? ` ${e.code}` : ''})` : ''}: ${reasons.length ? reasons.join('; ') : (e?.message ?? 'live call did not complete')}. Nothing was saved.`,
+        sarvamStatus: e?.status, sarvamCode: e?.code,
+        failureReasons: e?.failureReasons, failedChecks: e?.failedChecks,
+      };
+    };
     if (body.kind === 'ivc_clone') {
       const lang = body.lang as LangCode | 'as-IN';
       const audioBase64 = str(body.audioBase64);
@@ -556,12 +565,20 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
       if (audioBase64.length > MAX_IVC_AUDIO_B64) {
         send(res, 413, { error: 'ivc_clone audio exceeds size limit' }); return;
       }
+      const cloneMime = (str(body.mimeType) ?? 'audio/wav').split(';')[0].trim().toLowerCase();
+      if (!['audio/wav','audio/x-wav','audio/mpeg','audio/flac','audio/opus','audio/aac','audio/x-mulaw','audio/basic','audio/l16'].includes(cloneMime)) {
+        send(res, 422, { error: `Unsupported sample format "${cloneMime}" — Sarvam accepts WAV/MP3/FLAC/OPUS/AAC, not webm. The app converts to WAV; please re-record/re-upload.` }); return;
+      }
+      const dur = typeof body.durationSec === 'number' ? body.durationSec : undefined;
+      if (dur !== undefined && (dur < 4.9 || dur > 15.1)) {
+        send(res, 422, { error: `Sample is ${dur.toFixed(1)}s — Sarvam needs 5–15s of voice (10–15s works best).` }); return;
+      }
       if (!consent || consent.explicit !== true || typeof consent.consentedAt !== 'string' || !Number.isFinite(Date.parse(consent.consentedAt))) {
         send(res, 400, { error: 'ivc_clone requires explicit consent with valid ISO consentedAt timestamp' }); return;
       }
       const cloned = await cloneVoice({
         audioBase64,
-        mimeType: str(body.mimeType) ?? 'audio/webm',
+        mimeType: str(body.mimeType) ?? 'audio/wav',
         lang,
         name: str(body.name)?.slice(0, 48),
         consent: {
@@ -572,7 +589,7 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
         sessionId: sessionIdOf(body.sessionId),
       });
       if (sarvamMode() === 'live' && cloned.meta.source === 'seed-fallback') {
-        send(res, 502, { error: 'Voice cloning failed on Sarvam (live call did not complete). Nothing was saved — check your key/credits and retry.' }); return;
+        send(res, cloned.meta.error?.status === 422 ? 422 : 502, ivcError(cloned.meta, 'Voice cloning')); return;
       }
       send(res, 200, cloned);
       return;
@@ -602,12 +619,13 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
         refAudioBase64: str(body.refAudioBase64) && (str(body.refAudioBase64) as string).length <= MAX_IVC_AUDIO_B64 ? str(body.refAudioBase64) : undefined,
         text,
         lang,
+        refMimeType: str(body.refMimeType) ?? 'audio/wav',
         pace: typeof body.pace === 'number' && Number.isFinite(body.pace) ? Math.min(2, Math.max(0.5, body.pace)) : undefined,
         pitch: typeof body.pitch === 'number' && Number.isFinite(body.pitch) ? Math.min(0.5, Math.max(-0.5, body.pitch)) : undefined,
         sessionId: sessionIdOf(body.sessionId),
       });
       if (sarvamMode() === 'live' && spoken.meta.source === 'seed-fallback') {
-        send(res, 502, { error: 'Twin speech failed on Sarvam (live call did not complete). No audio was generated.' }); return;
+        send(res, spoken.meta.error?.status === 422 ? 422 : 502, ivcError(spoken.meta, 'Twin speech')); return;
       }
       send(res, 200, spoken);
       return;

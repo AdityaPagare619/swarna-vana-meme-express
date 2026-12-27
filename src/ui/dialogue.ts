@@ -7,6 +7,7 @@
 
 import type { LangCode, Phrase } from '../../shared/contracts';
 import { MicCapture, MicError } from '../audio/mic';
+import { blobToWavSample, QUIET_WARNING } from '../audio/wavSample';
 import { sarvamAuthHeaders } from './byok';
 import { mountTwinUploadControl } from './voiceLab';
 import { scenarioForGuest } from '../content/culturalScenarios';
@@ -1320,6 +1321,17 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
   let consented = false;
   let busy = false;
   const twinMic = new MicCapture();
+  // Sarvam IVC rejects webm (MediaRecorder default) and clips <5s:
+  // decode the recording and re-encode 24kHz mono WAV before upload.
+  const acceptRecording = async (rec: { audioBase64: string; mimeType: string; durationSec: number }) => {
+    const bin = atob(rec.audioBase64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const wav = await blobToWavSample(new Blob([bytes as BlobPart], { type: rec.mimeType }));
+    sampleAudioBase64 = wav.audioBase64;
+    sampleMimeType = wav.mimeType;
+    sampleDurationSec = wav.durationSec;
+    paint(`Voice sample captured (${wav.durationSec.toFixed(1)}s WAV). ${wav.tooQuiet ? QUIET_WARNING + ' ' : ''}${consented ? 'Click "Create Twin" when ready.' : 'Now check consent to enable "Create Twin".'}`, wav.tooQuiet ? 'err' : 'ok');
+  };
 
   const paint = (statusMsg = '', statusKind: 'neutral' | 'ok' | 'err' = 'neutral') => {
     const canCreate = consented && !!sampleAudioBase64 && !busy && !recordingSample;
@@ -1344,7 +1356,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
 
           <div class="sve-twin-row" style="margin-top:10px">
             <button type="button" class="sve-btn${recordingSample ? ' sve-btn-primary' : ''}" data-sve-sample ${busy ? 'disabled' : ''}>
-              ${recordingSample ? '■ Stop Sample' : sampleAudioBase64 ? `✓ Sample ready (${sampleDurationSec.toFixed(1)}s) — Re-record` : '🎙 Record Voice Sample (3–15s)'}
+              ${recordingSample ? '■ Stop Sample' : sampleAudioBase64 ? `✓ Sample ready (${sampleDurationSec.toFixed(1)}s) — Re-record` : '🎙 Record Voice Sample (5–15s)'}
             </button>
           </div>
           <div data-sve-twin-upload></div>
@@ -1375,7 +1387,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
                   activeVoiceHandle
                     ? `Active twin handle created (${cfg.liveMode ? 'live' : 'mock'}).`
                     : !sampleAudioBase64
-                      ? 'Record a short 3–15s voice sample first, then check consent.'
+                      ? 'Record a short 5–15s voice sample first, then check consent.'
                       : !consented
                         ? 'Sample ready. Check the consent box to enable "Create Twin".'
                         : 'Ready! Click "Create Twin" to proceed.'
@@ -1400,14 +1412,11 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
         try {
           const rec = await twinMic.stop();
           recordingSample = false;
-          sampleAudioBase64 = rec.audioBase64;
-          sampleMimeType = rec.mimeType;
-          sampleDurationSec = rec.durationSec;
-          paint(`Voice sample captured (${rec.durationSec.toFixed(1)}s). ${consented ? 'Click "Create Twin" when ready.' : 'Now check consent to enable "Create Twin".'}`, 'ok');
+          await acceptRecording(rec);
         } catch (err) {
           recordingSample = false;
           paint(
-            err instanceof MicError
+            err instanceof Error
               ? err.message
               : 'Could not capture voice sample — please try again.',
             'err',
@@ -1422,10 +1431,8 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
           maxDurationSec: 15,
           onAutoStop: (rec) => {
             recordingSample = false;
-            sampleAudioBase64 = rec.audioBase64;
-            sampleMimeType = rec.mimeType;
-            sampleDurationSec = rec.durationSec;
-            paint(`Voice sample captured (${rec.durationSec.toFixed(1)}s). ${consented ? 'Click "Create Twin" when ready.' : 'Now check consent to enable "Create Twin".'}`, 'ok');
+            void acceptRecording(rec).catch((err) =>
+              paint(err instanceof Error ? err.message : 'Could not prepare that sample.', 'err'));
           },
           onError: (err) => {
             recordingSample = false;
@@ -1446,13 +1453,13 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
     const uploadHost = el.querySelector<HTMLElement>('[data-sve-twin-upload]');
     if (uploadHost) {
       mountTwinUploadControl(uploadHost, {
-        heading: 'No mic? Upload a voice sample instead (3–15s)',
+        heading: 'No mic? Upload a voice sample instead (5–15s)',
         onSample: (s) => {
           sampleAudioBase64 = s.audioBase64;
           sampleMimeType = s.mimeType;
           sampleDurationSec = s.durationSec;
           consented = true;
-          paint(`Uploaded sample ready (${s.durationSec.toFixed(1)}s). Click "Create Twin" when ready.`, 'ok');
+          paint(`Uploaded sample ready (${s.durationSec.toFixed(1)}s WAV). ${s.tooQuiet ? QUIET_WARNING + ' ' : ''}Click "Create Twin" when ready.`, s.tooQuiet ? 'err' : 'ok');
         },
       });
     }
@@ -1463,7 +1470,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
         consented
           ? sampleAudioBase64
             ? 'Consent checked. Click "Create Twin" when you are ready.'
-            : 'Consent checked. Record a short 3–15s voice sample first.'
+            : 'Consent checked. Record a short 5–15s voice sample first.'
           : 'Consent off — your voice will not be cloned.',
         'neutral',
       );
@@ -1475,7 +1482,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
         return;
       }
       if (!sampleAudioBase64) {
-        paint('Record a short 3–15s voice sample first.', 'err');
+        paint('Record a short 5–15s voice sample first.', 'err');
         return;
       }
       busy = true;
@@ -1491,6 +1498,7 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
             name: 'Player Twin',
             audioBase64: sampleAudioBase64,
             mimeType: sampleMimeType,
+            durationSec: sampleDurationSec,
             consent: {
               explicit: true,
               consentedAt: new Date().toISOString(),
@@ -1538,7 +1546,8 @@ export function renderTwinModal(el: HTMLElement, opts: TwinModalOptions | (() =>
             routeId: cfg.routeId,
             lang: cfg.lang,
             voiceHandle: activeVoiceHandle,
-            refAudioBase64: sampleAudioBase64 ?? undefined,
+            refAudioBase64: activeVoiceHandle ? undefined : (sampleAudioBase64 ?? undefined),
+            refMimeType: sampleMimeType,
             consent: { explicit: true, consentedAt: new Date().toISOString() },
             text: cfg.sampleText,
           }),

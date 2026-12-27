@@ -47,3 +47,12 @@ fixed (ba42f88). 417 tests green, build green. Screenshots still owed (VM
 Chromium policy-blocked) — capture in real browser, require-key mode.
 Remaining P1: NPC memory/gossip callbacks, register slide wiring, spoken
 loop polish, native-speaker phrase check, diary baatein/can-do wiring.
+
+## BOL polish wave (27 Dec night, Aditya: full force)
+- Vanu mascot: 14 sprites from Aditya sheets, floating companion, reactions/hints; Sarvi button renamed Vanu.
+- Word Powers: belt+stages, referee, 4 A1 gates playable (mic/type/card), Nani waveform = progress.
+- Conductor: World + guarded tools + authored fallback + goat; /api/conductor hybrid-capped; Live only if model call applied.
+- Painted onboarding + coach entry cards (paintings for story); interior geometry polish (carpet/lamps/props/sway).
+- Rings (passing bubbles, only target locks), Future Amit offer after first gate, Nani call finale w/ station painting (WINNER board covered NANI'S VILLAGE/MYSURU).
+- Integration panel: 🚪 Word Powers button; Vanu tap opens it.
+- Tests 705 pass/2 skip, build green. Gaps: live 105B conductor shape unverified; Kannada draft native check owed; Mayura gloss not wired (authored labelled); bridge lines not authored; browser visual pass owed after deploy.

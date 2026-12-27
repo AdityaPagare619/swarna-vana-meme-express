@@ -39,6 +39,7 @@ import { renderByokModal, getStoredApiKey, sarvamAuthHeaders, BYOK_CHANGED_EVENT
 import { startPreload } from './game/preload';
 import { renderOpeningCutscene } from './ui/openingCutscene';
 import { renderColdOpen } from './ui/coldOpen';
+import { mountBol, bolCoachEntered } from './ui/bolIntegration';
 import { renderDiary, emptyDiaryData } from './ui/diary';
 import { renderRelayPlayer } from './ui/relayPlayer';
 import { KANNADA_RELAYS } from './content/relays';
@@ -1681,7 +1682,7 @@ function startGame(): void {
         <button type="button" id="btn-diary" class="sve-rail-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein">📔 Diary</button>
         <button type="button" id="btn-quests" class="sve-rail-btn sve-rail-btn--quests" title="Main Quests, Achievements & Live Mini-Map [M]">📓 Quests (0/6)</button>
         <button type="button" id="btn-khidki" class="sve-rail-btn sve-rail-btn--khidki" title="Khidki Mode — Musical Train Window">🪟 Khidki</button>
-        <button type="button" id="btn-akshara" class="sve-rail-btn sve-rail-btn--akshara" title="Sarvi Akshara-Mitra (क→A) [K]">✨ Sarvi</button>
+        <button type="button" id="btn-akshara" class="sve-rail-btn sve-rail-btn--akshara" title="Vanu Akshara-Mitra (क→A) [K]">✨ Vanu</button>
         <button type="button" id="btn-adda" class="sve-rail-btn sve-rail-btn--adda" title="Antakshari, Meme Dub, Sanskari & Music">🎪 Adda</button>
         <button type="button" id="btn-radio" class="sve-rail-btn sve-rail-btn--radio is-on" title="In-Train 6-Language FM Radio">📻 HI</button>
         <div class="sve-more-wrap">
@@ -2024,6 +2025,7 @@ function startGame(): void {
         }
         void warmAmbientVoices(norm, route.halt);
         updateCoachUi(zone);
+        bolCoachEntered(zone);
       } else if (zoneChanged) {
         sound?.vestibuleClank();
         updateCoachUi(zone);
@@ -2076,6 +2078,11 @@ function startGame(): void {
   if (adhuriBtn) adhuriBtn.onclick = () => showRelay(0);
   const diaryBtn = document.getElementById('btn-diary');
   if (diaryBtn) diaryBtn.onclick = () => openDiaryOverlay(`${route.trainName} · ${route.language}`);
+  mountBol(document.getElementById('stage-wrap') ?? document.body, {
+    speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
+    toast, openTwin: () => document.getElementById('btn-twin')?.click(),
+    isLive: () => document.getElementById('mode-pill')?.textContent?.includes('Live') ?? false,
+  });
 }
 
 function updateLens(npc: NearestNpcInfo | null): void {

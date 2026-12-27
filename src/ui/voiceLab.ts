@@ -2,6 +2,7 @@
 // + "Listen to Coach" Stereo Audio Drama Player.
 
 import type { CoachId, RoutePack } from '../../shared/contracts';
+import { blobToWavSample, QUIET_WARNING } from '../audio/wavSample';
 import { NPC_SPEAKERS, resolveBulbulTransportLang, type VoiceLangCode } from '../content/voices';
 
 function esc(s: string): string {
@@ -30,7 +31,7 @@ export const EMPTY_PERFORM_HINT =
  * audioBase64 is raw base64 with NO data: prefix — exactly what
  * MicCapture.blobToBase64 produces and what ivc_clone expects. */
 
-export const TWIN_SAMPLE_MIN_SEC = 3;
+export const TWIN_SAMPLE_MIN_SEC = 5;
 export const TWIN_SAMPLE_MAX_SEC = 15;
 /** api/turn.ts caps ivc_clone audioBase64 at 4 Mi chars (~3 MiB binary). */
 export const MAX_TWIN_UPLOAD_BYTES = 3 * 1024 * 1024;
@@ -40,6 +41,7 @@ export interface TwinSamplePayload {
   audioBase64: string;
   mimeType: string;
   durationSec: number;
+  tooQuiet?: boolean;
 }
 
 export interface TwinUploadSample extends TwinSamplePayload {
@@ -86,14 +88,14 @@ export function validateTwinUploadMeta(file: {
   if (file.size > MAX_TWIN_UPLOAD_BYTES) {
     return {
       ok: false,
-      error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB — twin samples must be under 3 MB. A 3–15s mp3/m4a is plenty.`,
+      error: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB — twin samples must be under 3 MB. A 5–15s clip (10–15s best) is plenty.`,
     };
   }
   return { ok: true };
 }
 
 /**
- * 3–15s gate (same window the record button advertises). Compared at 0.1s
+ * 5–15s gate (same window the record button advertises). Compared at 0.1s
  * granularity so a clip authored as exactly 15s whose container metadata
  * reads 15.04s is not rejected on a rounding artefact.
  */
@@ -101,7 +103,7 @@ export function validateTwinSampleDuration(durationSec: number): TwinUploadValid
   if (!Number.isFinite(durationSec) || durationSec <= 0) {
     return {
       ok: false,
-      error: 'Could not read that clip’s length — try an mp3, m4a or wav export of 3–15 seconds.',
+      error: 'Could not read that clip’s length — try an mp3, m4a or wav export of 5–15 seconds.',
     };
   }
   const rounded = Math.round(durationSec * 10) / 10;
@@ -181,15 +183,18 @@ export async function twinSampleFromUpload(
 ): Promise<TwinSamplePayload> {
   const meta = validateTwinUploadMeta({ type: file.type, size: file.size, name: file.name });
   if (!meta.ok) throw new Error(meta.error);
-  const durationSec = await (deps.probeDurationSec ?? probeAudioDurationSec)(file);
-  const dur = validateTwinSampleDuration(durationSec);
-  if (!dur.ok) throw new Error(dur.error);
-  return {
-    audioBase64: await blobToBase64Raw(file),
-    mimeType: twinUploadMimeType({ type: file.type, name: file.name }),
-    // MicCapture rounds durationSec to 2dp; match it.
-    durationSec: Math.round(durationSec * 100) / 100,
-  };
+  if (deps.probeDurationSec) { // test seam: no AudioContext in vitest
+    const durationSec = await deps.probeDurationSec(file);
+    const dur = validateTwinSampleDuration(durationSec);
+    if (!dur.ok) throw new Error(dur.error);
+    return { audioBase64: await blobToBase64Raw(file), mimeType: 'audio/wav',
+             durationSec: Math.round(durationSec * 100) / 100 };
+  }
+  // Sarvam IVC rejects webm: decode any audio/* and re-encode WAV,
+  // which also enforces the real 5–15s duration from decoded samples.
+  const wav = await blobToWavSample(file);
+  return { audioBase64: wav.audioBase64, mimeType: wav.mimeType,
+           durationSec: wav.durationSec, tooQuiet: wav.tooQuiet };
 }
 
 let twinUploadSeq = 0;
@@ -211,7 +216,7 @@ export interface TwinUploadControlOptions {
  *     onSample: (s) => { sampleAudioBase64 = s.audioBase64;
  *       sampleMimeType = s.mimeType; sampleDurationSec = s.durationSec; paint(...); },
  *   });
- * The submit button stays disabled until a 3–15s audio file validates AND
+ * The submit button stays disabled until a 5–15s audio file validates AND
  * the explicit-consent checkbox (same copy/gate as the record flow) is on.
  */
 export function mountTwinUploadControl(
@@ -230,12 +235,12 @@ export function mountTwinUploadControl(
     <div class="sve-twin-upload" style="border:1.5px dashed #bfa474;border-radius:12px;padding:14px;margin-top:14px;background:#fffaf0">
       ${opts.heading === false ? '' : `<h3 style="margin:0 0 6px;color:#16283c">${esc(opts.heading ?? '🎙 Native Twin — no microphone? Upload a sample')}</h3>`}
       <p style="margin:0 0 10px;line-height:1.5;color:#4c5a68">
-        Mic off or unavailable? Upload a <strong>3–15 second</strong> clip of your own voice
+        Mic off or unavailable? Upload a <strong>5–15 second</strong> clip of your own voice
         (mp3, m4a, wav, ogg, webm) instead of recording — it feeds the same Native Twin
         clone flow as a recording.
       </p>
       <label for="${uid}-file" style="display:block;font-weight:700;color:#16283c;margin-bottom:6px">
-        Voice sample file (3–15s)
+        Voice sample file (5–15s)
       </label>
       <input id="${uid}-file" type="file" accept="audio/*" data-twin-file
              aria-describedby="${uid}-status" style="display:block;max-width:100%" />
@@ -269,14 +274,14 @@ export function mountTwinUploadControl(
     fileInput.disabled = checking || externallyDisabled;
     consentBox.disabled = externallyDisabled;
   };
-  paint('Choose a 3–15s audio file, then check consent to enable the button.');
+  paint('Choose a 5–15s audio file, then check consent to enable the button.');
 
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files?.[0];
     payload = null;
     fileName = '';
     if (!file) {
-      paint('Choose a 3–15s audio file, then check consent to enable the button.');
+      paint('Choose a 5–15s audio file, then check consent to enable the button.');
       return;
     }
     checking = true;
@@ -287,7 +292,7 @@ export function mountTwinUploadControl(
       fileName = file.name;
       checking = false;
       paint(
-        `Sample ready (${payload.durationSec.toFixed(1)}s, ${fileName}). ` +
+        `Sample ready (${payload.durationSec.toFixed(1)}s WAV, ${fileName}). ${payload.tooQuiet ? QUIET_WARNING + ' ' : ''}` +
         (consented ? 'Hit the button when ready.' : 'Now check consent to enable the button.'),
       );
     } catch (err) {
@@ -307,7 +312,7 @@ export function mountTwinUploadControl(
       consented
         ? payload
           ? 'Consent checked. Hit the button when you are ready.'
-          : 'Consent checked. Choose a 3–15s audio file first.'
+          : 'Consent checked. Choose a 5–15s audio file first.'
         : 'Consent off — your voice will not be cloned.',
     );
   });
@@ -346,7 +351,7 @@ export interface VoiceLabOptions {
   onClose: () => void;
   /**
    * Optional Native Twin upload alternative to mic recording. When provided,
-   * a consent-gated upload section renders in the lab and a validated 3–15s
+   * a consent-gated upload section renders in the lab and a validated 5–15s
    * sample is handed here in the recording-identical payload shape, ready
    * for the same ivc_clone call the record flow makes. Omit → no section
    * (existing flow untouched).
@@ -639,4 +644,218 @@ export async function playCoachDrama(opts: {
   })();
 
   return stop;
+}
+
+/* ---------------- Future Amit (BOL §8) ----------------
+ * Future Amit is the player's own voice saying the line he is reaching
+ * for. It is for courage, never for correctness — the model of correct
+ * speech is always a native Bulbul voice. The game takes the first
+ * available rung of the voice ladder and shows which one is playing.
+ * It never borrows another character's voice to stand in for the player.
+ */
+
+export type VoiceLadderRung = 'future-you' | 'vanu' | 'recorded' | 'no-audio';
+
+/** Exact on-screen labels for the ladder (BOL §8, guide voice = Vanu). */
+export const VOICE_LADDER_LABEL: Readonly<Record<VoiceLadderRung, string>> = {
+  'future-you': 'Future you',
+  vanu: 'Vanu',
+  recorded: 'Recorded',
+  'no-audio': 'No audio',
+};
+
+export interface VoiceLadderInput {
+  /** A consented clone of the player's own voice exists and is ready. */
+  hasClone: boolean;
+  /** Player switched hearing himself off (BOL §8) — clone exists but unused. */
+  cloneMuted?: boolean;
+  /** Vanu, the one fixed warm guide voice, can speak this line. */
+  vanuAvailable: boolean;
+  /** Pre-recorded audio exists for this line. */
+  hasRecording: boolean;
+}
+
+export interface VoiceLadderChoice {
+  rung: VoiceLadderRung;
+  label: string;
+}
+
+/** First available rung wins; the label is always shown (honest voice). */
+export function resolveVoiceLadder(input: VoiceLadderInput): VoiceLadderChoice {
+  const rung: VoiceLadderRung =
+    input.hasClone && !input.cloneMuted
+      ? 'future-you'
+      : input.vanuAvailable
+        ? 'vanu'
+        : input.hasRecording
+          ? 'recorded'
+          : 'no-audio';
+  return { rung, label: VOICE_LADDER_LABEL[rung] };
+}
+
+/** Said wherever Future Amit is offered or plays. Courage, not correctness. */
+export const FUTURE_AMIT_PURPOSE =
+  'Future you is for courage, never for correctness — the native voice stays the model to copy.';
+
+/**
+ * One sentence: what is recorded, why, and how to delete it (BOL §8).
+ * Shown before any Record/Upload choice; consent itself stays the
+ * explicit unchecked-by-default checkbox in the record/upload flows.
+ */
+export const FUTURE_AMIT_CONSENT_COPY =
+  'We record 5–15 seconds of your own voice, only to clone it so Future you can say ' +
+  'the lines you are reaching for — and “Delete my voice” removes it in one click, any time.';
+
+/* ---- Offer timing: after the first gate, never at the start ---- */
+
+export interface FutureAmitOfferState {
+  gatesOpened: number;
+  offeredThisRide: boolean;
+  /** "Not now" was chosen: do not ask again this ride (BOL §8). */
+  declinedThisRide: boolean;
+  hasVoice: boolean;
+  /** Player said he is under 18: cloning is hidden, Vanu helps (BOL §8). */
+  cloningHidden: boolean;
+}
+
+export function createFutureAmitOfferState(
+  init: Partial<FutureAmitOfferState> = {},
+): FutureAmitOfferState {
+  return {
+    gatesOpened: 0,
+    offeredThisRide: false,
+    declinedThisRide: false,
+    hasVoice: false,
+    cloningHidden: false,
+    ...init,
+  };
+}
+
+/** Pure decision: may the offer be shown right now? */
+export function shouldOfferFutureAmit(state: FutureAmitOfferState): boolean {
+  return (
+    state.gatesOpened >= 1 && // after the first gate opens, trust exists
+    !state.offeredThisRide &&
+    !state.declinedThisRide &&
+    !state.hasVoice &&
+    !state.cloningHidden
+  );
+}
+
+/**
+ * Call when a gate opens. Returns the next state and whether to show the
+ * offer now. Showing it marks offeredThisRide, so it appears once.
+ * State is in-memory per ride by design: "Not now" silences this ride
+ * only; a new ride may offer again after its first gate.
+ */
+export function noteGateOpened(state: FutureAmitOfferState): {
+  state: FutureAmitOfferState;
+  offerNow: boolean;
+} {
+  const next = { ...state, gatesOpened: state.gatesOpened + 1 };
+  const offerNow = shouldOfferFutureAmit(next);
+  return { state: offerNow ? { ...next, offeredThisRide: true } : next, offerNow };
+}
+
+/** "Not now": never ask again this ride. The menu entry remains. */
+export function declineFutureAmit(state: FutureAmitOfferState): FutureAmitOfferState {
+  return { ...state, declinedThisRide: true, offeredThisRide: true };
+}
+
+export interface FutureAmitOfferOptions {
+  /** A cloned voice already exists → "Delete my voice" is visible. */
+  hasVoice?: boolean;
+  /** Record path (existing twin modal owns capture + consent + clone). */
+  onRecord: () => void;
+  /**
+   * Upload path. When provided, Upload swaps in the consent-gated
+   * twin-upload control above and hands the validated sample here;
+   * otherwise onUploadFallback fires for the host to route.
+   */
+  onUploadSample?: (sample: TwinUploadSample) => void;
+  onUploadFallback?: () => void;
+  /** Fired on "Not now" — host persists declineFutureAmit for this ride. */
+  onNotNow: () => void;
+  /** Delete the cloned voice (ivc_delete). Button visible iff hasVoice. */
+  onDeleteVoice?: () => void;
+}
+
+/**
+ * The after-first-gate offer card: "Want to hear yourself say the next
+ * one?" with Record / Upload / Not now, the one-sentence consent copy,
+ * and a visible Delete my voice whenever a voice exists.
+ * This card never records or clones by itself.
+ */
+export function mountFutureAmitOffer(
+  host: HTMLElement,
+  opts: FutureAmitOfferOptions,
+): { destroy: () => void } {
+  let destroyed = false;
+  let uploadCtl: { destroy: () => void } | null = null;
+
+  const render = () => {
+    host.innerHTML = `
+    <section data-future-amit-offer role="dialog" aria-label="Hear yourself say the next one"
+             style="border:2px solid #bfa474;border-radius:14px;padding:16px;background:#fffaf0;max-width:460px">
+      <h3 style="margin:0 0 6px;color:#16283c">🎙 Want to hear yourself say the next one?</h3>
+      <p style="margin:0 0 8px;line-height:1.5;color:#4c5a68">${esc(FUTURE_AMIT_PURPOSE)}</p>
+      <p style="margin:0 0 12px;line-height:1.5;color:#4c5a68">${esc(FUTURE_AMIT_CONSENT_COPY)}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="sve-btn sve-btn--vermilion" data-fa-record>Record</button>
+        <button type="button" class="sve-btn" data-fa-upload>Upload</button>
+        <button type="button" class="sve-btn" data-fa-notnow>Not now</button>
+        ${opts.hasVoice && opts.onDeleteVoice
+          ? '<button type="button" class="sve-btn sve-btn-danger" data-fa-delete>Delete my voice</button>'
+          : ''}
+      </div>
+      <div data-fa-upload-host></div>
+      <p data-fa-status role="status" aria-live="polite"
+         style="margin:10px 0 0;line-height:1.5;color:#4c5a68"></p>
+    </section>`;
+
+    const status = host.querySelector<HTMLElement>('[data-fa-status]');
+    host.querySelector('[data-fa-record]')?.addEventListener('click', () => {
+      if (!destroyed) opts.onRecord();
+    });
+    host.querySelector('[data-fa-upload]')?.addEventListener('click', () => {
+      if (destroyed) return;
+      if (!opts.onUploadSample) {
+        opts.onUploadFallback?.();
+        return;
+      }
+      const uploadHost = host.querySelector<HTMLElement>('[data-fa-upload-host]');
+      if (!uploadHost || uploadCtl) return;
+      uploadCtl = mountTwinUploadControl(uploadHost, {
+        heading: false,
+        onSample: (sample) => {
+          if (status) status.textContent = 'Sample ready — Future you is being prepared.';
+          opts.onUploadSample?.(sample);
+        },
+        onError: (msg) => {
+          if (status) status.textContent = msg;
+        },
+      });
+    });
+    host.querySelector('[data-fa-notnow]')?.addEventListener('click', () => {
+      if (destroyed) return;
+      opts.onNotNow();
+      destroy();
+      // Nothing shown after "Not now" (BOL §8) — the menu entry remains
+      // for later, same consent step.
+    });
+    host.querySelector('[data-fa-delete]')?.addEventListener('click', () => {
+      if (destroyed) return;
+      opts.onDeleteVoice?.();
+      if (status) status.textContent = 'Deleting your voice…';
+    });
+  };
+
+  const destroy = () => {
+    destroyed = true;
+    uploadCtl?.destroy();
+    host.innerHTML = '';
+  };
+
+  render();
+  return { destroy };
 }

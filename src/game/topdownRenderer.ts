@@ -27,6 +27,7 @@ import {
   drawFanShadows,
   drawGossipRipples,
   drawParticles,
+  drawInteriorPolish,
 } from './topdownAtmosphere';
 import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
 import { drawCustomCrowdNpc, drawSarviCompanion } from './crowdArt';
@@ -188,6 +189,7 @@ export class TrainRenderer {
 
     // 5. Coach interior floors (2AC maroon carpet, 3AC sage, Sleeper terrazzo, Pantry checkered)
     this.drawCoachFloors();
+    drawInteriorPolish(ctx, visX0, visX1, t);
     this.drawFlatFloorDetails(geom);
     this.drawUnderBerthLuggage(geom);
     this.drawWashrooms(geom);

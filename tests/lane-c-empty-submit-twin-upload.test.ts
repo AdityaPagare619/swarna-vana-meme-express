@@ -3,7 +3,7 @@
 //      Perform must show a visible inline hint (aria-live), not swallow
 //      the click. Relay's old nudge went only to the sr-only live region.
 //  (8) Native Twin upload alternative to mic record — accept audio/*,
-//      validate 3–15s, consent-checkbox gate, and feed the clone flow a
+//      validate 5–15s, consent-checkbox gate, and feed the clone flow a
 //      payload identical in shape to a MicCapture recording
 //      ({ audioBase64 raw/no data-prefix, mimeType, durationSec }).
 // Pure helpers are unit-tested; DOM wiring uses the repo's established
@@ -71,21 +71,22 @@ describe('(7) Voice Lab Perform empty submit is visible, not silent', () => {
 });
 
 describe('(8) Twin upload validation', () => {
-  it('duration window is exactly the advertised 3–15s', () => {
-    expect(TWIN_SAMPLE_MIN_SEC).toBe(3);
+  it('duration window is exactly the advertised 5–15s', () => {
+    expect(TWIN_SAMPLE_MIN_SEC).toBe(5);
     expect(TWIN_SAMPLE_MAX_SEC).toBe(15);
-    expect(validateTwinSampleDuration(3).ok).toBe(true);
+    expect(validateTwinSampleDuration(5).ok).toBe(true);
+    expect(validateTwinSampleDuration(3).ok).toBe(false);
     expect(validateTwinSampleDuration(15).ok).toBe(true);
     expect(validateTwinSampleDuration(9.4).ok).toBe(true);
     // Container-metadata rounding at the edges is not a rejection.
     expect(validateTwinSampleDuration(15.04).ok).toBe(true);
-    expect(validateTwinSampleDuration(2.96).ok).toBe(true);
+    expect(validateTwinSampleDuration(4.96).ok).toBe(true);
   });
 
   it('rejects too short / too long / unreadable with a way forward', () => {
     const short = validateTwinSampleDuration(1.2);
     expect(short.ok).toBe(false);
-    if (!short.ok) expect(short.error).toMatch(/at least 3s/);
+    if (!short.ok) expect(short.error).toMatch(/at least 5s/);
     const long = validateTwinSampleDuration(22);
     expect(long.ok).toBe(false);
     if (!long.ok) expect(long.error).toMatch(/cap at 15s/);
@@ -123,7 +124,7 @@ describe('(8) Twin upload payload matches the recording payload', () => {
       probeDurationSec: async () => 7.123,
     });
     expect(Object.keys(payload).sort()).toEqual(['audioBase64', 'durationSec', 'mimeType']);
-    expect(payload.mimeType).toBe('audio/mpeg');
+    expect(payload.mimeType).toBe('audio/wav'); // converted: Sarvam rejects webm, WAV always
     expect(payload.durationSec).toBe(7.12); // MicCapture 2dp rounding
     expect(payload.audioBase64).not.toContain('data:');
     expect(payload.audioBase64).not.toContain(',');
@@ -137,7 +138,7 @@ describe('(8) Twin upload payload matches the recording payload', () => {
     ).rejects.toThrow(/cap at 15s/);
     await expect(
       twinSampleFromUpload(file, { probeDurationSec: async () => 1 }),
-    ).rejects.toThrow(/at least 3s/);
+    ).rejects.toThrow(/at least 5s/);
     await expect(
       twinSampleFromUpload(new File([bytes], 'x.png', { type: 'image/png' }), {
         probeDurationSec: async () => 7,

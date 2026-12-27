@@ -790,6 +790,35 @@ export function drawSunbeamsAndCurtains(
     ctx.closePath();
     ctx.fill();
 
+    // Warm light pool where the shaft lands on the aisle carpet
+    const pool = ctx.createRadialGradient(
+      w.x + w.w / 2 + 76, WORLD.aisleTop + 46, 6,
+      w.x + w.w / 2 + 76, WORLD.aisleTop + 46, 86);
+    pool.addColorStop(0, `rgba(255,238,180,${0.20 * flick})`);
+    pool.addColorStop(1, 'rgba(255,238,180,0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.ellipse(w.x + w.w / 2 + 76, WORLD.aisleTop + 46, 86, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Brass reading lamp beside the window (paintings: little gold sconces),
+    // glow breathing gently with the train's sway — parallax vs the shaft.
+    const lampX = w.x - 14 + Math.sin(t * 2.1 + w.x * 0.02) * 1.2;
+    const lampY = WORLD.floorTop + 16;
+    const glow = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 34);
+    glow.addColorStop(0, 'rgba(255,214,130,0.50)');
+    glow.addColorStop(1, 'rgba(255,214,130,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(lampX, lampY, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#c89a3d';
+    ctx.strokeStyle = 'rgba(51,36,26,0.7)'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(lampX - 6, lampY + 4); ctx.lineTo(lampX + 6, lampY + 4);
+    ctx.lineTo(lampX + 3, lampY - 5); ctx.lineTo(lampX - 3, lampY - 5);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9b0';
+    ctx.beginPath(); ctx.arc(lampX, lampY + 5, 2.4, 0, Math.PI * 2); ctx.fill();
+
     // Subtle fluttering gathered curtains inside A1 / B2 windows!
     if (w.curtainColor) {
       const flutter = Math.sin(t * 3.1 + w.x * 0.03) * 3.5;
@@ -818,18 +847,26 @@ export function drawFanShadows(ctx: CanvasRenderingContext2D, fans: FanDef[], t:
   ctx.save();
   for (const f of fans) {
     ctx.save();
-    ctx.translate(f.x, f.y);
+    // Shadow lags the fan by the train's sway — cheap parallax depth.
+    ctx.translate(f.x + 5 + Math.sin(t * 2.1 + f.phase) * 2, f.y + 7);
     ctx.rotate(t * f.speed + f.phase);
-    ctx.fillStyle = 'rgba(42,30,18,0.08)';
+    ctx.fillStyle = 'rgba(42,30,18,0.09)';
+    ctx.strokeStyle = 'rgba(42,30,18,0.16)';
+    ctx.lineWidth = 1.2;
     for (let b = 0; b < 3; b++) {
       ctx.rotate((Math.PI * 2) / 3);
       ctx.beginPath();
-      ctx.ellipse(26, 0, 24, 6.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.ellipse(27, 0, 25, 7, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(42,30,18,0.09)';
+    // Brass hub catches the light even in shadow
+    ctx.fillStyle = 'rgba(200,154,61,0.55)';
     ctx.beginPath();
-    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,233,176,0.7)';
+    ctx.beginPath();
+    ctx.arc(-1.5, -1.5, 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -859,9 +896,13 @@ export function drawParticles(
   dustMotes: DustMote[],
 ): void {
   for (const s of steamPuffs) {
-    ctx.fillStyle = `${s.tint || 'rgba(255,252,244,'}${s.alpha.toFixed(3)})`;
+    ctx.fillStyle = `${s.tint || 'rgba(255,252,244,'}${(s.alpha * 0.55).toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `${s.tint || 'rgba(255,252,244,'}${s.alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(s.x - s.r * 0.18, s.y - s.r * 0.22, s.r * 0.62, 0, Math.PI * 2);
     ctx.fill();
   }
   for (const d of dustMotes) {
@@ -869,5 +910,186 @@ export function drawParticles(
     ctx.beginPath();
     ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
     ctx.fill();
+    if (d.r > 2.5) { // big motes catch a four-point twinkle in the shaft
+      ctx.strokeStyle = `rgba(255,238,180,${(d.alpha * 0.8).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(d.x - d.r * 2.2, d.y); ctx.lineTo(d.x + d.r * 2.2, d.y);
+      ctx.moveTo(d.x, d.y - d.r * 2.2); ctx.lineTo(d.x, d.y + d.r * 2.2);
+      ctx.stroke();
+    }
   }
+}
+
+/**
+ * INTERIOR POLISH — painted-coach geometry, floor layer (Lane D).
+ *
+ * Inspired by the A1/pantry paintings (teal-and-gold diamond aisle carpet,
+ * brass sconces, tiffin stacks, samosa tray, cage lamps) but drawn as
+ * geometry in world coords: the playable coach is never a static image.
+ *
+ * HOOK (renderer, floor layer — after drawCoachFloors(), before entities):
+ *   import { drawInteriorPolish } from './topdownAtmosphere';
+ *   drawInteriorPolish(ctx, visX0, visX1, t);
+ * Until that one line lands, the lamp/shaft/fan/particle enrichment above
+ * (already called every frame) carries the visible polish.
+ */
+export function drawInteriorPolish(
+  ctx: CanvasRenderingContext2D,
+  visX0: number,
+  visX1: number,
+  t: number,
+): void {
+  const sway = Math.sin(t * 2.1) * 0.9; // matches renderer body sway
+  ctx.save();
+  for (const c of COACHES) {
+    if (c.x1 < visX0 || c.x0 > visX1) continue;
+    const aisleY = WORLD.aisleTop + 8;
+    const aisleH = WORLD.aisleBottom - WORLD.aisleTop - 16;
+
+    if (c.floorStyle === 'ac2' || c.floorStyle === 'ac3') {
+      // Teal aisle carpet with gold diamond motif, straight from the painting
+      ctx.fillStyle = c.floorStyle === 'ac2' ? '#2e5a74' : '#3a6a72';
+      rr(ctx, c.x0 + 26, aisleY, c.x1 - c.x0 - 52, aisleH, 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(227,185,92,0.85)';
+      ctx.lineWidth = 2;
+      rr(ctx, c.x0 + 30, aisleY + 4, c.x1 - c.x0 - 60, aisleH - 8, 6);
+      ctx.stroke();
+      ctx.save();
+      rr(ctx, c.x0 + 30, aisleY + 4, c.x1 - c.x0 - 60, aisleH - 8, 6);
+      ctx.clip();
+      const pitch = 44;
+      const i0 = Math.max(0, Math.floor((visX0 - c.x0) / pitch));
+      const i1 = Math.ceil((Math.min(visX1, c.x1) - c.x0) / pitch);
+      for (let i = i0; i <= i1; i++) {
+        const cx = c.x0 + 52 + i * pitch;
+        for (const rowY of [aisleY + aisleH * 0.28, aisleY + aisleH * 0.72]) {
+          const cy = rowY + (i % 2 ? 3 : -3);
+          ctx.fillStyle = 'rgba(227,185,92,0.75)';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 9); ctx.lineTo(cx + 7, cy);
+          ctx.lineTo(cx, cy + 9); ctx.lineTo(cx - 7, cy);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(246,236,217,0.8)';
+          ctx.beginPath(); ctx.arc(cx, cy, 2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // Travelling sheen: light breathing along the carpet as poles pass
+      const sheenX = c.x0 + ((t * 130) % (c.x1 - c.x0 + 240)) - 120;
+      const sheen = ctx.createLinearGradient(sheenX - 70, 0, sheenX + 70, 0);
+      sheen.addColorStop(0, 'rgba(255,238,180,0)');
+      sheen.addColorStop(0.5, 'rgba(255,238,180,0.10)');
+      sheen.addColorStop(1, 'rgba(255,238,180,0)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(c.x0 + 26, aisleY, c.x1 - c.x0 - 52, aisleH);
+      ctx.restore();
+    } else if (c.floorStyle === 'pantry') {
+      drawPantryProps(ctx, c.x0, c.x1, t, sway);
+    }
+
+    // Brass wall sconces along the north wall, glow flickering with sway
+    for (let x = c.x0 + 120; x < c.x1 - 60; x += 216) {
+      if (x < visX0 - 60 || x > visX1 + 60) continue;
+      const flick = 0.85 + Math.sin(t * 7 + x * 0.05) * 0.08 + sway * 0.05;
+      const g = ctx.createRadialGradient(x, WORLD.floorTop + 12, 2, x, WORLD.floorTop + 12, 42);
+      g.addColorStop(0, `rgba(255,214,130,${(0.42 * flick).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(255,214,130,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, WORLD.floorTop + 12, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#c89a3d';
+      ctx.strokeStyle = 'rgba(51,36,26,0.7)'; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x - 7, WORLD.floorTop + 16); ctx.lineTo(x + 7, WORLD.floorTop + 16);
+      ctx.lineTo(x + 3.5, WORLD.floorTop + 5); ctx.lineTo(x - 3.5, WORLD.floorTop + 5);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+
+    // Luggage + tiffin stack tucked at each coach end (painting props),
+    // deterministic per coach so they never jump between frames.
+    for (const endX of [c.x0 + 44, c.x1 - 78]) {
+      if (endX < visX0 - 60 || endX > visX1 + 60) continue;
+      const seed = Math.round(endX);
+      const caseCol = ['#8c5a33', '#6e3b2e', '#4c5a68'][seed % 3];
+      ctx.fillStyle = 'rgba(30,22,14,0.25)';
+      rr(ctx, endX + 3, WORLD.aisleBottom - 26, 34, 22, 4); ctx.fill();
+      ctx.fillStyle = caseCol;
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.4;
+      rr(ctx, endX, WORLD.aisleBottom - 29, 34, 22, 4); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(246,236,217,0.55)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(endX + 9, WORLD.aisleBottom - 29); ctx.lineTo(endX + 9, WORLD.aisleBottom - 7);
+      ctx.moveTo(endX + 25, WORLD.aisleBottom - 29); ctx.lineTo(endX + 25, WORLD.aisleBottom - 7);
+      ctx.stroke();
+      // Tiffin stack beside it: three brass tiers + handle
+      const tx = endX + 42;
+      for (let tier = 0; tier < 3; tier++) {
+        ctx.fillStyle = tier % 2 ? '#b98a35' : '#e8c877';
+        ctx.strokeStyle = 'rgba(125,85,20,0.8)'; ctx.lineWidth = 1.1;
+        rr(ctx, tx, WORLD.aisleBottom - 13 - tier * 7, 17, 7, 3);
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.strokeStyle = '#7d5514'; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(tx + 8.5, WORLD.aisleBottom - 34, 5.5, Math.PI, 0);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** Pantry props from the painting: cage lamps, samosa tray, bananas, crates. */
+function drawPantryProps(
+  ctx: CanvasRenderingContext2D, x0: number, x1: number, t: number, sway: number,
+): void {
+  // Hanging cage lamps along the north counter, swinging a degree with sway
+  for (let x = x0 + 110; x < x1 - 40; x += 190) {
+    const swing = Math.sin(t * 2.1 + x * 0.01) * 3 + sway;
+    const g = ctx.createRadialGradient(x + swing, WORLD.floorTop + 30, 3, x + swing, WORLD.floorTop + 30, 58);
+    g.addColorStop(0, 'rgba(255,220,150,0.45)');
+    g.addColorStop(1, 'rgba(255,220,150,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x + swing, WORLD.floorTop + 30, 58, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(51,36,26,0.75)'; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, WORLD.floorTop); ctx.lineTo(x + swing, WORLD.floorTop + 18);
+    ctx.stroke();
+    ctx.fillStyle = '#ffe9b0';
+    ctx.strokeStyle = '#7d5514';
+    rr(ctx, x + swing - 7, WORLD.floorTop + 18, 14, 18, 5); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); // cage bars
+    ctx.moveTo(x + swing - 3.5, WORLD.floorTop + 18); ctx.lineTo(x + swing - 3.5, WORLD.floorTop + 36);
+    ctx.moveTo(x + swing + 3.5, WORLD.floorTop + 18); ctx.lineTo(x + swing + 3.5, WORLD.floorTop + 36);
+    ctx.stroke();
+  }
+  // Samosa tray on the counter: golden triangles in rows
+  const trayX = x0 + 560; const trayY = WORLD.floorTop + 96;
+  ctx.fillStyle = '#9aa4ac'; ctx.strokeStyle = INK; ctx.lineWidth = 1.3;
+  rr(ctx, trayX, trayY, 92, 40, 5); ctx.fill(); ctx.stroke();
+  for (let r = 0; r < 3; r++) {
+    for (let i = 0; i < 5; i++) {
+      const sx = trayX + 10 + i * 17 + (r % 2) * 6;
+      const sy = trayY + 8 + r * 12;
+      ctx.fillStyle = '#d99a3d'; ctx.strokeStyle = 'rgba(125,70,20,0.8)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy + 8); ctx.lineTo(sx + 6, sy - 3); ctx.lineTo(sx + 12, sy + 8);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+  // Banana bunch beside the tray
+  ctx.strokeStyle = '#e3b93e'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(trayX + 112 + i * 5, trayY + 16, 13 - i * 1.5, 0.4, 2.2);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  // Steel counter sheen sweeping the north run
+  const sheenX = x0 + ((t * 160) % (x1 - x0 + 200)) - 100;
+  const sheen = ctx.createLinearGradient(sheenX - 60, 0, sheenX + 60, 0);
+  sheen.addColorStop(0, 'rgba(255,252,240,0)');
+  sheen.addColorStop(0.5, 'rgba(255,252,240,0.13)');
+  sheen.addColorStop(1, 'rgba(255,252,240,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(x0 + 30, WORLD.floorTop + 62, x1 - x0 - 60, 66);
 }

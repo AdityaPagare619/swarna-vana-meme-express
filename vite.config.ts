@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use(async (req, res, next) => {
             if (!req.url?.startsWith('/api/')) return next();
             try {
-              const mod = await server.ssrLoadModule('/api/turn.ts');
+              const mod = await server.ssrLoadModule(req.url.startsWith('/api/conductor') ? '/api/conductor.ts' : '/api/turn.ts');
               await mod.default(req, res);
             } catch (e) {
               res.statusCode = 500;

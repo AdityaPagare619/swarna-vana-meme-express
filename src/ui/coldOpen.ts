@@ -358,6 +358,64 @@ const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 const STAGES: ColdOpenStage[] = ['black', 'voicemail', 'try', 'carry', 'stamp', 'choice'];
+export const COLD_OPEN_STAGES = STAGES;
+
+/** Painted story scenes (Lane D): paintings are for story/entry moments
+ *  only — the playable coach stays geometry. Dark A1 = before understanding,
+ *  lit A1 = morning/Ajji, pantry = the chai wallah's world. */
+export const COLD_OPEN_PAINTED: Record<ColdOpenStage, string> = {
+  black: '/images/painted/a1-dark.jpg',
+  voicemail: '/images/painted/a1-dark.jpg',
+  try: '/images/painted/a1-lit.jpg',
+  carry: '/images/painted/pantry.jpg',
+  stamp: '/images/painted/a1-lit.jpg',
+  choice: '/images/painted/a1-lit.jpg',
+};
+
+/** Vanu sprite slots (Lane A assets). Missing file → graceful fallback:
+ *  the img hides itself and a small painted-star medallion remains. */
+export const COLD_OPEN_VANU: Record<ColdOpenStage, string> = {
+  black: '/images/vanu/vanu-sleep.png',
+  voicemail: '/images/vanu/vanu-listening.png',
+  try: '/images/vanu/vanu-thinking.png',
+  carry: '/images/vanu/vanu-speaking.png',
+  stamp: '/images/vanu/vanu-celebrate.png',
+  choice: '/images/vanu/vanu-wink.png',
+};
+
+/**
+ * Nani's waveform — the only progress bar (BOL §10): grey where her words
+ * are still noise, gold where they have become yours. Deterministic bar
+ * heights (no Math.random: same message every visit). Pure + testable.
+ */
+export function naniWaveform(total = 36, understood = 9): Array<{ h: number; lit: boolean }> {
+  return Array.from({ length: total }, (_, i) => ({
+    h: Math.round(22 + 58 * Math.abs(Math.sin(i * 1.7) * 0.6 + Math.sin(i * 0.53 + 1.3) * 0.4)),
+    lit: i < understood,
+  }));
+}
+
+const waveformHtml = (understood: number, label: string): string => `
+  <div class="co-wave" role="img" aria-label="${esc(label)}">
+    ${naniWaveform(36, understood).map((b, i) =>
+      `<span class="${b.lit ? 'lit' : ''}" style="height:${b.h}%;animation-delay:${(i * 0.045).toFixed(2)}s"></span>`).join('')}
+  </div>
+  <p class="co-wave-label">${esc(label)}</p>`;
+
+const vanuHtml = (stage: ColdOpenStage): string => `
+  <figure class="co-vanu" aria-hidden="true"><span class="co-vanu-fallback">✦</span>
+    <img src="${COLD_OPEN_VANU[stage]}" alt="" loading="eager"
+      onerror="this.remove();this.parentElement.classList.add('co-vanu-missing')" />
+  </figure>`;
+
+const tiffinHtml = `
+  <div class="co-tiffin" aria-hidden="true"><span class="co-tiffin-handle"></span>
+    <span></span><span></span><span></span></div>`;
+
+const cupHtml = `
+  <div class="co-cup" aria-hidden="true"><span class="co-steam s1"></span>
+    <span class="co-steam s2"></span><span class="co-cup-body"></span>
+    <span class="co-cup-saucer"></span></div>`;
 
 function ensureStyle(): void {
   if (document.getElementById('sve-coldopen-style')) return;
@@ -419,8 +477,10 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
     ).join('')}</div>`;
 
   const shell = (inner: string, dark = false) => `
-    <section class="co ${dark ? 'co-dark' : ''}" aria-label="Swarna Vana Express — the first ninety seconds">
-      ${dots()}<p class="co-live" aria-live="polite"></p>
+    <section class="co ${dark ? 'co-dark' : ''}" data-stage="${stage}"
+      style="background-image:linear-gradient(${dark ? 'rgba(6,11,19,.72),rgba(6,11,19,.86)' : 'rgba(246,236,217,.55),rgba(246,236,217,.78)'}),url('${COLD_OPEN_PAINTED[stage]}')"
+      aria-label="Swarna Vana Express — the first ninety seconds">
+      ${dots()}<p class="co-live" aria-live="polite"></p>${vanuHtml(stage)}
       ${opts.onSkip ? '<button type="button" class="co-skip" data-act="skip" title="Skip the intro and go back to choosing your train (Esc)">Skip intro ›</button>' : ''}
       ${inner}
     </section>`;
@@ -444,16 +504,16 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
       ];
       container.innerHTML = shell(`
         <div class="co-card co-vm">
-          <h2 class="co-kicker" tabindex="-1">Nani · 47-second voicemail · never played, until now</h2>
+          <h2 class="co-kicker" tabindex="-1">Nani · voicemail · never played, until now</h2>
+          ${waveformHtml(9, 'Nani\u2019s message — 9 words understood, the rest still grey')}
           <div class="co-frags">
             ${frags.map((f, i) => `
               <p class="co-frag ${f.dim ? 'dim' : ''}" style="animation-delay:${i * 0.55}s">
                 <span lang="hi-Latn">${f.t}</span><small>${f.note}</small>
               </p>`).join('')}
           </div>
-          <p class="co-honest">You catch maybe nine words. The rest is the journey:
-            carrying people's sentences, until you can carry hers.
-            <span>Scripted subtitles for now — her recorded voice comes with cached audio. No key needed.</span></p>
+          <p class="co-honest">Grey is noise. Gold is yours. Carry people's sentences until hers turns gold.
+            <span>Scripted subtitles for now — no key needed.</span></p>
           <button type="button" class="co-btn co-btn-gold" data-act="next">Look up from the phone →</button>
         </div>`, true);
     } else if (stage === 'try') {
@@ -462,16 +522,17 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
       container.innerHTML = shell(`
         <div class="co-card">
           <h2 class="co-kicker" tabindex="-1">${esc(route.trainName ?? 'The express')} · ${esc(route.from ?? '')} → ${esc(route.to ?? '')} · morning</h2>
+          <div class="co-ajji">${tiffinHtml}<p class="co-thought">Ajji opens her tiffin. She won't shout down the bogie —
+            she gives you <em>her sentence to carry</em>:</p></div>
           <div class="co-chaiwala">
             <p class="co-speech" lang="${lang}">${esc(cry.native)}</p>
             <p class="co-phon" lang="${latin}">${esc(cry.phonetic)}</p>
-            <p class="co-thought">The chai wallah is calling his wares down the bogie.
-              Ajji won't shout back — she gives you <em>her sentence to carry to him</em>, slowly:</p>
+            <p class="co-thought">The chai wallah, calling down the bogie.</p>
           </div>
           <p class="co-phrase" lang="${lang}">${esc(phrase.native)}</p>
           <p class="co-phon big" lang="${latin}">${esc(phrase.phonetic)}</p>
           <p class="co-gloss">“${esc(phrase.gloss)}”</p>
-          <p class="co-thought">Tap the words in order, type it your way, or say it with her.</p>
+          <p class="co-thought">Tap the words in order — or type it your way.</p>
           <div class="co-chips" role="group" aria-label="Phrase words, in order">
             ${chips.map((w, i) => `<button type="button" class="co-chip" data-chip="${esc(w)}" data-i="${i}" aria-pressed="false" ${i > 0 ? 'disabled' : ''}>${esc(w)}</button>`).join('')}
           </div>
@@ -506,12 +567,11 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
         : firstUse === 'echoed' ? 'He heard you both' : 'He understood Ajji — and you, trying';
       container.innerHTML = shell(`
         <div class="co-card">
-          <h2 class="co-kicker" tabindex="-1">${kicker}</h2>
+          <h2 class="co-kicker" tabindex="-1">${kicker}</h2>${cupHtml}
           <p class="co-speech" lang="${lang}">${esc(phrase.replyNative!)}</p>
           <p class="co-phon" lang="${latin}">${esc(phrase.replyPhonetic ?? '')} — “${esc(phrase.replyGloss!)}”</p>
-          <p class="co-thought">He pours Ajji's cup and nods towards her:
-            <em>“Carry my answer back.”</em></p>
-          <p class="co-thought">Say his answer to Ajji, cup in hand.
+          <p class="co-thought">Cup in hand. <em>“Carry my answer back.”</em>
+            Say it to Ajji.
             <button type="button" class="co-peek" data-act="peek" aria-expanded="false">peek at the words</button>
             <span class="co-peeked" hidden><span lang="${lang}">${esc(phrase.replyNative!)}</span> ·
               <span lang="${latin}">${esc(phrase.replyPhonetic ?? '')}</span></span></p>
@@ -532,7 +592,8 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
         : '“Less sugar — just as I asked. Thank you.”';
       container.innerHTML = shell(`
         <div class="co-card co-stampwrap">
-          <h2 class="co-kicker" tabindex="-1">Ajji takes the cup with both hands</h2>
+          <h2 class="co-kicker" tabindex="-1">Ajji takes the cup with both hands</h2>${cupHtml}
+          ${waveformHtml(10, 'One more word of Nani\u2019s message turned gold: chai')}
           <p class="co-thought"><em>${ajji}</em></p>
           <p class="co-frag lit"><span lang="hi-Latn">“chai thandi ho gayi”</span> —
             <strong>you caught one word of it: chai.</strong>
@@ -573,6 +634,11 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
         <div class="co-card">
           <p class="co-kicker">First morning done</p>
           <h2 class="co-h2" tabindex="-1">Which language carries you to Nani's village?</h2>
+          <div class="co-route-strip" aria-hidden="true">
+            <img src="/images/painted/a1-lit.jpg" alt="" onerror="this.remove()" />
+            <img src="/images/painted/pantry.jpg" alt="" onerror="this.remove()" />
+            <img src="/images/painted/a1-dark.jpg" alt="" onerror="this.remove()" />
+          </div>
           <div class="co-langs" role="group" aria-label="Choose a language">
             ${languages.map((l) => `
               <button type="button" class="co-lang ${chosenLanguage === l.id ? 'on' : ''}" data-lang="${esc(l.id)}" aria-pressed="${chosenLanguage === l.id}">
@@ -745,7 +811,7 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
 
 const CSS = `
 .co{position:relative;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;
- padding:28px 18px 40px;background:linear-gradient(180deg,#f6ecd9,#efe0c4);color:#22303f;
+ padding:28px 18px 40px;background-color:#efe0c4;background-size:cover;background-position:center;color:#22303f;
  font-family:var(--sve-font-ui,Inter,system-ui,sans-serif)}
 .co-dark{background:radial-gradient(120% 90% at 50% 0%,#1f3a56 0%,#0b1522 62%,#060b13 100%);color:#f3e7cf}
 .co-skip{position:absolute;top:14px;right:16px;z-index:5;padding:8px 16px;border-radius:999px;
@@ -762,9 +828,9 @@ const CSS = `
 .co-purpose{font-family:var(--sve-font-display,Georgia,serif);font-size:clamp(1.7rem,5vw,2.7rem);line-height:1.25;margin:0 0 14px}
 .co-stakes{font-size:1.05rem;line-height:1.55;color:#e8dcc0;margin:0 auto 10px;max-width:520px}
 .co-sub{color:#c3cfdb;margin:0 0 30px}
-.co-card{width:min(640px,94vw);background:#fdf8ec;border:2px solid #16283c;border-radius:16px;
+.co-card{width:min(640px,94vw);background:rgba(253,248,236,.94);backdrop-filter:blur(3px);border:2px solid #16283c;border-radius:16px;
  padding:26px 28px;box-shadow:0 24px 64px rgba(10,18,28,.35);animation:co-rise .45s cubic-bezier(.16,1,.3,1) both}
-.co-dark .co-card{background:#122238;border-color:#35506e;color:#f3e7cf}
+.co-dark .co-card{background:rgba(18,34,56,.92);backdrop-filter:blur(3px);border-color:#35506e;color:#f3e7cf}
 .co-kicker{font-size:.74rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#a52f0e;margin:0 0 14px}
 .co-dark .co-kicker{color:#e3b45c}
 .co-frag{font-family:var(--sve-font-display,Georgia,serif);font-size:1.25rem;margin:0 0 14px;animation:co-fade .7s ease both}
@@ -817,5 +883,43 @@ const CSS = `
 @keyframes co-fade{from{opacity:0}to{opacity:1}}
 @keyframes co-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes co-stamp{from{opacity:0;transform:rotate(-9deg) scale(1.7)}to{opacity:1;transform:rotate(-3deg) scale(1)}}
+
+/* Lane D painted onboarding: scene, Vanu slot, waveform, tiffin, cup */
+.co-vanu{position:absolute;right:18px;bottom:14px;width:104px;height:104px;margin:0;z-index:4;
+ display:grid;place-items:center;pointer-events:none;animation:co-rise .6s ease both}
+.co-vanu img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 10px 18px rgba(0,0,0,.35))}
+.co-vanu-fallback{position:absolute;font-size:2rem;color:#e3b45c;opacity:0}
+.co-vanu-missing .co-vanu-fallback{opacity:.9}
+.co-vanu-missing{border:2px dashed rgba(227,180,92,.7);border-radius:50%;background:rgba(11,21,34,.35)}
+@media (max-width:640px){.co-vanu{width:72px;height:72px;right:10px;bottom:8px}}
+.co-wave{display:flex;align-items:center;gap:3px;height:56px;margin:6px 0 2px}
+.co-wave span{flex:1;border-radius:3px;background:#5b6a78;opacity:.55;transform-origin:center;
+ animation:co-wave-in .5s ease both}
+.co-wave span.lit{background:linear-gradient(180deg,#f2c96b,#c89a3d);opacity:1;
+ box-shadow:0 0 8px rgba(227,180,92,.55)}
+.co-wave-label{font-size:.74rem;letter-spacing:.04em;color:#c3cfdb;margin:0 0 14px}
+.co-stampwrap .co-wave-label{color:#6b4a0e}
+@keyframes co-wave-in{from{transform:scaleY(.15)}to{transform:scaleY(1)}}
+.co-ajji{display:flex;align-items:center;gap:16px;margin-bottom:14px}
+.co-ajji .co-thought{margin:0}
+.co-tiffin{position:relative;width:54px;flex:none;display:flex;flex-direction:column;gap:3px;padding-top:14px}
+.co-tiffin span{display:block;height:15px;border:2px solid #7d5514;border-radius:7px;
+ background:linear-gradient(180deg,#e8c877,#b98a35)}
+.co-tiffin .co-tiffin-handle{position:absolute;top:0;left:50%;transform:translateX(-50%);
+ width:26px;height:14px;border:3px solid #7d5514;border-bottom:none;border-radius:14px 14px 0 0;background:none}
+.co-cup{position:relative;width:64px;height:58px;margin:2px auto 8px}
+.co-cup-body{position:absolute;left:8px;bottom:10px;width:48px;height:30px;
+ background:linear-gradient(180deg,#f7ddcd,#e0a878);border:2px solid #7d3b14;
+ border-radius:4px 4px 16px 16px}
+.co-cup-saucer{position:absolute;left:2px;bottom:4px;width:60px;height:8px;border-radius:50%;
+ background:#c89a3d;border:1.5px solid #7d5514}
+.co-steam{position:absolute;bottom:44px;width:8px;height:16px;border:2.5px solid rgba(165,47,14,.55);
+ border-color:transparent transparent rgba(165,47,14,.55) transparent;border-radius:50%;
+ animation:co-steam 1.8s ease-in-out infinite}
+.co-steam.s1{left:22px}.co-steam.s2{left:38px;animation-delay:.7s}
+@keyframes co-steam{0%,100%{transform:translateY(0) rotate(-4deg);opacity:.5}
+ 50%{transform:translateY(-5px) rotate(5deg);opacity:1}}
+.co-route-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 16px}
+.co-route-strip img{width:100%;height:74px;object-fit:cover;border-radius:10px;border:2px solid #16283c}
 @media (prefers-reduced-motion:reduce){.co *{animation:none!important;transition:none!important}}
 `;

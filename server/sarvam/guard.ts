@@ -68,16 +68,41 @@ export interface CallMeta {
   latencyMs: number;
   /** True when this caller shared an identical in-flight call (₹0 extra). */
   deduped?: boolean;
+  /** Sanitized live-failure detail when source is seed-fallback. */
+  error?: SarvamErrorDetail;
 }
 
 export class SarvamConfigError extends Error {}
 export class CreditCapError extends Error {
   constructor(public scope: 'session' | 'daily', message: string) { super(message); }
 }
+export interface SarvamErrorDetail {
+  status: number; code?: string;
+  failureReasons?: string[]; failedChecks?: string[];
+  message: string;
+}
 export class SarvamApiError extends Error {
   /** Parsed Retry-After (429), milliseconds, when the API sent one. */
   retryAfterMs?: number;
+  /** Sanitized structured detail (422 failure_reasons/failed_checks). */
+  detail?: SarvamErrorDetail;
   constructor(public status: number, message: string) { super(redact(message)); }
+}
+/** Extract safe fields from a Sarvam error body — never keys/svc ids. */
+export function parseSarvamErrorDetail(status: number, body: unknown): SarvamErrorDetail {
+  const rec = (body && typeof body === 'object') ? body as Record<string, unknown> : {};
+  const inner = (rec.error && typeof rec.error === 'object') ? rec.error as Record<string, unknown> : rec;
+  const strs = (v: unknown): string[] | undefined =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string')
+      .map((x) => redact(x).slice(0, 200)).slice(0, 8) : undefined;
+  const str = (v: unknown) => typeof v === 'string' ? redact(v).slice(0, 300) : undefined;
+  return {
+    status,
+    code: str(inner.code) ?? str(inner.error_code) ?? str(rec.code),
+    failureReasons: strs(inner.failure_reasons) ?? strs(rec.failure_reasons),
+    failedChecks: strs(inner.failed_checks) ?? strs(rec.failed_checks),
+    message: str(inner.message) ?? str(rec.message) ?? `Sarvam returned HTTP ${status}`,
+  };
 }
 export class SarvamValidationError extends Error {}
 /** Live call exceeded its per-product timeout; underlying fetch is aborted
@@ -408,6 +433,7 @@ export async function sarvamFetch(path: string, init: SarvamFetchInit = {}): Pro
     try { json = JSON.parse(text); } catch { json = { raw: text }; }
     if (!res.ok) {
       const err = new SarvamApiError(res.status, `Sarvam ${path} -> ${res.status}: ${text.slice(0, 300)}`);
+      err.detail = parseSarvamErrorDetail(res.status, json);
       const retryAfter = Number(res.headers.get('retry-after'));
       if (Number.isFinite(retryAfter) && retryAfter > 0) err.retryAfterMs = retryAfter * 1000;
       throw err;
@@ -510,7 +536,7 @@ export async function guarded<T>(o: GuardedOptions<T>): Promise<{ data: T; meta:
 async function runGuarded<T>(o: GuardedOptions<T>): Promise<{ data: T; meta: CallMeta }> {
   const t0 = Date.now();
   const sessionId = o.sessionId ?? 'default-session';
-  const done = (data: T, source: CallSource, creditsSpent: number, cached = false) =>
+  const done = (data: T, source: CallSource, creditsSpent: number, cached = false): { data: T; meta: CallMeta } =>
     ({ data, meta: { product: o.product, source, creditsSpent: round(creditsSpent),
        cached, model: o.model, latencyMs: Date.now() - t0 } satisfies CallMeta });
 
@@ -598,7 +624,11 @@ async function runGuarded<T>(o: GuardedOptions<T>): Promise<{ data: T; meta: Cal
       productBreaker.recordFailure(); // 5xx / auth / network / timeout
     }
     meterState.fallbacks++;
-    return done(await o.fallback(), 'seed-fallback', 0);
+    const fb = done(await o.fallback(), 'seed-fallback', 0);
+    if (err instanceof SarvamApiError) fb.meta.error = err.detail ?? parseSarvamErrorDetail(err.status, null);
+    else if (err instanceof SarvamTimeoutError) fb.meta.error = { status: 504, code: 'TIMEOUT', message: err.message };
+    else if (err instanceof CreditCapError) fb.meta.error = { status: 402, code: 'CREDIT_CAP', message: redact(err.message) };
+    return fb;
   } finally {
     clearTimeout(timer);
     o.signal?.removeEventListener('abort', onCallerAbort);
