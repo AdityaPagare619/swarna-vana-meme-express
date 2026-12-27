@@ -23,8 +23,13 @@
  *
  * ── HOOK SPEC for coordinator (main.ts is coordinator-owned; verified
  *    line-by-line against main.ts at commit 74e5cef) ─────────────────────
- * Boot: replace `showOpeningStory()` (main.ts:2920) with showColdOpen()
- * below. Do NOT route cold-open completion through showDeparture(): that
+ * Boot (RESTORED 27 Dec, Aditya's verdict): the original intro film +
+ * homepage are the first screen again — showOpeningStory() → showDeparture().
+ * This cold open is onboarding ON/through the homepage: launched from a
+ * homepage button into an overlay, always skippable (Skip button + Esc via
+ * onSkip → back to the homepage), never blocking route select. Completion
+ * still boards directly. (Superseded boot note:) Do NOT route cold-open
+ * completion through showDeparture(): that
  * re-asks route/language (the cold open already asked), shows 🔑/🎬 buttons,
  * and re-arms every gate below. Completion goes straight to a created
  * state + startGame().
@@ -176,6 +181,11 @@ export type ColdOpenStage =
 
 export interface ColdOpenOptions {
   onDone: (result: ColdOpenResult) => void;
+  /** Skip path (Skip button + Esc). Onboarding lives ON the homepage and
+   *  must never block route select: when wired, a persistent Skip button
+   *  shows on every stage and Esc exits to wherever the host returns the
+   *  player (the homepage, route board untouched). Absent → no Skip UI. */
+  onSkip?: () => void;
   route?: ColdOpenRoute;
   /** Language choices shown post-aha; defaults to the 10 route languages. */
   languages?: Array<{ id: string; label: string; native?: string; lang?: string }>;
@@ -410,7 +420,9 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
 
   const shell = (inner: string, dark = false) => `
     <section class="co ${dark ? 'co-dark' : ''}" aria-label="Swarna Vana Express — the first ninety seconds">
-      ${dots()}<p class="co-live" aria-live="polite"></p>${inner}
+      ${dots()}<p class="co-live" aria-live="polite"></p>
+      ${opts.onSkip ? '<button type="button" class="co-skip" data-act="skip" title="Skip the intro and go back to choosing your train (Esc)">Skip intro ›</button>' : ''}
+      ${inner}
     </section>`;
 
   function draw(): void {
@@ -649,8 +661,18 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
     }
   }
 
+  function skip(): void {
+    if (done || !opts.onSkip) return;
+    done = true;
+    closeKeyModal();
+    container.innerHTML = '';
+    opts.onSkip();
+  }
+
   function onAction(act: string): void {
-    if (act === 'next') {
+    if (act === 'skip') {
+      skip();
+    } else if (act === 'next') {
       const i = STAGES.indexOf(stage);
       if (i < STAGES.length - 1) go(STAGES[i + 1]);
     } else if (act === 'say') {
@@ -712,8 +734,13 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
     }
   }
 
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') skip(); };
+  if (opts.onSkip) window.addEventListener('keydown', onKey);
   draw();
-  return () => { closeKeyModal(); container.innerHTML = ''; };
+  return () => {
+    window.removeEventListener('keydown', onKey);
+    closeKeyModal(); container.innerHTML = '';
+  };
 }
 
 const CSS = `
@@ -721,6 +748,11 @@ const CSS = `
  padding:28px 18px 40px;background:linear-gradient(180deg,#f6ecd9,#efe0c4);color:#22303f;
  font-family:var(--sve-font-ui,Inter,system-ui,sans-serif)}
 .co-dark{background:radial-gradient(120% 90% at 50% 0%,#1f3a56 0%,#0b1522 62%,#060b13 100%);color:#f3e7cf}
+.co-skip{position:absolute;top:14px;right:16px;z-index:5;padding:8px 16px;border-radius:999px;
+ border:1.5px solid #c89a3d;background:rgba(252,245,227,.92);color:#142038;font-weight:800;
+ font-size:.82rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.28)}
+.co-skip:hover{background:#fce19a}
+.co-skip:focus-visible{outline:3px solid #e3b45c;outline-offset:2px}
 .co-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .co-dots{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;gap:7px}
 .co-dots span{width:8px;height:8px;border-radius:50%;background:#c9b384;opacity:.45}

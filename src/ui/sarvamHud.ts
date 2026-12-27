@@ -1,6 +1,11 @@
 // Swarna Vana Express — Live Sarvam Flight Recorder (Judge Proof HUD)
-// + 60-Second First-Minute Guided Tour Signpost.
-// Zero network calls, zero timers. Pure event-driven state + crisp DOM.
+// + persistent bottom live-status bar + 60-Second Guided Tour Signpost.
+// Flight recorder: zero network, zero timers, event-driven. Status bar:
+// one health check on mount / key change / recorded call — it must tell
+// the truth (live / scripted-mock / offline), never claim live by default
+// (27 Dec 2026: test deploy ran mock while the pill said "Sarvam Live").
+
+import { BYOK_CHANGED_EVENT, getStoredApiKey, renderByokModal, sarvamAuthHeaders } from './byok';
 
 export type SarvamProductTag =
   | 'sarvam-105b'
@@ -81,6 +86,18 @@ function esc(s: string | undefined | null): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Honest recorder pill text: no calls yet ≠ live; mock calls say MOCK. */
+export function flightBadgeLabel(
+  last: Pick<FlightEvent, 'source' | 'latencyMs'> | undefined,
+  totalCalls: number,
+  totalCredits: number,
+): string {
+  if (!last) return '📡 Sarvam · no calls yet';
+  const src = last.source === 'live' ? 'LIVE' : last.source === 'cache' ? 'CACHED'
+    : last.source === 'error' ? 'ERROR' : 'MOCK';
+  return `📡 ${src} · ${totalCalls} calls · ${last.latencyMs}ms · ₹${totalCredits.toFixed(3)}`;
+}
+
 export interface FlightRecorderHandle {
   toggle(open?: boolean): void;
   isOpen(): boolean;
@@ -96,9 +113,7 @@ export function mountFlightRecorder(host: HTMLElement): FlightRecorderHandle {
   const render = () => {
     const sum = getFlightSummary();
     const last = events[0];
-    const badgeLabel = last
-      ? `📡 ${sum.totalCalls} calls · ${last.latencyMs}ms · ₹${sum.totalCredits.toFixed(3)}`
-      : '📡 Sarvam Live';
+    const badgeLabel = flightBadgeLabel(last, sum.totalCalls, sum.totalCredits);
 
     wrap.classList.toggle('is-open', open);
     wrap.innerHTML = `
@@ -160,6 +175,145 @@ export function mountFlightRecorder(host: HTMLElement): FlightRecorderHandle {
       wrap.remove();
     },
   };
+}
+
+/* ---------------- Persistent bottom live-status bar ----------------
+ * Visible from the homepage and in-game (like the original bottom flight
+ * pill at 163335b, which later became lazy-mounted behind a rail button).
+ * States are derived from the server health check (with the BYOK header)
+ * and the last recorded call — never assumed:
+ *   live        server confirms live (BYOK or server key)
+ *   live-error  server live but the last call failed
+ *   key-mock    key saved here, server still mock (operator mode) — say so
+ *   scripted    no key, mock/seed journey; key prompt offered, not forced
+ *   offline     health check unreachable
+ *   checking    first check in flight
+ */
+export type LiveStatusKind = 'checking' | 'live' | 'live-error' | 'key-mock' | 'scripted' | 'offline';
+
+export interface LiveStatus {
+  kind: LiveStatusKind;
+  label: string;
+  /** Offer the (non-forceful) key prompt button. */
+  offerKey: boolean;
+}
+
+export function deriveLiveStatus(input: {
+  health: { live: boolean } | null | undefined; // undefined = not checked yet, null = unreachable
+  hasKey: boolean;
+  lastSource?: FlightEvent['source'];
+}): LiveStatus {
+  if (input.health === undefined) return { kind: 'checking', label: 'Checking Sarvam…', offerKey: false };
+  if (input.health === null) {
+    return { kind: 'offline', label: 'Offline — scripted journey only', offerKey: !input.hasKey };
+  }
+  if (input.health.live) {
+    return input.lastSource === 'error'
+      ? { kind: 'live-error', label: 'Live key · last call failed — retry', offerKey: false }
+      : { kind: 'live', label: '● Live Sarvam voices', offerKey: false };
+  }
+  if (input.hasKey) {
+    return { kind: 'key-mock', label: 'Key saved · server still mock', offerKey: false };
+  }
+  return { kind: 'scripted', label: 'Scripted (mock) · add key for live voices', offerKey: true };
+}
+
+const STATUS_DOT: Record<LiveStatusKind, string> = {
+  checking: '#c2b290', live: '#38e08a', 'live-error': '#f5a623',
+  'key-mock': '#f5a623', scripted: '#c2b290', offline: '#f87171',
+};
+
+let statusBarMounted = false;
+
+/** Idempotent. Auto-mounted on module load in the browser (see bottom). */
+export function mountLiveStatusBar(host?: HTMLElement): void {
+  if (statusBarMounted || typeof document === 'undefined') return;
+  const parent = host ?? document.body;
+  if (!parent) return;
+  statusBarMounted = true;
+
+  const bar = document.createElement('div');
+  bar.id = 'sve-live-status';
+  bar.setAttribute('role', 'status');
+  bar.setAttribute('aria-live', 'polite');
+  bar.style.cssText = [
+    'position:fixed', 'left:12px', 'bottom:calc(12px + env(safe-area-inset-bottom, 0px))',
+    'z-index:90', 'display:flex', 'align-items:center', 'gap:8px',
+    'padding:6px 8px 6px 12px', 'border-radius:999px',
+    'background:rgba(16,28,48,0.92)', 'color:#fce8a8',
+    'border:1.5px solid rgba(242,184,75,0.85)',
+    'font:700 0.72rem/1.2 system-ui,sans-serif',
+    'box-shadow:0 6px 20px rgba(0,0,0,0.4)', 'max-width:min(94vw,520px)',
+  ].join(';');
+  parent.appendChild(bar);
+
+  let health: { live: boolean } | null | undefined;
+  let refreshSeq = 0;
+
+  const render = () => {
+    const st = deriveLiveStatus({
+      health,
+      hasKey: !!getStoredApiKey(),
+      lastSource: events[0]?.source,
+    });
+    bar.innerHTML = `
+      <span aria-hidden="true" style="width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:${STATUS_DOT[st.kind]};${st.kind === 'live' ? 'box-shadow:0 0 0 3px rgba(56,224,138,0.25);' : ''}"></span>
+      <span>${esc(st.label)}</span>
+      ${st.offerKey
+        ? '<button type="button" data-sve-status-key style="appearance:none;border:1.5px solid #f2b84b;background:#c93e16;color:#fff;font-weight:800;font-size:0.72rem;padding:4px 10px;border-radius:999px;cursor:pointer;">🔑 Add Sarvam key</button>'
+        : '<button type="button" data-sve-status-key aria-label="Manage Sarvam API key" title="Manage Sarvam API key" style="appearance:none;border:1px solid rgba(242,184,75,0.6);background:transparent;color:#fce8a8;font-size:0.72rem;padding:3px 8px;border-radius:999px;cursor:pointer;">🔑</button>'}
+    `;
+    bar.querySelector('[data-sve-status-key]')?.addEventListener('click', openKeyPrompt);
+  };
+
+  const openKeyPrompt = () => {
+    let hostEl = document.getElementById('sve-status-byok-host');
+    if (!hostEl) {
+      hostEl = document.createElement('div');
+      hostEl.id = 'sve-status-byok-host';
+      document.body.appendChild(hostEl);
+    }
+    // Reachable, never forceful: always dismissible, scripted play continues.
+    renderByokModal(hostEl, {
+      required: false,
+      serverKeyAvailable: false,
+      onValidated: () => { void refresh(); },
+      onRemoved: () => { void refresh(); },
+      onClose: () => { void refresh(); },
+    });
+  };
+
+  const refresh = async () => {
+    // Seq-guard, mirroring main.ts refreshServerHealth: a key save fires
+    // BYOK_CHANGED twice (clear, then set) plus onValidated/onClose
+    // refreshes. The old `if (checking) return` dropped the post-save
+    // refresh whenever a pre-save check was in flight, so the bar
+    // settled on the stale no-key result. Now every refresh runs with
+    // current headers and only the latest may write health/render.
+    const seq = ++refreshSeq;
+    try {
+      const r = await fetch('/api/turn', { headers: { ...sarvamAuthHeaders() } });
+      const j = (await r.json().catch(() => null)) as { live?: unknown } | null;
+      if (seq !== refreshSeq) return;
+      health = r.ok && j ? { live: j.live === true } : null;
+    } catch {
+      if (seq !== refreshSeq) return;
+      health = null;
+    }
+    render();
+  };
+
+  listeners.add(render);
+  window.addEventListener(BYOK_CHANGED_EVENT, () => { void refresh(); });
+  render();
+  void refresh();
+}
+
+// Homepage + in-game visibility without depending on main.ts wiring:
+// main.ts imports this module at startup, so the bar appears immediately.
+if (typeof document !== 'undefined') {
+  if (document.body) mountLiveStatusBar();
+  else document.addEventListener('DOMContentLoaded', () => mountLiveStatusBar(), { once: true });
 }
 
 /* ---------------- 60-Second First-Minute Guided Tour ---------------- */

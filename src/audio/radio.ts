@@ -5,10 +5,15 @@
  *   public/audio/radio/{hi,mr,pa,kn,ta,bn}.mp3 (also checks .m4a / .wav / .ogg)
  *
  * - Default ON (unlocks safely on the Board Express user gesture).
- * - Smoothly auto-ducks to 22% whenever an NPC, Sarvi, or PA announcement speaks.
+ * - Mute/duck/suspend are owned by the shared BgmGate (see bgmGate.ts):
+ *   mute persists and binds every song player (incl. Khidki), speech ducks
+ *   to 22%, and Khidki suspends the radio outright so the same track never
+ *   plays twice. Releasing a hold restores the prior state untouched.
  * - Synthesizes a nostalgic tiny analog FM static chirp when switching stations.
  * - Gracefully silent (zero console errors) for stations whose file isn't added yet.
  */
+
+import { bgmGate, type BgmGate } from './bgmGate';
 
 export type RadioStationId = 'hi' | 'mr' | 'pa' | 'kn' | 'ta' | 'bn';
 
@@ -46,6 +51,8 @@ export interface RadioStateSnapshot {
   station: RadioStation;
   volume: number;
   ducked: boolean;
+  /** Fully stopped by a suspend hold (Khidki open); auto-resumes on release. */
+  suspended: boolean;
   fileMissing: boolean;
 }
 
@@ -54,9 +61,12 @@ const EXT_CANDIDATES = ['mp3', 'm4a', 'wav', 'ogg'] as const;
 
 export class TrainRadio {
   private audio: HTMLAudioElement;
-  private enabled = true;
+  private readonly gate: BgmGate;
+  /** User intent to hear the radio; mute/suspend gate it, never erase it. */
+  private wantPlay = false;
+  private lastShouldPlay = false;
+  private unsubscribeGate: (() => void) | null = null;
   private volume = 0.34;
-  private ducked = false;
   private station: RadioStation = RADIO_STATIONS[0];
   private fileMissing = false;
   private playing = false;
@@ -66,19 +76,17 @@ export class TrainRadio {
   private probeCache = new Map<string, string | null>();
   private chirpCtx: AudioContext | null = null;
 
-  constructor(opts?: { initialStation?: RadioStationId; onChange?: (snap: RadioStateSnapshot) => void }) {
+  constructor(opts?: { initialStation?: RadioStationId; onChange?: (snap: RadioStateSnapshot) => void; gate?: BgmGate }) {
     this.onChange = opts?.onChange;
-    this.audio = new Audio();
-    this.audio.loop = true;
-    this.audio.preload = 'none';
-    this.audio.volume = this.targetGain();
+    this.gate = opts?.gate ?? bgmGate;
 
-    // Load saved preferences (default stays ON!)
+    // Load saved preferences BEFORE touching the element, so a persisted
+    // mute/volume is never briefly overridden by defaults. (Mute itself is
+    // owned/persisted by the gate, incl. migration from these prefs.)
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as { enabled?: boolean; volume?: number; station?: string };
-        if (typeof parsed.enabled === 'boolean') this.enabled = parsed.enabled;
+        const parsed = JSON.parse(raw) as { volume?: number; station?: string };
         if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)) {
           this.volume = Math.max(0, Math.min(1, parsed.volume));
         }
@@ -91,6 +99,13 @@ export class TrainRadio {
       const hit = RADIO_STATIONS.find((st) => st.id === opts.initialStation);
       if (hit) this.station = hit;
     }
+
+    this.audio = new Audio();
+    this.audio.loop = true;
+    this.audio.preload = 'none';
+    this.audio.volume = this.targetGain();
+    this.lastShouldPlay = this.gate.state.shouldPlay;
+    this.unsubscribeGate = this.gate.subscribe(() => this.applyGate());
 
     this.audio.addEventListener('playing', () => {
       this.playing = true;
@@ -107,14 +122,43 @@ export class TrainRadio {
     });
   }
 
+  /** Song enabled = not muted in the shared gate. */
+  private get enabled(): boolean {
+    return !this.gate.isMuted;
+  }
+
   private targetGain(): number {
-    if (!this.enabled) return 0;
-    return this.ducked ? this.volume * 0.22 : this.volume;
+    return this.volume * this.gate.state.gainFactor;
+  }
+
+  /**
+   * React to mute/duck/suspend transitions. Stopping bumps resolveSeq so a
+   * loadAndPlay already awaiting its file probe can never resurrect sound
+   * after mute/suspend (the old mute race). Resuming replays only if the
+   * user still wants the radio — prior volume/duck come from the gate, so
+   * restoration is exact.
+   */
+  private applyGate(): void {
+    const { shouldPlay } = this.gate.state;
+    this.audio.volume = this.targetGain();
+    if (shouldPlay === this.lastShouldPlay) { this.emit(); return; }
+    this.lastShouldPlay = shouldPlay;
+    if (!shouldPlay) {
+      this.resolveSeq++;
+      this.audio.pause();
+      this.playing = false;
+      this.emit();
+    } else if (this.wantPlay && !this.destroyed) {
+      void this.loadAndPlay(this.station.id, false);
+    } else {
+      this.emit();
+    }
   }
 
   private savePrefs(): void {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        // Mirrored for legacy readers; the gate key is authoritative.
         enabled: this.enabled,
         volume: this.volume,
         station: this.station.id,
@@ -132,7 +176,8 @@ export class TrainRadio {
       playing: this.playing,
       station: this.station,
       volume: this.volume,
-      ducked: this.ducked,
+      ducked: this.gate.state.ducked,
+      suspended: this.gate.state.suspended,
       fileMissing: this.fileMissing,
     };
   }
@@ -180,7 +225,9 @@ export class TrainRadio {
   }
 
   async start(): Promise<void> {
-    if (this.destroyed || !this.enabled) return;
+    if (this.destroyed) return;
+    this.wantPlay = true;
+    if (!this.gate.state.shouldPlay) return; // muted/suspended: gate resumes us
     await this.loadAndPlay(this.station.id, false);
   }
 
@@ -188,18 +235,21 @@ export class TrainRadio {
     const next = RADIO_STATIONS.find((s) => s.id === id);
     if (!next) return;
     this.station = next;
+    this.wantPlay = true;
     this.savePrefs();
-    if (withChirp && this.enabled) this.playTuningChirp();
+    if (withChirp && this.gate.state.shouldPlay) this.playTuningChirp();
     this.emit();
-    if (this.enabled) {
+    if (this.gate.state.shouldPlay) {
       await this.loadAndPlay(next.id, true);
     }
   }
 
   private async loadAndPlay(id: RadioStationId, forceReload: boolean): Promise<void> {
+    if (!this.gate.state.shouldPlay) return;
     const seq = ++this.resolveSeq;
     const url = await this.resolveStationUrl(id);
-    if (this.destroyed || seq !== this.resolveSeq) return;
+    // Muted/suspended/superseded while probing: never start sound.
+    if (this.destroyed || seq !== this.resolveSeq || !this.gate.state.shouldPlay) return;
     if (!url) {
       this.fileMissing = true;
       this.audio.pause();
@@ -221,35 +271,47 @@ export class TrainRadio {
     this.emit();
   }
 
+  /**
+   * The song mute toggle. Persists via the gate (and binds Khidki's player
+   * too). Turning on while Khidki suspends the radio just records intent —
+   * playback resumes when Khidki closes, not underneath it.
+   */
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
+    if (enabled) this.wantPlay = true;
+    const wasMuted = this.gate.isMuted;
+    this.gate.setMuted(!enabled); // listener pauses/resumes + emits
     this.savePrefs();
-    if (enabled) {
+    if (enabled && wasMuted === false && this.gate.state.shouldPlay && !this.playing) {
       void this.loadAndPlay(this.station.id, false);
-    } else {
-      this.audio.pause();
-      this.playing = false;
+    } else if (this.gate.isMuted === wasMuted) {
+      this.emit(); // no gate transition: still refresh visible state
     }
-    this.audio.volume = this.targetGain();
-    this.emit();
   }
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1, vol));
     this.audio.volume = this.targetGain();
     this.savePrefs();
-    this.emit();
+    // Deliberately no emit: main.ts re-renders the whole radio panel on
+    // onChange, which would replace the volume slider mid-drag and kill
+    // the drag. The slider itself is the visible state; the next emit or
+    // panel open reads the fresh snapshot.
   }
 
+  /**
+   * Speech duck (22%). Refcounted in the gate: proximity voices and
+   * main.ts's Khidki open/close both call this, and neither owner's
+   * duck(false) can cancel the other's hold. Khidki additionally suspends
+   * via the gate, so ducking alone never leaves an audible echo.
+   */
   duck(active: boolean): void {
-    if (this.ducked === active) return;
-    this.ducked = active;
-    this.audio.volume = this.targetGain();
-    this.emit();
+    this.gate.duckLegacy(active); // listener applies gain + emits
   }
 
   destroy(): void {
     this.destroyed = true;
+    this.unsubscribeGate?.();
+    this.unsubscribeGate = null;
     this.resolveSeq++;
     this.audio.pause();
     this.audio.src = '';

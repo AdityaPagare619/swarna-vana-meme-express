@@ -1,0 +1,4 @@
+# BUILD BOARD 2 — Aditya verdict fix wave (27 Dec 2026)
+Laws: restore original intro+homepage (moving train, route select); onboarding ON homepage, skippable, not forceful; Adhuri relay/diary reachable from HUD; preload in background; music mute works, Khidki ducks BGM; LIVE NPC voice/chat via BYOK Sarvam, honest status, no faking, no hardcoded key; assets for new features; audit every feature.
+Lanes (disjoint): A homepage/intro/onboarding (src/main.ts, src/ui/coldOpen.ts, openingCutscene.ts) · B preload (src/game/preload.ts new, index.html, tests/preload.test.ts) · C music (src/audio/*, src/ui/khidkiWindow.ts) · D live calls (api/turn.ts, src/ui/byok.ts, sarvamHud.ts, dialogue.ts) · E assets (public/images/adhuri/*) · F audit (docs/FEATURE_AUDIT.md, read-only code+fetch).
+Then: critic lane (didn't build) → fix round → tests+build → commits per lane. NO push/deploy.

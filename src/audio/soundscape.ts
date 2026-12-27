@@ -62,6 +62,8 @@ const COACH_ALIASES: Record<string, string> = {
   STATION: "PLATFORM",
 };
 
+const SOUNDSCAPE_MUTED_KEY = 'sve_soundscape_muted_v1';
+
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
 
@@ -130,7 +132,11 @@ export class Soundscape {
   private paDuckTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    // Deliberately empty: no AudioContext until start() (user gesture).
+    // No AudioContext until start() (user gesture) — but restore the
+    // persisted mute now so start() can never blast a muted soundscape.
+    try {
+      this._muted = localStorage.getItem(SOUNDSCAPE_MUTED_KEY) === '1';
+    } catch { /* storage unavailable: default unmuted */ }
   }
 
   // ------------------------------------------------------------- lifecycle
@@ -258,6 +264,9 @@ export class Soundscape {
 
   setMuted(m: boolean): void {
     this._muted = m;
+    try {
+      localStorage.setItem(SOUNDSCAPE_MUTED_KEY, m ? '1' : '0');
+    } catch { /* persistence best-effort */ }
     if (this.ctx && this.master) {
       const t = this.ctx.currentTime;
       this.master.gain.cancelScheduledValues(t);

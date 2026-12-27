@@ -11,6 +11,8 @@
  *  - Full 2:59 `Har_Dibbe_Mein.mp3` remains untouched in `/audio/radio/hi.mp3` for the in-train FM Radio!
  */
 
+import { bgmGate } from '../audio/bgmGate';
+
 export interface OpeningCutsceneOptions {
   onStartBoard: () => void;
   onOpenByok?: () => void;
@@ -311,6 +313,16 @@ export function renderOpeningCutscene(
   const audio = new Audio(REMIX_URL);
   audio.preload = 'auto';
   audio.volume = 0.84;
+  // Intro film is a song: it obeys the shared persisted song mute
+  // (bgmGate), including changes while the film is up. Foley follows
+  // the same gate, ANDed with the viewer's own FX toggle.
+  let fxOn = true;
+  const applySongMute = (muted: boolean): void => {
+    audio.muted = muted;
+    foley.enabled = fxOn && !muted;
+  };
+  applySongMute(bgmGate.isMuted);
+  const unsubscribeBgm = bgmGate.subscribe((st) => applySongMute(st.muted));
 
   SCENES.forEach((s) => { const im = new Image(); im.src = s.image; });
   void fetch(ENERGY_URL)
@@ -730,7 +742,7 @@ export function renderOpeningCutscene(
     durEl.textContent = fmtTime(duration);
     toggleBtn.textContent = isPlaying ? '⏸' : '▶';
     ccBtn.classList.toggle('is-active', showLyrics);
-    fxBtn.classList.toggle('is-active', foley.enabled);
+    fxBtn.classList.toggle('is-active', fxOn);
 
     container.querySelectorAll<HTMLButtonElement>('.sve-film-dot').forEach((d) => {
       d.classList.toggle('is-active', sceneIndexAt(Number(d.dataset.jump || 0)) === activeSceneIdx);
@@ -841,6 +853,15 @@ export function renderOpeningCutscene(
         updateDynamicBeats(virtualTime);
       }
       updateHudAndLyrics(virtualTime);
+
+      // Remix audio failed/blocked: virtualTime advanced on dt alone and
+      // 'ended' will never fire — reaching the end must still
+      // auto-advance to the homepage, not freeze on the last frame.
+      // (exitGracefully is idempotent, so racing a real 'ended' is safe.)
+      if (virtualTime >= duration) {
+        isPlaying = false;
+        exitGracefully();
+      }
     }
 
     rafId = requestAnimationFrame(tick);
@@ -857,6 +878,8 @@ export function renderOpeningCutscene(
     virtualTime = duration;
     updateDynamicBeats(duration);
     updateHudAndLyrics(duration);
+    // Film finished → homepage, same graceful exit as Skip/Esc.
+    exitGracefully();
   };
   audio.addEventListener('loadedmetadata', onMeta);
   audio.addEventListener('ended', onEnded);
@@ -865,7 +888,7 @@ export function renderOpeningCutscene(
   container.querySelector('#film-skip')?.addEventListener('click', exitGracefully);
   container.querySelector('#film-key')?.addEventListener('click', () => opts.onOpenByok?.());
   toggleBtn.addEventListener('click', togglePlay);
-  fxBtn.addEventListener('click', () => { foley.enabled = !foley.enabled; updateHudAndLyrics(virtualTime); });
+  fxBtn.addEventListener('click', () => { fxOn = !fxOn; applySongMute(bgmGate.isMuted); updateHudAndLyrics(virtualTime); });
   ccBtn.addEventListener('click', () => { showLyrics = !showLyrics; updateHudAndLyrics(virtualTime); });
   container.querySelector('#film-restart')?.addEventListener('click', restartFilm);
   scrubInput.addEventListener('input', () => seekTo(Number(scrubInput.value)));
@@ -889,6 +912,7 @@ export function renderOpeningCutscene(
     cancelAnimationFrame(rafId);
     window.removeEventListener('resize', resizeFx);
     window.removeEventListener('keydown', onKey);
+    unsubscribeBgm();
     audio.removeEventListener('loadedmetadata', onMeta);
     audio.removeEventListener('ended', onEnded);
     audio.pause();

@@ -17,6 +17,16 @@
 const KEY_SESSION = 'sve_byok_sarvam_key';
 const KEY_LOCAL = 'sve_byok_sarvam_key_persist';
 
+/** Fired on window whenever the stored key changes (save/remove), so the
+ *  status HUD can re-check server health without a reload. */
+export const BYOK_CHANGED_EVENT = 'sve-byok-changed';
+
+function announceKeyChange(): void {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(BYOK_CHANGED_EVENT));
+  } catch { /* ignore */ }
+}
+
 export function getStoredApiKey(): string | null {
   try {
     const s = sessionStorage.getItem(KEY_SESSION)?.trim();
@@ -30,18 +40,20 @@ export function getStoredApiKey(): string | null {
 }
 
 export function setStoredApiKey(rawKey: string, remember: boolean): void {
-  const clean = rawKey.replace(/^["']|["']$/g, '').trim();
+  const clean = rawKey.trim().replace(/^["']|["']$/g, '').trim();
   clearStoredApiKey();
   if (!clean) return;
   try {
     if (remember) localStorage.setItem(KEY_LOCAL, clean);
     else sessionStorage.setItem(KEY_SESSION, clean);
   } catch { /* ignore */ }
+  announceKeyChange();
 }
 
 export function clearStoredApiKey(): void {
   try { sessionStorage.removeItem(KEY_SESSION); } catch { /* ignore */ }
   try { localStorage.removeItem(KEY_LOCAL); } catch { /* ignore */ }
+  announceKeyChange();
 }
 
 /** Returns `{ 'X-Sarvam-Api-Key': key }` when the player imported a key. */
@@ -86,11 +98,13 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
   const postAha = opts.framing === 'post-aha';
   const required = postAha ? false : opts.required;
   let busy = false;
+  let savedNotLive = false;
   let notice = opts.reason ?? '';
   let noticeIsError = !!opts.reason;
   let draft = '';
-  let remember = false;
-  try { remember = !!localStorage.getItem(KEY_LOCAL); } catch { /* ignore */ }
+  // Default ON: entering the key once enables live everywhere on this site
+  // until removed. Untick to keep it tab-session-only.
+  let remember = true;
   const previouslyFocused =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let closed = false;
@@ -115,7 +129,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      if (required) return; // gate stays; explicit close only when allowed
+      if (required && !savedNotLive) return; // gate stays; explicit close only when allowed
       e.preventDefault();
       e.stopPropagation();
       close('dismissed');
@@ -137,7 +151,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
 
   const draw = () => {
     const existing = getStoredApiKey();
-    const dismissible = !required || !!existing || opts.serverKeyAvailable;
+    const dismissible = !required || !!existing || opts.serverKeyAvailable || savedNotLive;
     container.innerHTML = `
       <div class="sve-modal-backdrop">
         <div class="sve-modal" role="dialog" aria-modal="true" aria-labelledby="byok-title" aria-describedby="byok-desc"
@@ -158,6 +172,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
               ? '<strong>First morning done.</strong> Add your own Sarvam key and passengers can answer live, where live features are available — usage draws on your key\'s credits. Skip it and the scripted journey still runs.'
               : '<strong>Live features run on Sarvam AI.</strong> Without an API key, live NPC chat, voices, rhyme judging, and speech transcription cannot run; the scripted journey still can.'}<br/>
             Your key stays <strong>only inside your browser</strong> — never stored, logged, or shared by our server.
+            Browser storage is per-site, so a key saved on another Swarna Vana address won't appear here; paste it once here and it sticks.
           </div>
 
           ${existing ? `
@@ -186,7 +201,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
 
           <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:0.8rem;color:#4a3b2c;cursor:pointer;">
             <input type="checkbox" id="byok-remember" ${remember ? 'checked' : ''} />
-            Remember key on this device (otherwise clears when you close this tab)
+            Remember key on this device & site (otherwise clears when you close this tab)
           </label>
 
           ${notice ? `<p id="byok-err" role="${noticeIsError ? 'alert' : 'status'}" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;${noticeIsError
@@ -205,7 +220,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
     `;
 
     container.querySelector('.sve-modal-backdrop')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget && !required) close('dismissed');
+      if (e.target === e.currentTarget && (!required || savedNotLive)) close('dismissed');
     });
     container.querySelector('#byok-close')?.addEventListener('click', () => close('dismissed'));
     container.querySelector('#byok-notnow')?.addEventListener('click', () => close('not-now'));
@@ -226,7 +241,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
     remEl?.addEventListener('change', () => { remember = remEl.checked; });
 
     const doVerify = async () => {
-      const candidate = (inputEl?.value ?? '').replace(/^["']|["']$/g, '').trim();
+      const candidate = (inputEl?.value ?? '').trim().replace(/^["']|["']$/g, '').trim();
       if (!candidate || candidate.length < 12) {
         notice = 'Please paste a valid Sarvam API key first.';
         noticeIsError = true;
@@ -251,6 +266,17 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
           return;
         }
         setStoredApiKey(candidate, remember);
+        if (j?.live === false) {
+          // Key is real and saved, but this deployment still runs mock
+          // (operator left SARVAM_MODE=mock with a server key). Say so —
+          // never claim live is unlocked when NPCs will stay scripted.
+          busy = false;
+          savedNotLive = true;
+          notice = 'Key verified and saved — but this deployment is still in mock mode on the server, so live voices cannot run yet. The scripted journey still works; the status pill at the bottom will flip to Live once the operator enables it.';
+          noticeIsError = true;
+          draw();
+          return;
+        }
         if (closed) return;
         closed = true;
         teardown();

@@ -188,6 +188,13 @@ export async function playCoachDrama(opts: {
   fetchAudioUrl: (line: DramaLine) => Promise<{ audioUrl?: string; speakerUsed?: string }>;
   onSpeakerChange: (npc: string | null) => void;
   onStop?: () => void;
+  /**
+   * Live voices-mute check (main.ts voicesOn), re-read per line so a
+   * mid-drama mute silences the next line. Drama audio plays through a
+   * local panned <audio> here, bypassing main's playAudio gate — when
+   * this returns false, lines show silently (fix round 2).
+   */
+  voicesEnabled?: () => boolean;
 }): Promise<() => void> {
   const lines = buildCoachDramaScript(opts.route, opts.coach);
   let stopped = false;
@@ -254,7 +261,7 @@ export async function playCoachDrama(opts: {
       const res = await opts.fetchAudioUrl(line);
       if (stopped) return;
       renderLine(line, i, res.speakerUsed);
-      if (res.audioUrl) {
+      if (res.audioUrl && (!opts.voicesEnabled || opts.voicesEnabled())) {
         await playUrlPanned(res.audioUrl, line.pan);
       } else {
         await new Promise((r) => window.setTimeout(r, 2200));

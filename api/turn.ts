@@ -19,8 +19,11 @@
 //   { kind:'ivc_speak', voiceHandle, text, lang, pace?, pitch?, sessionId? }
 //   { kind:'ivc_delete', voiceHandle, sessionId? }
 // Node-style handler: runs unchanged as a Vercel serverless function and
-// under the Vite dev middleware in vite.config.ts. The Sarvam key stays in
-// server env; nothing secret (keys or svc- IDs) is ever echoed in a response.
+// under the Vite dev middleware in vite.config.ts. Keys: server env
+// (SARVAM_API_KEY) or the player's BYOK `X-Sarvam-Api-Key` header (wins,
+// request-scoped, never stored/logged/echoed; svc- IDs never echoed either).
+// A BYOK header also opts this instance into live mode when no server key
+// exists — see enableLiveForByok.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CoachId, LangCode, RhymeClashRequest, RhymeClashSlipPair, TurnRequest } from '../shared/contracts.js';
@@ -31,7 +34,7 @@ import {
   type AmbientRequest, type TranscribeRequest,
 } from '../server/orchestrator.js';
 import { cloneVoice, deleteVoice, IVC_MAX_SPEAK_CHARS, speakAsTwin } from '../server/sarvam/ivc.js';
-import { getActiveApiKey, redact, runWithApiKey, sarvamFetch, sarvamMode, SarvamValidationError } from '../server/sarvam/guard.js';
+import { getActiveApiKey, hasServerApiKey, redact, runWithApiKey, sarvamFetch, sarvamMode, SarvamValidationError } from '../server/sarvam/guard.js';
 import { assignAbVariant, logPlaytestEvent, summarizePlaytestLogs } from '../server/playtestLog.js';
 
 type Req = IncomingMessage & { body?: unknown };
@@ -121,15 +124,40 @@ function parseTurn(body: Record<string, unknown>): TurnRequest | string {
   };
 }
 
+/**
+ * BYOK live opt-in (27 Dec 2026, test-deploy root cause): the guard and
+ * orchestrator only go live when SARVAM_MODE=live AND a key is present.
+ * The test deploy shipped with neither SARVAM_MODE nor a server key, so a
+ * player could paste+validate their own key and every NPC call still ran
+ * mock/seed — validate_key bypasses mode, so entry looked successful while
+ * voice/chat stayed scripted. A BYOK header is the player's explicit
+ * opt-in to spend their OWN credits, so when (and only when) there is no
+ * server key to protect, its presence flips this instance to live. Keyless
+ * requests still resolve mock (no key → sarvamMode()='mock'), and a
+ * deployment WITH a server key keeps the operator's SARVAM_MODE exactly as
+ * configured — BYOK can never unlock spend on the host's key. Operators
+ * should still set SARVAM_MODE=live (+ SARVAM_REQUIRE_KEY=true on public
+ * deploys, see .env.example); this makes BYOK work even when they forgot.
+ */
+export function enableLiveForByok(candidate: string | undefined): boolean {
+  if (!candidate || candidate.length < 12) return false;
+  if (hasServerApiKey()) return false;
+  if (process.env.SARVAM_MODE?.toLowerCase() !== 'live') {
+    process.env.SARVAM_MODE = 'live';
+  }
+  return true;
+}
+
 export default async function handler(req: Req, res: Res): Promise<void> {
   const headerKey =
     typeof req.headers?.['x-sarvam-api-key'] === 'string'
       ? req.headers['x-sarvam-api-key'].replace(/^["']|["']$/g, '').trim().slice(0, 200)
       : undefined;
-  return runWithApiKey(headerKey || undefined, () => handleRequest(req, res));
+  enableLiveForByok(headerKey || undefined);
+  return runWithApiKey(headerKey || undefined, () => handleRequest(req, res, headerKey || undefined));
 }
 
-async function handleRequest(req: Req, res: Res): Promise<void> {
+async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<void> {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-SVE-AB, X-Sarvam-Api-Key');
   const t0 = Date.now();
@@ -144,7 +172,14 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         send(res, 200, summarizePlaytestLogs());
         return;
       }
-      send(res, 200, await getHealth());
+      const health = await getHealth();
+      // Honest status for the HUD: `live` already reflects BYOK header +
+      // mode; say whose key would pay so the UI never guesses.
+      send(res, 200, {
+        ...health,
+        byokKeyPresent: !!headerKey,
+        liveVia: health.live ? (headerKey ? 'byok' : 'server') : null,
+      });
       return;
     }
     if (req.method !== 'POST') { send(res, 405, { error: 'method not allowed — use GET (health) or POST (turn)' }); return; }
@@ -176,7 +211,12 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         }
         const json = (await r.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] };
         const count = Array.isArray(json?.data) ? json.data.length : Array.isArray(json?.models) ? json.models.length : 0;
-        send(res, 200, { ok: true, modelCount: count });
+        // A verified BYOK key is a live opt-in (see enableLiveForByok).
+        // Report `live` truthfully: if a server key exists but the operator
+        // left SARVAM_MODE=mock, live stays false and the client must say so
+        // instead of claiming "live unlocked".
+        enableLiveForByok(candidate);
+        send(res, 200, { ok: true, modelCount: count, live: sarvamMode() === 'live' || (!hasServerApiKey() && candidate.length >= 12) });
       } catch {
         send(res, 502, { ok: false, error: 'Could not reach Sarvam API to verify the key.' });
       }

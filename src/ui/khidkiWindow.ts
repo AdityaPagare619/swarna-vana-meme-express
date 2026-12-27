@@ -17,6 +17,7 @@
 
 import type { LangCode } from '../../shared/contracts';
 import type { RadioStationId } from '../audio/radio';
+import { bgmGate } from '../audio/bgmGate';
 import {
   computeKhidkiTier, getSongProgress, KHIDKI_ORDER, KHIDKI_SONGS,
   loadKhidkiProgress, saveKhidkiProgress,
@@ -39,6 +40,9 @@ export interface KhidkiWindowHandle {
 }
 
 type KhidkiTab = 'lyrics' | 'cloze' | 'companion';
+
+/** Unique suspend-hold reason per Khidki instance (rapid open/close safe). */
+let khidkiInstanceSeq = 0;
 
 interface WeatherParticle {
   x: number; y: number; vx: number; vy: number; len: number; r: number; a: number;
@@ -64,7 +68,13 @@ export function renderKhidkiWindow(
   let shutterOpen = 0.0; // 0 = fogged shutter closed, 1 = wide open scenic view!
   let targetShutter = 0.88; // gently open on arrival only after user drags or clicks (starts at 0.18 peek!)
   let duckedForSpeech = false;
+  let speechDuckToken = 0;
   let isPlaying = false;
+  /** User intent to hear the Khidki song; mute gates it, never erases it. */
+  let wantPlay = false;
+  /** Bumped on every play/pause/destroy so stale play() promises can't resurrect audio. */
+  let playGen = 0;
+  const suspendReason = `khidki:${++khidkiInstanceSeq}`;
   let clozeIdx = 0;
   let clozeFeedback: { ok: boolean; text: string } | null = null;
   let explainState: { word: KhidkiWordToken; note: string; exNative: string; exRom: string; exGloss: string; loading: boolean; source?: string } | null = null;
@@ -124,6 +134,7 @@ export function renderKhidkiWindow(
             <div class="sve-khd-controls">
               <button type="button" class="sve-btn sve-btn--sm" id="khd-open-toggle">Open Window &amp; Play</button>
               <button type="button" class="sve-btn sve-btn--sm" id="khd-pause-btn">⏸</button>
+              <button type="button" class="sve-btn sve-btn--sm" id="khd-mute-btn" aria-pressed="false">🔊 Song</button>
               <span class="sve-khd-song-meta" id="khd-song-meta"></span>
             </div>
           </div>
@@ -154,6 +165,7 @@ export function renderKhidkiWindow(
   const heading = host.querySelector<HTMLElement>('#khd-heading')!;
   const openToggle = host.querySelector<HTMLButtonElement>('#khd-open-toggle')!;
   const pauseBtn = host.querySelector<HTMLButtonElement>('#khd-pause-btn')!;
+  const muteBtn = host.querySelector<HTMLButtonElement>('#khd-mute-btn')!;
   const songMeta = host.querySelector<HTMLElement>('#khd-song-meta')!;
   const tabBody = host.querySelector<HTMLElement>('#khd-tab-body')!;
 
@@ -193,8 +205,53 @@ export function renderKhidkiWindow(
     handleHint.textContent = shutterOpen > 0.65 ? '⬆ Drag up to close shutter' : '⬇ Drag or scroll to open view & song';
     openToggle.textContent = shutterOpen > 0.55 ? 'Close Shutter' : 'Open Window & Play';
 
-    const desiredVol = duckedForSpeech ? 0.16 : Math.max(0, Math.min(0.72, (shutterOpen - 0.18) * 0.92));
+    const desiredVol = bgmGate.isMuted ? 0
+      : duckedForSpeech ? 0.16 : Math.max(0, Math.min(0.72, (shutterOpen - 0.18) * 0.92));
     audio.volume = desiredVol;
+  }
+
+  function syncMuteBtn(): void {
+    const muted = bgmGate.isMuted;
+    muteBtn.textContent = muted ? '🔇 Muted' : '🔊 Song';
+    muteBtn.setAttribute('aria-pressed', String(muted));
+    muteBtn.classList.toggle('is-on', !muted);
+  }
+
+  /**
+   * The only way Khidki audio starts. Muted (shared persisted gate) means
+   * silence here too — previously this player ignored the radio mute and
+   * blasted the song the user had just muted. Generation guard: a play()
+   * resolving after pause/close/destroy must not flip state back on.
+   */
+  function playSong(): void {
+    wantPlay = true;
+    if (destroyed || bgmGate.isMuted) { syncPlayBtn(); return; }
+    const gen = ++playGen;
+    void audio.play().then(() => {
+      if (destroyed || gen !== playGen) return;
+      isPlaying = true;
+      syncPlayBtn();
+    }).catch(() => { /* autoplay policy: wait for a gesture */ });
+  }
+
+  function pauseSong(clearIntent = true): void {
+    playGen++;
+    if (clearIntent) wantPlay = false;
+    audio.pause();
+    isPlaying = false;
+    syncPlayBtn();
+  }
+
+  /** Speech duck with a token so overlapping taps don't un-duck early. */
+  function duckForSpeech(ms: number): void {
+    const token = ++speechDuckToken;
+    duckedForSpeech = true;
+    applyShutterVisual();
+    window.setTimeout(() => {
+      if (destroyed || token !== speechDuckToken) return;
+      duckedForSpeech = false;
+      applyShutterVisual();
+    }, ms);
   }
 
   function loadSong(nextId: RadioStationId, autoOpenIfPlaying = false): void {
@@ -217,7 +274,7 @@ export function renderKhidkiWindow(
     }
     if (autoOpenIfPlaying || shutterOpen > 0.38) {
       if (shutterOpen < 0.85) targetShutter = 0.92;
-      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* wait gesture */ });
+      playSong();
     }
 
     host.querySelectorAll<HTMLButtonElement>('[data-khd-song]').forEach((b) => {
@@ -255,10 +312,8 @@ export function renderKhidkiWindow(
     }
 
     // Duck song gently & speak word slowly via Bulbul!
-    duckedForSpeech = true;
-    applyShutterVisual();
+    duckForSpeech(2200);
     opts.onSpeak(tok.word, s.companionName, s.lang);
-    window.setTimeout(() => { duckedForSpeech = false; applyShutterVisual(); }, 2200);
 
     explainState = {
       word: tok,
@@ -431,10 +486,8 @@ export function renderKhidkiWindow(
           source: data.source,
         };
         if (data.verseNative) {
-          duckedForSpeech = true;
-          applyShutterVisual();
+          duckForSpeech(3200);
           opts.onSpeak(data.verseNative, s.companionName, s.lang);
-          window.setTimeout(() => { duckedForSpeech = false; applyShutterVisual(); }, 3200);
           opts.onAwardXp(15, `✨ Custom ${s.languageName} window verse!`);
         }
         renderTab();
@@ -497,7 +550,15 @@ export function renderKhidkiWindow(
         };
       });
       tabBody.querySelector('#khd-crack-sarvi')?.addEventListener('click', () => {
-        if (explainState) opts.onOpenAkshara(explainState.word.word, s.lang);
+        if (!explainState) return;
+        const word = explainState.word.word;
+        const lang = s.lang;
+        // Destroy first: releases the bgmGate suspend hold (radio BGM
+        // resumes), stops this player + rAF + mic. Handing off without
+        // destroy leaked the suspend hold forever — radio stayed silent
+        // after Akshara opened (fix round 2).
+        destroy();
+        opts.onOpenAkshara(word, lang);
       });
       return;
     }
@@ -594,17 +655,13 @@ export function renderKhidkiWindow(
     const delta = (e.clientY - dragStartY) / (h * 0.72);
     // Dragging DOWN rolls the brass shutter open! Wait: user expects dragging handle UP or scrolling DOWN to unveil glass -> support both smoothly (pull DOWN on window opens view like sliding a windowpane down!)
     targetShutter = Math.max(0.08, Math.min(1, dragStartOpen + delta));
-    if (targetShutter > 0.35 && !isPlaying) {
-      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
-    }
+    if (targetShutter > 0.35 && !isPlaying) playSong();
   };
   const onPointerUp = () => { dragging = false; };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     targetShutter = Math.max(0.08, Math.min(1, targetShutter + (e.deltaY > 0 ? 0.14 : -0.14)));
-    if (targetShutter > 0.32 && !isPlaying) {
-      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
-    }
+    if (targetShutter > 0.32 && !isPlaying) playSong();
   };
   frame.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
@@ -614,24 +671,38 @@ export function renderKhidkiWindow(
   openToggle.onclick = () => {
     if (targetShutter > 0.55) {
       targetShutter = 0.12;
-      audio.pause();
-      isPlaying = false;
+      pauseSong();
     } else {
       targetShutter = 0.96;
-      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
+      playSong();
     }
     syncPlayBtn();
   };
   pauseBtn.onclick = () => {
     if (isPlaying) {
-      audio.pause();
-      isPlaying = false;
+      pauseSong();
     } else {
       if (targetShutter < 0.45) targetShutter = 0.92;
-      void audio.play().then(() => { isPlaying = true; syncPlayBtn(); }).catch(() => { /* noop */ });
+      playSong();
     }
     syncPlayBtn();
   };
+  // Song mute: same persisted gate as the Train FM toggle, so muting here
+  // mutes the radio after close (and vice versa). Visible state syncs via
+  // the gate subscription below, whichever surface flips it.
+  muteBtn.onclick = () => { bgmGate.toggleMuted(); };
+  const unsubscribeGate = bgmGate.subscribe((gate) => {
+    syncMuteBtn();
+    applyShutterVisual();
+    if (gate.muted) {
+      pauseSong(false); // keep intent: unmute resumes an open shutter
+    } else if (wantPlay && !isPlaying && targetShutter > 0.35 && !destroyed) {
+      playSong();
+    }
+  });
+  // Element events are the truth for the play/pause glyph.
+  audio.addEventListener('playing', () => { if (!destroyed) { isPlaying = true; syncPlayBtn(); } });
+  audio.addEventListener('pause', () => { if (!destroyed) { isPlaying = false; syncPlayBtn(); } });
 
   host.querySelectorAll<HTMLButtonElement>('[data-khd-song]').forEach((b) => {
     b.onclick = () => loadSong(b.dataset.khdSong as RadioStationId, isPlaying || shutterOpen > 0.45);
@@ -719,11 +790,21 @@ export function renderKhidkiWindow(
     frame.removeEventListener('pointerdown', onPointerDown);
     frame.removeEventListener('wheel', onWheel);
     mediaStream?.getTracks().forEach((tr) => tr.stop());
+    playGen++;
+    unsubscribeGate();
     audio.pause();
     audio.src = '';
     host.innerHTML = '';
+    // Release last: background song resumes (prior mute/volume/duck
+    // intact) only once this player is silent — no overlap window.
+    bgmGate.releaseSuspend(suspendReason);
   }
 
+  // Fully stop the background song while Khidki is open (it plays the same
+  // track itself; the old 22% duck left an audible double-play echo).
+  // destroy() releases the hold and the gate restores prior state.
+  bgmGate.holdSuspend(suspendReason);
+  syncMuteBtn();
   resizeWeather();
   loadSong(songId, false);
   rafId = requestAnimationFrame(tick);

@@ -34,7 +34,8 @@ import { renderLogbook, type LogbookHandle } from './ui/logbook';
 import { renderRhymeClash, type RhymeClashHandle } from './ui/rhymeClash';
 import { renderAksharaCompanion, type AksharaCompanionHandle, type AksharaTab } from './ui/aksharaCompanion';
 import { renderAddaArcade, type AddaArcadeHandle, type AddaTab } from './ui/addaArcade';
-import { renderByokModal, getStoredApiKey, sarvamAuthHeaders } from './ui/byok';
+import { renderByokModal, getStoredApiKey, sarvamAuthHeaders, BYOK_CHANGED_EVENT } from './ui/byok';
+import { startPreload } from './game/preload';
 import { renderOpeningCutscene } from './ui/openingCutscene';
 import { renderColdOpen } from './ui/coldOpen';
 import { renderDiary, emptyDiaryData } from './ui/diary';
@@ -203,10 +204,16 @@ const hist = (npcName: string): DialogueHistoryEntry[] => {
 const litKeys = new Set<string>();
 
 // Check server mode honestly on load (zero credits spent)
+let healthSeq = 0;
 function refreshServerHealth(): void {
+  // BYOK save fires the changed event twice (clear, then set): only the
+  // latest request may write liveMode, so a stale no-key reply landing
+  // last cannot clobber the truth.
+  const seq = ++healthSeq;
   fetch('/api/turn', { headers: { ...sarvamAuthHeaders() } })
     .then((r) => r.json())
     .then((j) => {
+      if (seq !== healthSeq) return;
       liveMode = !!(j?.live ?? j?.mode === 'live');
       serverKeyAvailable = !!j?.hasServerKey;
       requireKeyMode = !!j?.requireKey;
@@ -216,10 +223,15 @@ function refreshServerHealth(): void {
       }
     })
     .catch(() => {
+      if (seq !== healthSeq) return;
       liveMode = false;
+      updateModePill();
     });
 }
 refreshServerHealth();
+// Key saved/removed anywhere (modal, other tab flow) → re-ask the server
+// with the new header state; liveMode is only ever what health reports.
+window.addEventListener(BYOK_CHANGED_EVENT, () => refreshServerHealth());
 
 function coachIndex(c: CoachId): number {
   return Math.max(0, COACHES.findIndex((k) => k.id === c));
@@ -367,6 +379,7 @@ function fallbackSpeechSynth(
   npcName?: string,
   langOverride?: ScriptLangCode,
 ): void {
+  if (!voicesOn) return; // Voices-off must never trigger speech synthesis.
   try {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const targetLang: ScriptLangCode = langOverride ?? route.lang;
@@ -411,12 +424,10 @@ function openByokGate(required: boolean, reason?: string, onReady?: () => void):
       modalOpen = false;
       if (started) syncPauseState();
       if (key) {
-        liveMode = true;
-        updateModePill();
+        // Honest: liveMode comes from /api/turn health with the new key
+        // header, never assumed from validation alone.
+        refreshServerHealth();
         toast('🔑 Sarvam API key verified! Live express unlocked.');
-        if (started && voicesOn && state) {
-          void warmAmbientVoices(state.coach, route.halt);
-        }
         onReady?.();
       }
     },
@@ -498,6 +509,12 @@ async function auditionVoiceLine(input: {
   speaker?: string;
   pace?: number;
   pitch?: number;
+  /**
+   * Default true: play the synthesized line here. Callers that play the
+   * returned audioUrl themselves (Coach Drama's panned player) pass
+   * false — otherwise the line sounds twice, overlapping (fix round 2).
+   */
+  play?: boolean;
 }): Promise<{ audioUrl?: string; speakerUsed?: string; latencyMs: number; source: string } | null> {
   const t0 = performance.now();
   try {
@@ -513,7 +530,7 @@ async function auditionVoiceLine(input: {
     });
     if (!res.ok) return null;
     const j = (await res.json()) as { audioUrl?: string; speakerUsed?: string; source?: string; cached?: boolean };
-    if (j.audioUrl) playAudio(j.audioUrl, 1);
+    if (j.audioUrl && input.play !== false) playAudio(j.audioUrl, 1);
     return {
       audioUrl: j.audioUrl,
       speakerUsed: j.speakerUsed,
@@ -634,12 +651,19 @@ function toggleCoachDrama(): void {
     host: stage,
     route,
     coach,
+    voicesEnabled: () => voicesOn,
     fetchAudioUrl: async (line) => {
+      // Voices-off: don't synthesize (or spend) for a line that must
+      // stay silent; the drama bar still shows the line as text.
+      if (!voicesOn) return {};
       const res = await auditionVoiceLine({
         text: line.native,
         lang: route.lang,
         npc: line.npc,
         coach,
+        // Drama plays the returned URL through its panned player;
+        // audition must not also play it here (double-play).
+        play: false,
       });
       return { audioUrl: res?.audioUrl, speakerUsed: res?.speakerUsed };
     },
@@ -735,6 +759,14 @@ function markSealedWordInApna(word: string): void {
   saveApnaState(route.id, apnaState);
 }
 
+function updateSoundBtn(): void {
+  const btn = document.getElementById('btn-sound');
+  if (!btn) return;
+  btn.textContent = soundOn ? '🔊 Sound' : '🔇 Sound';
+  btn.classList.toggle('is-on', soundOn);
+  btn.setAttribute('aria-pressed', String(soundOn));
+}
+
 function updateVoiceBtn(): void {
   const btn = document.getElementById('btn-voice');
   if (!btn) return;
@@ -749,7 +781,7 @@ async function speakForNpc(
   langOverride?: ScriptLangCode,
 ): Promise<void> {
   const clean = text.trim();
-  if (!clean) return;
+  if (!clean || !voicesOn) return;
 
   const requestedLang: ScriptLangCode = langOverride ?? route.lang;
   const transportLang = resolveBulbulTransportLang(requestedLang);
@@ -1119,6 +1151,7 @@ function openRhymeClash(npc?: NearestNpcInfo): void {
       return j;
     },
     onSpeak: (text) => speakForNpc(text, clash.npcName),
+    voicesEnabled: () => voicesOn,
     onWahWah: () => {
       if (!chorusPlayedForVerdict) {
         proximityVoices?.playChorus('cheer');
@@ -1252,8 +1285,10 @@ function openKhidkiWindow(): void {
     sessionId,
     onSpeak: (text, npcName, lang) => speakForNpc(text, npcName, lang),
     onOpenAkshara: (word, lang) => {
-      activeKhidki = null;
-      trainRadio?.duck(false);
+      // Keep the activeKhidki handle: openAksharaLab → closeActiveOverlays
+      // destroys it (releasing the bgmGate suspend hold + un-ducking the
+      // radio exactly once). Nulling the handle here leaked the suspend
+      // hold, so radio BGM never restored after Khidki → Akshara.
       openAksharaLab(word, lang, 'decoder');
     },
     onAwardXp: (xp, msg) => {
@@ -1426,7 +1461,9 @@ function act(action: GameAction): void {
 }
 
 function playAudio(url: string, rate = 1): void {
-  if (!url) return;
+  // All playAudio callers are voice lines (dialogue replies, audition,
+  // twin/voice-lab playback): Voices-off silences them too.
+  if (!url || !voicesOn) return;
   try {
     if (currentAudio) {
       currentAudio.pause();
@@ -1543,7 +1580,10 @@ function showDeparture(): void {
   if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
   destroyGame();
 
-  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;"><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
+  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:min(96vw,860px);"><button type="button" id="dep-voicemail-btn" title="Nani's voicemail — the 90-second Adhuri Baat intro. Optional, skippable anytime (Skip / Esc); the route board stays right here." style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#c93e16;color:#fff;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎙️ Nani's voicemail · 90s</button><button type="button" id="dep-relay-btn" title="Adhuri Baat — carry a sentence for someone" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">💌 Adhuri Baat</button><button type="button" id="dep-diary-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">📔 Diary</button><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
+  document.getElementById('dep-voicemail-btn')!.onclick = () => showColdOpenOverlay();
+  document.getElementById('dep-relay-btn')!.onclick = () => showRelay(0);
+  document.getElementById('dep-diary-btn')!.onclick = () => openDiaryOverlay('Swarna Vana Express · first journey');
   document.getElementById('dep-story-btn')!.onclick = () => showOpeningStory();
   document.getElementById('dep-key-btn')!.onclick = () => {
     openByokGate(requireKeyMode && !serverKeyAvailable && !getStoredApiKey());
@@ -1691,6 +1731,11 @@ function startGame(): void {
   updateModePill();
   updateSkillsBtn();
   updateVoiceBtn();
+  // Glyph mirrors the persisted soundscape mute, not a fresh false:
+  // Soundscape's constructor restores sve_soundscape_muted_v1.
+  if (!sound) sound = new Soundscape();
+  soundOn = !sound.muted;
+  updateSoundBtn();
 
   // Direct spatial proximity voices + zero-shanti multilingual bogie chatter bed + 6-station FM Radio
   const syncRadioBtn = () => {
@@ -1820,22 +1865,20 @@ function startGame(): void {
     (e.currentTarget as HTMLButtonElement).classList.toggle('is-on', debugOn);
   };
 
-  document.getElementById('btn-sound')!.onclick = (e) => {
+  document.getElementById('btn-sound')!.onclick = () => {
     if (!sound) sound = new Soundscape();
-    soundOn = !soundOn;
-    const btn = e.currentTarget as HTMLButtonElement;
+    // Persisted-on but not yet running (fresh load): first click starts
+    // the bed the glyph already promises, instead of toggling it off.
+    if (!(soundOn && !sound.isRunning)) soundOn = !soundOn;
     if (soundOn) {
       sound.setMuted(false);
       sound.start();
       sound.setCoach(state.coach);
-      btn.textContent = '🔊 Sound';
-      btn.classList.add('is-on');
     } else {
       sound.setMuted(true);
       sound.stop();
-      btn.textContent = '🔇 Sound';
-      btn.classList.remove('is-on');
     }
+    updateSoundBtn();
   };
 
   document.getElementById('btn-voice')!.onclick = () => {
@@ -1851,6 +1894,8 @@ function startGame(): void {
     } else {
       proximityVoices?.setEnabled(false);
       chatterBed?.setEnabled(false);
+      try { window.speechSynthesis?.cancel(); } catch { /* no synth */ }
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
     }
   };
 
@@ -2019,18 +2064,7 @@ function startGame(): void {
   const adhuriBtn = document.getElementById('btn-adhuri');
   if (adhuriBtn) adhuriBtn.onclick = () => showRelay(0);
   const diaryBtn = document.getElementById('btn-diary');
-  if (diaryBtn) diaryBtn.onclick = () => {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const data = emptyDiaryData(`${route.trainName} · ${route.language}`);
-    try {
-      const raw = localStorage.getItem('adhuri-diary-first-proof');
-      if (raw) { const e = JSON.parse(raw); data.firstProof = { id: e.phraseId, sentence: e.native, roman: e.phonetic, gist: e.gloss, language: e.language, lang: 'mr-IN' as never, withWhom: 'the chai wallah', headline: e.stamp }; }
-      const led = localStorage.getItem('adhuri-relay-ledger');
-      if (led) data.ledger = JSON.parse(led);
-    } catch { /* private mode */ }
-    renderDiary(host, data, { onClose: () => host.remove() });
-  };
+  if (diaryBtn) diaryBtn.onclick = () => openDiaryOverlay(`${route.trainName} · ${route.language}`);
 }
 
 function updateLens(npc: NearestNpcInfo | null): void {
@@ -2922,7 +2956,13 @@ function showRelay(index: number): void {
   });
 }
 
-// Boot: Adhuri Baat cold open — 90s complete mini-arc, zero-key, key post-aha.
+// ── Homepage onboarding (Adhuri Baat cold open) ─────────────────────────
+// Aditya's verdict (27 Dec): the original intro film + homepage/landing
+// (moving train, route/train selection) are the FIRST screen again. The
+// ~6-page onboarding (Nani's voicemail → Ajji carry) lives ON/through the
+// homepage as an overlay: launched from the homepage, always skippable
+// (Skip button + Esc), and the route board stays mounted underneath —
+// skipping returns straight to choosing a train, nothing is blocked.
 let coldOpenCleanup: (() => void) | null = null;
 function boardRoute(routeId: string, nativeTongue: string): void {
   route = routeById(routeId) ?? ROUTES[0];
@@ -2932,30 +2972,41 @@ function boardRoute(routeId: string, nativeTongue: string): void {
   initApnaStateForRoute(route.id);
   startGame();
 }
-function showColdOpen(): void {
-  started = false; dialogueOpen = false; skillsOpen = false; modalOpen = false;
-  destroyGame();
-  if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
+function openDiaryOverlay(label: string): void {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const data = emptyDiaryData(label);
+  try {
+    const raw = localStorage.getItem('adhuri-diary-first-proof');
+    if (raw) { const e = JSON.parse(raw); data.firstProof = { id: e.phraseId, sentence: e.native, roman: e.phonetic, gist: e.gloss, language: e.language, lang: 'mr-IN' as never, withWhom: 'the chai wallah', headline: e.stamp }; }
+    const led = localStorage.getItem('adhuri-relay-ledger');
+    if (led) data.ledger = JSON.parse(led);
+  } catch { /* private mode */ }
+  renderDiary(host, data, { onClose: () => host.remove() });
+}
+function showColdOpenOverlay(): void {
   coldOpenCleanup?.();
-  coldOpenCleanup = renderColdOpen(app, {
+  const host = document.createElement('div');
+  host.id = 'cold-open-overlay';
+  host.style.cssText = 'position:fixed;inset:0;z-index:110;overflow:auto';
+  document.body.appendChild(host);
+  const close = (): void => { coldOpenCleanup?.(); coldOpenCleanup = null; host.remove(); };
+  coldOpenCleanup = renderColdOpen(host, {
     route: routeById('marathi-deccan-queen')!,
     serverKeyAvailable: () => serverKeyAvailable,
+    // Skip / Esc → back to the homepage exactly as it was (route select live).
+    onSkip: () => {
+      close();
+      document.getElementById('dep-voicemail-btn')?.focus({ preventScroll: true });
+    },
     onOpenDiary: (entry) => {
-      const host = document.createElement('div');
-      document.body.appendChild(host);
-      const data = emptyDiaryData('Swarna Vana Express · first journey');
       if (entry) {
         try { localStorage.setItem('adhuri-diary-first-proof', JSON.stringify(entry)); } catch { /* private mode */ }
-        data.firstProof = {
-          id: entry.phraseId, sentence: entry.native, roman: entry.phonetic,
-          gist: entry.gloss, language: entry.language, lang: 'mr-IN' as never,
-          withWhom: 'the chai wallah', headline: entry.stamp,
-        };
       }
-      renderDiary(host, data, { onClose: () => host.remove() });
+      openDiaryOverlay('Swarna Vana Express · first journey');
     },
     onDone: (r) => {
-      coldOpenCleanup = null;
+      close();
       if (r.diaryEntry) {
         try { localStorage.setItem('adhuri-diary-first-proof', JSON.stringify(r.diaryEntry)); } catch { /* private mode */ }
       }
@@ -2964,4 +3015,11 @@ function showColdOpen(): void {
     },
   });
 }
-showColdOpen();
+
+// Boot with Aditya's original first screen: the cinematic intro film,
+// then the homepage/landing (moving train + route/train selection).
+// Onboarding is one tap from the homepage and skippable — never a wall.
+// Static import so Vite bundles the preload module (the old ignored
+// variable dynamic import 404'd in production and preload never ran).
+try { startPreload(); } catch { /* preload is an optimisation, never a gate */ }
+showOpeningStory();

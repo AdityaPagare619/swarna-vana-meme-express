@@ -109,6 +109,26 @@ export interface TwinModalOptions {
 
 export type WordMasteryStage = 'seen' | 'tried' | 'spoken' | 'owned';
 
+/**
+ * Honest dialogue live badge (27 Dec 2026): the `liveMode` prop can be
+ * stale or blindly set true after key entry while the server still runs
+ * mock. The latest NPC reply's actual `source` wins: a mock/seed reply
+ * shows Mock even if the prop claims live, and a live reply shows Live
+ * even if the prop lagged. No sourced reply yet → trust the prop.
+ */
+export function dialogueLiveBadge(
+  liveModeProp: boolean | undefined,
+  history: ReadonlyArray<Pick<DialogueHistoryEntry, 'role' | 'source'>>,
+): { live: boolean; label: string; title: string } {
+  const lastNpc = [...history].reverse().find((h) => h.role === 'npc' && h.source);
+  const live = lastNpc
+    ? lastNpc.source === 'live' || lastNpc.source === 'cache'
+    : !!liveModeProp;
+  return live
+    ? { live, label: '● Live Sarvam', title: 'Live Sarvam AI conversation — replies and voice run on your key' }
+    : { live, label: 'Mock Rehearsal (₹0)', title: 'Scripted rehearsal — add your Sarvam key (bottom-left pill) for live replies and voice' };
+}
+
 export interface RepairNotice {
   npcLine: string;
   npcPhonetic?: string;
@@ -808,10 +828,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
         <div class="sve-head-side">
           ${onOpenVoiceLab ? `<button type="button" class="sve-btn sve-btn-sm sve-vlab-head-btn" data-sve-voice-lab title="Swap Bulbul v4 Flash voice styles live">🎛 Voice</button>` : ''}
           ${onSwitchToGame ? `<button type="button" class="sve-play-game-btn" data-sve-switch-game>🎮 Play Game</button>` : ''}
-          <span class="sve-live-badge${liveMode ? ' sve-live-badge--live' : ''}"
-                title="${liveMode ? 'Live Sarvam AI conversation' : 'Keyless mock rehearsal (₹0 spent)'}">
-            ${liveMode ? '● Live Sarvam' : 'Mock Rehearsal (₹0)'}
-          </span>
+          ${(() => { const b = dialogueLiveBadge(liveMode, history); return `<span class="sve-live-badge${b.live ? ' sve-live-badge--live' : ''}" title="${esc(b.title)}">${esc(b.label)}</span>`; })()}
           <button type="button" class="sve-close" data-sve-close aria-label="Close conversation">✕</button>
         </div>
       </div>
@@ -881,11 +898,12 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                       : `<div lang="auto">${esc(h.text)}</div>`
                   }
                   ${
-                    (h.audioUrl || h.slowAudioUrl || (h.detectedMix && h.detectedMix.length) || h.speakerUsed || (h.reviewWords && h.reviewWords.length) || h.transcribeProduct)
+                    (h.audioUrl || h.slowAudioUrl || (h.detectedMix && h.detectedMix.length) || h.speakerUsed || h.source || (h.reviewWords && h.reviewWords.length) || h.transcribeProduct)
                       ? `<div class="sve-audio-row">
                           ${h.audioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="1">▶ Listen</button>` : ''}
                           ${h.audioUrl || h.slowAudioUrl ? `<button type="button" class="sve-btn sve-btn-sm" data-sve-audio="${idx}" data-rate="0.72" data-slow="${h.slowAudioUrl ? '1' : '0'}">🐢 Slow 0.7×</button>` : ''}
                           ${h.speakerUsed ? `<span class="sve-mix-badge sve-sarvam-chip">🔊 ${esc(h.speakerUsed)}</span>` : ''}
+                          ${h.source ? `<span class="sve-mix-badge" title="Reply source">${h.source === 'live' || h.source === 'cache' ? '● live' : 'mock'}</span>` : ''}
                           ${h.reviewWords?.length ? `<span class="sve-mix-badge sve-embed-chip" title="Recalled via Sarvam EmbeddingGemma-2">🧠 EmbedGemma: ${esc(h.reviewWords.slice(0, 2).join(', '))}</span>` : ''}
                           ${h.detectedMix?.length ? `<span class="sve-mix-badge">Mix: ${esc(h.detectedMix.join(' + '))}</span>` : ''}
                         </div>`
