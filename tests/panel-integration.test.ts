@@ -97,7 +97,7 @@ describe('key tabs and buttons exist', () => {
   });
 });
 
-describe('sliced UI assets: refs resolve, count is 44', () => {
+describe('sliced UI assets: refs resolve, count is 45 (44 sliced + crow sprite)', () => {
   it('every /images/ui/ reference exists on disk', () => {
     const refs = new Set<string>();
     const walk = (dir: string): void => {
@@ -112,7 +112,7 @@ describe('sliced UI assets: refs resolve, count is 44', () => {
     walk('src');
     expect(refs.size).toBeGreaterThan(10);
     for (const r of refs) expect(existsSync(join(root, 'public', r)), r).toBe(true);
-    expect(readdirSync(join(root, 'public/images/ui')).filter((f) => f.endsWith('.webp'))).toHaveLength(44);
+    expect(readdirSync(join(root, 'public/images/ui')).filter((f) => f.endsWith('.webp'))).toHaveLength(45);
   });
 });
 

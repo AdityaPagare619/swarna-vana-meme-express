@@ -769,35 +769,78 @@ export interface VisibleCrow {
   x: number; y: number; scale: number; flap: number; dir: 1 | -1; side: 'north' | 'south';
 }
 
-/** Screen-space safe bands: below objective pill (top ~44px), above dock/status/phrase overlays (bottom ~52px). */
-export function crowSafeBands(vpH: number): { northY: number; southY: number } {
-  const inset = Math.max(52, Math.min(76, vpH * 0.16));
-  return { northY: inset, southY: Math.max(inset + 60, vpH - inset) };
+/** Generated crow sprite (Aditya green-screen sheet, chroma-keyed). Lazy: first draw loads it, never preloaded. */
+export const CROW_SPRITE_SRC = '/images/ui/crow.webp';
+export const CROW_ASPECT = 320 / 290; // h/w of trimmed sprite
+let crowSprite: HTMLImageElement | null = null;
+let crowSpriteReady = false;
+function loadCrowSprite(): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (!crowSprite) {
+    crowSprite = new Image();
+    crowSprite.decoding = 'async';
+    crowSprite.onload = () => { crowSpriteReady = true; };
+    crowSprite.src = CROW_SPRITE_SRC;
+  }
+  return crowSpriteReady ? crowSprite : null;
+}
+/** Display width for a crow at scale 1; height follows sprite aspect. */
+export const crowWidth = (scale: number): number => 40 * scale;
+export const crowHeight = (scale: number): number => crowWidth(scale) * CROW_ASPECT;
+
+export interface CrowBand { top: number; bottom: number; centerY: number }
+export interface CoachScreenRect { top: number; bottom: number }
+
+/**
+ * Strictly-outside-coach bands, screen-space: north = sky between HUD
+ * (objective pill ~44px) and coach roofline; south = grass between coach
+ * bottom and dock/phrase overlays (~52px). A band with no room for the
+ * sprite (close zoom / short viewport) is null — crows never fly over
+ * berths, bubbles or pills to stay visible.
+ */
+export function crowSafeBands(
+  vpH: number, coach?: CoachScreenRect,
+): { north: CrowBand | null; south: CrowBand | null } {
+  const hudBottom = 46;
+  const dockTop = vpH - 56;
+  const coachTop = coach ? coach.top : vpH * 0.16;
+  const coachBottom = coach ? coach.bottom : vpH * 0.84;
+  const band = (top: number, bottom: number): CrowBand | null =>
+    bottom - top >= 26 ? { top, bottom, centerY: (top + bottom) / 2 } : null;
+  return {
+    north: band(hudBottom, Math.min(coachTop - 4, dockTop)),
+    south: band(Math.max(coachBottom + 4, hudBottom), dockTop),
+  };
 }
 
 /**
- * Crows pacing the moving train, SCREEN-space. World-space placement failed
- * in browser: zoom/camera pushed north strip under HUD and south strip
- * behind dock/phrase box or offscreen on short viewports. Slots are
- * constructed inside the viewport, so >=6 crows (~48px) are always fully
- * visible, drifting/flapping against train scroll.
+ * Crows pacing the moving train, SCREEN-space, continuous travel: each crow
+ * crosses the full width and wraps (north flies right, south flies left),
+ * so motion is unmistakable within 4s. Scale shrinks to fit its band height.
  */
 export function screenCrowPositions(
-  vpW: number, vpH: number, trainScroll: number, t: number,
+  vpW: number, vpH: number, trainScroll: number, t: number, coach?: CoachScreenRect,
 ): VisibleCrow[] {
-  const { northY, southY } = crowSafeBands(vpH);
+  const bands = crowSafeBands(vpH, coach);
   const perSide = Math.max(3, Math.min(6, Math.floor(vpW / 400)));
-  const scale = vpW < 520 ? 1.18 : 1.45; // ~40-49px wingspan
+  const baseScale = vpW < 520 ? 1.05 : 1.3; // ~42-52px wide sprite
   const crows: VisibleCrow[] = [];
-  for (const [side, yBase, dir] of [['north', northY, 1], ['south', southY, -1]] as const) {
+  for (const [side, dir] of [['north', 1], ['south', -1]] as const) {
+    const b = bands[side];
+    if (!b) continue;
+    const bandH = b.bottom - b.top;
     for (let i = 0; i < perSide; i++) {
-      const slot = (i + 0.5) / perSide;
-      const drift = Math.sin(t * 0.9 + i * 2.1 + (side === 'south' ? 1.7 : 0)) * 34
-        + Math.sin(trainScroll * 0.004 + i) * 10;
+      const scale = Math.min(baseScale * (0.9 + (i % 3) * 0.1), (bandH - 6) / crowHeight(1));
+      const w = crowWidth(scale);
+      const span = vpW + w * 2;
+      const speed = (side === 'north' ? 68 : 58) + (i % 3) * 9; // px/s, visible in 4s
+      const raw = (i / perSide) * span + dir * (t * speed + trainScroll * 0.02) + i * 37;
+      const x = (((raw % span) + span) % span) - w;
+      const bobAmp = Math.max(0, Math.min(5, (bandH - crowHeight(scale)) / 2 - 1));
       crows.push({
-        x: Math.max(40, Math.min(vpW - 40, slot * vpW + drift)),
-        y: yBase + Math.sin(t * 1.6 + i * 1.9) * 6,
-        scale: scale * (0.92 + (i % 3) * 0.09),
+        x,
+        y: b.centerY + Math.sin(t * 2.2 + i * 1.9 + (side === 'south' ? 1.7 : 0)) * bobAmp,
+        scale,
         flap: Math.sin(t * 10 + i * 1.35 + (side === 'south' ? 2 : 0)),
         dir: dir as 1 | -1,
         side,
@@ -807,58 +850,42 @@ export function screenCrowPositions(
   return crows;
 }
 
-/** One unmistakable crow: FILLED broad wings, stout body, head+beak, wedge fan tail. Not a bat arc. */
+/**
+ * One crow = generated sprite, flap faked by scaleY squash + rotation bob,
+ * flipped to flight direction (sprite faces right). While the lazy sprite
+ * loads (or if it fails) nothing is drawn — no code silhouette.
+ */
 export function drawCrow(
   ctx: CanvasRenderingContext2D, x: number, y: number,
   scale: number, flap: number, dir: 1 | -1, alpha = 1,
 ): void {
-  const sz = 17 * scale; // half wingspan
-  const wingY = flap * 7 * scale;
+  const img = loadCrowSprite();
+  if (!img) return;
+  const w = crowWidth(scale);
+  const h = crowHeight(scale);
   ctx.save();
   ctx.globalAlpha = alpha;
-  // Pale halo for contrast on grass/sky/coach alike
-  ctx.strokeStyle = 'rgba(255,246,220,0.55)';
-  ctx.lineWidth = 7 * scale; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(x - sz, y + wingY); ctx.lineTo(x + sz, y + wingY); ctx.stroke();
-  ctx.fillStyle = '#17120e'; ctx.strokeStyle = '#17120e';
-  for (const tip of [-1, 1] as const) {
-    ctx.beginPath();
-    ctx.moveTo(x, y - 2 * scale);
-    ctx.quadraticCurveTo(x + tip * sz * 0.55, y - 7 * scale - wingY * 0.4, x + tip * sz, y + wingY);
-    ctx.quadraticCurveTo(x + tip * sz * 0.6, y + 4 * scale + wingY * 0.3, x, y + 3 * scale);
-    ctx.closePath(); ctx.fill();
-    // fingered primaries
-    ctx.lineWidth = 2 * scale; ctx.beginPath();
-    for (const f of [-0.18, 0.05, 0.28]) {
-      ctx.moveTo(x + tip * sz * 0.96, y + wingY);
-      ctx.lineTo(x + tip * sz * 1.18, y + wingY + f * sz);
-    }
-    ctx.stroke();
-  }
-  ctx.beginPath(); ctx.ellipse(x, y + scale, sz * 0.5, sz * 0.27, dir * 0.1, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(x + dir * sz * 0.55, y - 2 * scale, sz * 0.22, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(x + dir * sz * 0.72, y - 2.5 * scale);
-  ctx.lineTo(x + dir * sz * 1.02, y - 0.6 * scale);
-  ctx.lineTo(x + dir * sz * 0.7, y + 0.6 * scale);
-  ctx.closePath(); ctx.fill();
-  // Wedge fan tail
-  ctx.beginPath();
-  ctx.moveTo(x - dir * sz * 0.38, y);
-  ctx.lineTo(x - dir * sz * 1.08, y - sz * 0.34);
-  ctx.lineTo(x - dir * sz * 1.14, y + sz * 0.1);
-  ctx.lineTo(x - dir * sz * 1.02, y + sz * 0.46);
-  ctx.closePath(); ctx.fill();
+  ctx.translate(x, y);
+  ctx.rotate(dir * flap * 0.07 + Math.sin(flap * Math.PI) * 0.03); // rotation bob
+  ctx.scale(dir, 0.78 + 0.22 * Math.abs(flap)); // flap squash
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
   ctx.restore();
 }
 
 export function drawScreenCrows(
   ctx: CanvasRenderingContext2D,
   vpW: number, vpH: number, trainScroll: number, t: number, haltActive: boolean,
+  camera?: { y: number; zoom: number },
 ): void {
   if (haltActive) return; // pacing crows belong to the moving train
-  for (const crow of screenCrowPositions(vpW, vpH, trainScroll, t)) {
-    drawCrow(ctx, crow.x + 14, crow.y + 16, crow.scale * 0.9, crow.flap, crow.dir, 0.14);
+  // Coach roofline/bottom in screen space from world walls + camera.
+  const coach: CoachScreenRect | undefined = camera
+    ? {
+        top: vpH / 2 + (WORLD.northWallTop - camera.y) * camera.zoom,
+        bottom: vpH / 2 + (WORLD.southWallBottom - camera.y) * camera.zoom,
+      }
+    : undefined;
+  for (const crow of screenCrowPositions(vpW, vpH, trainScroll, t, coach)) {
     drawCrow(ctx, crow.x, crow.y, crow.scale, crow.flap, crow.dir, 0.97);
   }
 }

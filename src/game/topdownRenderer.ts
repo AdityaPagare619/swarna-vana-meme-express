@@ -279,7 +279,7 @@ export class TrainRenderer {
     ctx.restore();
 
     // Screen-space crows in HUD-safe sky/grass bands — always visible.
-    drawScreenCrows(ctx, vpW, vpH, trainScroll, t, haltActive);
+    drawScreenCrows(ctx, vpW, vpH, trainScroll, t, haltActive, camera);
 
     // Subtle warm paper-grain storybook glaze
     if (this.patterns.paperGrain) {

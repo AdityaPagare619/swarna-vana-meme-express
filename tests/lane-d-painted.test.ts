@@ -101,7 +101,9 @@ describe('coach entry card helper', () => {
 describe('interior polish is geometry, never a static coach image', () => {
   it('atmosphere references no painted image as a background', () => {
     expect(atmosphere).not.toContain('/images/painted');
-    expect(atmosphere).not.toContain('drawImage');
+    // Only drawImage allowed: the lazy crow sprite (never a coach background)
+    expect(atmosphere.match(/drawImage/g)).toHaveLength(1);
+    expect(atmosphere).toContain("'/images/ui/crow.webp'");
   });
 
   it('exports floor-layer polish: carpet motif, brass lamps, pantry props', () => {
