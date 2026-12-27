@@ -5,9 +5,9 @@
  */
 import { reactionForEvent, vanuSpriteUrl, type VanuEvent, type VanuExpression } from '../ui/vanu';
 
-export const VANU_CANVAS_SIZE = 96; // world px; ~80-100 visible at game zoom
-export const VANU_OFFSET_X = 34;
-export const VANU_OFFSET_Y = -172; // centre above Amit's head (top ≈ y-125), never over his face
+export const VANU_CANVAS_SIZE = 72; // world px; ~90 visible at fit zoom (was ~120, oversized)
+export const VANU_OFFSET_X = 14; // centred above Amit's head, slight right float
+export const VANU_OFFSET_Y = -164; // centre above Amit's head (top ≈ y-125), never over his face
 
 let expression: VanuExpression = 'idle';
 let revertAt = 0;

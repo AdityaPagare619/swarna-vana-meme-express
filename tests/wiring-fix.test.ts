@@ -27,7 +27,7 @@ describe('Word Powers wiring (browser-verification regression)', () => {
   });
   it('ONE Vanu: asset sprite on canvas, no DOM duplicate, no bot head', () => {
     expect(bol).not.toContain('mountVanu(');
-    expect(read('src/game/vanuCanvas.ts')).toContain('VANU_CANVAS_SIZE = 96');
+    expect(read('src/game/vanuCanvas.ts')).toContain('VANU_CANVAS_SIZE = 72');
     expect(read('src/game/crowdArt.ts')).not.toContain('drawSarviCompanion');
   });
   it('status pill shares capped truth with bottom bar', () => {

@@ -24,16 +24,28 @@ describe('ONE Vanu — Aditya asset above Amit (screenshot regression)', () => {
 
   it('renderer draws the asset sprite above Amit, following him', () => {
     const renderer = read('src/game/topdownRenderer.ts');
-    expect(renderer).toContain('drawVanuCompanion(ctx, p.x, p.y - bob, t)');
+    expect(renderer).toContain('drawVanuCompanion(ctx, player.x, player.y - vanuBob, t)');
     expect(vanuSpriteUrl('idle')).toBe('/images/vanu/vanu-idle.png');
     for (const expr of ['idle', 'listening', 'speaking', 'celebrate', 'sad'] as const) {
       expect(existsSync(new URL(`../public${vanuSpriteUrl(expr)}`, import.meta.url))).toBe(true);
     }
   });
 
-  it('size 80-100px and never over Amit face (head top ≈ y-125)', () => {
-    expect(VANU_CANVAS_SIZE).toBeGreaterThanOrEqual(80);
-    expect(VANU_CANVAS_SIZE).toBeLessThanOrEqual(100);
+  it('topmost overlay pass: Vanu+bubble after world/NPCs/walls, never occluded', () => {
+    const renderer = read('src/game/topdownRenderer.ts');
+    const vanuAt = renderer.indexOf('drawVanuCompanion(ctx, player.x');
+    expect(vanuAt).toBeGreaterThan(renderer.indexOf('this.drawYSortedScene'));
+    expect(vanuAt).toBeGreaterThan(renderer.indexOf('this.drawCutawayWalls'));
+    expect(vanuAt).toBeGreaterThan(renderer.indexOf('this.drawProximityBubbles'));
+    expect(vanuAt).toBeLessThan(renderer.indexOf('this.drawSarviHintBubble(player, vanuHint'));
+    // not inside Y-sorted drawPlayer anymore
+    const drawPlayer = renderer.slice(renderer.indexOf('private drawPlayer'), renderer.indexOf('private drawCutawayWalls'));
+    expect(drawPlayer).not.toContain('drawVanuCompanion(');
+  });
+
+  it('size ~72 world px (~90 on screen) centred above Amit, never over face', () => {
+    expect(VANU_CANVAS_SIZE).toBeGreaterThanOrEqual(68);
+    expect(VANU_CANVAS_SIZE).toBeLessThanOrEqual(76);
     expect(VANU_OFFSET_Y + VANU_CANVAS_SIZE / 2).toBeLessThanOrEqual(-120);
     const a = vanuAnchor(500, 400, 0);
     expect(a.y).toBeLessThan(400 - 120);

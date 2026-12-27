@@ -237,7 +237,10 @@ export class TrainRenderer {
     // 11. Smart zero-ghost proximity speech bubbles (clamped below #objective-pill & edges)
     const npcBubbleRect = this.drawProximityBubbles(player, npcs, hawker, t, hawkerLine, hawkerGloss, camera, vpW, vpH);
 
-    // 11b. Single compact floating Sarvi next-step speech pill (suppressed in X-Ray mode)
+    // 11b. TOPMOST overlay: Vanu + her bubble, after world/NPCs/walls/bubbles —
+    // never occluded by berth/NPC artwork near top berths.
+    const vanuBob = player.speedMag > 6 ? Math.abs(Math.sin(player.walkPhase * Math.PI)) * 4.5 : Math.sin(t * 2.5) * 1.1;
+    drawVanuCompanion(ctx, player.x, player.y - vanuBob, t);
     const vanuHint = sarviHint ?? currentVanuHint();
     if (vanuHint && !xRayMode) {
       this.drawSarviHintBubble(player, vanuHint, t, camera, vpW, vpH, npcBubbleRect);
@@ -1319,9 +1322,8 @@ export class TrainRenderer {
     if (p.flipX) ctx.scale(-1, 1);
     ctx.drawImage(img, -56, -125, 112, 132);
     ctx.restore();
-
-    // Vanu (Aditya's asset) floats above Amit's head — the one companion.
-    drawVanuCompanion(ctx, p.x, p.y - bob, t);
+    // Vanu is NOT drawn here: Y-sorted scene + walls/berths painted over her.
+    // She renders in the topmost overlay pass (11b) with her hint bubble.
   }
 
   private drawCutawayWalls(geom: WorldGeometry, haltActive: boolean): void {
@@ -1792,9 +1794,9 @@ export class TrainRenderer {
     const clampY = (y: number) => Math.max(minTop, Math.min(maxBottom - bh, y));
 
     const candidates: Array<{ x: number; y: number; side: 'right' | 'left' | 'top' }> = [
-      { x: sarviX + 20, y: sarviY - bh / 2 - 4, side: 'right' },
+      { x: sarviX + 44, y: sarviY - bh / 2 - 4, side: 'right' }, // clear of Vanu sprite
       { x: player.x - 86 - bw, y: sarviY - bh / 2 - 4, side: 'left' }, // clear of Vanu sprite
-      { x: clampX(sarviX - bw / 2), y: sarviY - 26 - bh, side: 'top' },
+      { x: clampX(sarviX - bw / 2), y: sarviY - 44 - bh, side: 'top' },
     ];
     if (avoidRect) {
       candidates.push({ x: clampX(sarviX - bw / 2), y: avoidRect.y1 + 8, side: 'top' });
@@ -1813,7 +1815,7 @@ export class TrainRenderer {
       break;
     }
     const bx = chosen ? chosen.x : clampX(sarviX - bw / 2);
-    const by = chosen ? chosen.y : clampY(sarviY - 26 - bh);
+    const by = chosen ? chosen.y : clampY(sarviY - 44 - bh);
     const side = chosen ? chosen.side : 'top';
 
     // Subtle warm drop shadow
