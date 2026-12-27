@@ -733,7 +733,7 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-p-stamp{border:2px dashed var(--sve-p-line);border-radius:9px;padding:7px 5px 5px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--sve-p-muted);background:#ffffff66}
 .sve-p-stamp-mark{font-family:var(--sve-p-display);font-weight:900;font-size:1.1rem;line-height:1}
 .sve-p-stamp-label{font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.2}
-.sve-p-stamp--punched{border:2px solid var(--sve-p-vermilion);color:var(--sve-p-vermilion);background:#c8431f14;transform:rotate(-2deg)}
+.sve-p-stamp--punched{border:2px solid var(--sve-p-vermilion);color:var(--sve-p-vermilion);background:linear-gradient(rgba(253,248,236,.8),rgba(253,248,236,.8)),url("/images/ui/seal-ticket-bell.webp") center/46px auto no-repeat,#c8431f14;transform:rotate(-2deg)}
 .sve-p-stamp--spring{animation:sve-p-stamp-spring .55s cubic-bezier(.2,1.6,.35,1) both;animation-delay:calc(var(--sve-p-i,0)*.14s)}
 @keyframes sve-p-stamp-spring{0%{transform:scale(2.1) rotate(6deg);opacity:0}55%{transform:scale(.92) rotate(-3deg);opacity:1}78%{transform:scale(1.05) rotate(-1.4deg)}100%{transform:scale(1) rotate(-2deg)}}
 .sve-p-objective{margin:8px 0 0;font-size:.74rem;font-weight:700;line-height:1.35;color:var(--sve-p-slate);background:#d9a4411f;border:1px solid var(--sve-p-brass-bright);border-radius:8px;padding:5px 9px}
@@ -751,7 +751,9 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-p-ticket--compact{width:min(338px,calc(100vw - 24px));padding:10px 13px 11px;border-radius:11px;max-height:min(228px,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .sve-p-ticket--compact::before,.sve-p-ticket--compact::after{width:15px;height:15px;background:#122334}
 .sve-p-ticket--compact::before{left:-8px}.sve-p-ticket--compact::after{right:-8px}
-.sve-p-ticket--compact .sve-p-ticket-route{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sve-p-ticket--compact{border:2px solid #c9973f;box-shadow:0 14px 32px rgba(0,0,0,.42),inset 0 0 0 1px rgba(247,220,154,.85),inset 0 0 0 4px rgba(201,151,63,.14)}
+.sve-p-ticket--compact .sve-p-ticket-route{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.sve-p-objective{overflow-wrap:anywhere}
 
 @media(max-width:1120px){
   .sve-jx-routes{grid-template-columns:repeat(3,minmax(0,1fr))}

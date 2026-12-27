@@ -5,6 +5,7 @@
 // the truth (live / scripted-mock / offline), never claim live by default
 // (27 Dec 2026: test deploy ran mock while the pill said "Sarvam Live").
 
+import './styles/hud.css';
 import { BYOK_CHANGED_EVENT, getStoredApiKey, renderByokModal, sarvamAuthHeaders } from './byok';
 
 export type SarvamProductTag =
@@ -236,11 +237,8 @@ export function deriveLiveStatus(input: {
   return { kind: 'scripted', label: 'Scripted (mock) · add key for live voices', offerKey: true };
 }
 
-const STATUS_DOT: Record<LiveStatusKind, string> = {
-  checking: '#c2b290', live: '#38e08a', 'live-host': '#38e08a', 'live-byok': '#38e08a',
-  capped: '#f5a623', 'live-error': '#f5a623',
-  'key-mock': '#f5a623', scripted: '#c2b290', offline: '#f87171',
-};
+/* Dot/border colours per kind live in styles/hud.css, keyed by
+   [data-kind] so live vs capped vs scripted reads at a glance. */
 
 let statusBarMounted = false;
 
@@ -255,15 +253,7 @@ export function mountLiveStatusBar(host?: HTMLElement): void {
   bar.id = 'sve-live-status';
   bar.setAttribute('role', 'status');
   bar.setAttribute('aria-live', 'polite');
-  bar.style.cssText = [
-    'position:fixed', 'left:12px', 'bottom:calc(12px + env(safe-area-inset-bottom, 0px))',
-    'z-index:90', 'display:flex', 'align-items:center', 'gap:8px',
-    'padding:6px 8px 6px 12px', 'border-radius:999px',
-    'background:rgba(16,28,48,0.92)', 'color:#fce8a8',
-    'border:1.5px solid rgba(242,184,75,0.85)',
-    'font:700 0.72rem/1.2 system-ui,sans-serif',
-    'box-shadow:0 6px 20px rgba(0,0,0,0.4)', 'max-width:min(94vw,520px)',
-  ].join(';');
+  // All presentation in styles/hud.css (#sve-live-status[data-kind=…]).
   parent.appendChild(bar);
 
   let health: { live: boolean; liveVia?: string | null; capped?: boolean } | null | undefined;
@@ -279,12 +269,13 @@ export function mountLiveStatusBar(host?: HTMLElement): void {
       lastSource: events[0]?.source,
       timedOut,
     });
+    bar.dataset.kind = st.kind;
     bar.innerHTML = `
-      <span aria-hidden="true" style="width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:${STATUS_DOT[st.kind]};${st.kind === 'live' ? 'box-shadow:0 0 0 3px rgba(56,224,138,0.25);' : ''}"></span>
-      <span>${esc(st.label)}</span>
+      <span class="sve-status-dot" aria-hidden="true"></span>
+      <span class="sve-status-label">${esc(st.label)}</span>
       ${st.offerKey
-        ? '<button type="button" data-sve-status-key style="appearance:none;border:1.5px solid #f2b84b;background:#c93e16;color:#fff;font-weight:800;font-size:0.72rem;padding:4px 10px;border-radius:999px;cursor:pointer;">🔑 Add Sarvam key</button>'
-        : '<button type="button" data-sve-status-key aria-label="Manage Sarvam API key" title="Manage Sarvam API key" style="appearance:none;border:1px solid rgba(242,184,75,0.6);background:transparent;color:#fce8a8;font-size:0.72rem;padding:3px 8px;border-radius:999px;cursor:pointer;">🔑</button>'}
+        ? '<button type="button" class="sve-status-key" data-sve-status-key>🔑 Add Sarvam key</button>'
+        : '<button type="button" class="sve-status-key sve-status-key--icon" data-sve-status-key aria-label="Manage Sarvam API key" title="Manage Sarvam API key">🔑</button>'}
     `;
     bar.querySelector('[data-sve-status-key]')?.addEventListener('click', openKeyPrompt);
   };

@@ -1,10 +1,11 @@
 // BOL integration: Vanu + word-power gates + Conductor + rings + Future Amit + Nani call.
 // Geometry stays in the coach renderer; paintings only in story surfaces.
-import type { VanuEvent } from './vanu';
+import { vanuSpriteUrl, type VanuEvent } from './vanu';
+import './styles/wordpowers.css';
 import { reactVanu } from '../game/vanuCanvas';
 import { A1_GATES } from '../game/gates';
 import { createSession, loadBelt, submitAttempt, type Session } from '../game/wordPowers';
-import { mountWordBelt, naniWaveformHtml } from './wordBelt';
+import { mountWordBelt } from './wordBelt';
 import { createWorld, requestConductorBeat, resolveGoat, applyBeat, type World } from '../game/conductor';
 import { getStoredApiKey } from './byok';
 import { mountRingBubble } from './ringBubbles';
@@ -26,6 +27,13 @@ export function bolCoachEntered(coach: string): void {
   const host = document.createElement('div'); document.body.appendChild(host);
   const cleanup = renderCoachEntryCard(host, { coachId: coach as CoachEntryId, title: COACH_TITLES[coach] ?? coach, onEnter: () => { cleanup(); host.remove(); } });
 }
+/** Brass-seal emoji per gate picture; unknown pictures keep their name. */
+const SEAL_ICONS: Record<string, string> = {
+  lamp: '🪔', 'moving-air': '🪟', window: '🪟', 'raised-figure': '👴',
+  uncle: '👴', goat: '🐐', rain: '🌧️', tiffin: '🍱',
+};
+const sealIcon = (picture: string): string => SEAL_ICONS[picture] ?? '✦';
+
 export function bolVanuReact(e: VanuEvent, hint?: string): void { reactVanu(e, hint); }
 
 async function conductorBeat(kind: 'gate_open' | 'manual', hooks: BolHooks, el: HTMLElement): Promise<void> {
@@ -48,36 +56,53 @@ export function mountBol(host: HTMLElement, hooks: BolHooks = {}): void {
 export function openBolPanel(hooks: BolHooks = {}): void {
   document.getElementById('bol-panel')?.remove();
   const panel = document.createElement('div'); panel.id = 'bol-panel';
+  panel.className = 'sve-panel bol-panel';
   panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Word powers and gates');
-  panel.innerHTML = `<style>
-    #bol-panel{position:fixed;inset:4% 6%;z-index:90;overflow:auto;background:linear-gradient(160deg,#fff8ea,#f3e7cf);color:#263238;border:3px solid #8a6d3b;border-radius:18px;padding:18px;box-shadow:0 24px 60px #0008;font-family:inherit}
-    #bol-panel h2{margin:0 40px 4px 0} .bol-x{position:absolute;top:10px;right:12px;font-size:20px}
-    .bol-gate{background:#fffdf6;border:2px solid #c9b083;border-radius:14px;padding:12px;margin:10px 0}
-    .bol-gate input{width:min(420px,90%);padding:9px;border-radius:9px;border:1.5px solid #999}
-    .bol-gate button,#bol-panel .bol-act{margin:4px;padding:8px 12px;border-radius:999px;border:1.5px solid #8a6d3b;background:#ffe9b8;cursor:pointer}
-    .bol-wave-bar{display:inline-block;width:7px;margin-right:2px;background:#bbb;border-radius:3px;vertical-align:bottom}
-    .bol-wave-bar.is-lit{background:#e8a317} .bol-belt-card{display:inline-block;margin:3px;padding:7px 10px;border:1.5px solid #8a6d3b;border-radius:10px;background:#fff}
-    .bol-belt-card.is-power,.bol-belt-card.is-stretched{background:#ffe9b8} .bol-dark{height:54px;border-radius:10px;background:#101a2e;color:#cfe0ff;display:flex;align-items:center;justify-content:center;transition:all .8s}
-    .bol-dark.is-lit{background:#ffe9a8;color:#5b4300} .bol-fb{min-height:22px;font-weight:600}
-  </style>
-  <button class="bol-x" aria-label="Close">✕</button>
-  <h2>🚂 Word Powers — Vanu &amp; the Conductor</h2>
-  <p>Speak, type, or tap a card. Only Kannada (target ring) locks doors. Kannada lines are draft pending native check.</p>
-  <div id="bol-wave"></div><div id="bol-belt"></div>
-  <p id="bol-conductor" aria-live="polite">Conductor: Sarvam-105B proposes, the engine decides. Scripted fallback is labelled.</p>
-  <div id="bol-rings"></div><div id="bol-gates"></div>
-  <div class="bol-gate"><h3>🐐 The goat (Conductor event)</h3><p>A goat boards, eyeing Ajji's tiffin. Blunt is fine for a goat.</p>
-  <input id="bol-goat-in" placeholder="Say it: ಹೋಗು / hogu" aria-label="Shoo the goat"> <button id="bol-goat">Shoo</button> <span id="bol-goat-fb" class="bol-fb"></span></div>
-  <div id="bol-future"></div>
-  <button class="bol-act" id="bol-nani">📞 Nani's call (finale)</button>
-  <button class="bol-act" id="bol-beat">🎩 Ask the Conductor</button><button class="bol-act" id="bol-akshara">✨ Vanu · Akshara-Mitra (क→A)</button>`;
+  panel.innerHTML = `
+  <header class="bol-head">
+    <span class="bol-avatar"><img src="${vanuSpriteUrl('idle')}" alt="Vanu"></span>
+    <div class="bol-head-text">
+      <h2>Word Powers — Vanu &amp; the Conductor</h2>
+      <p class="bol-head-sub">🚂 Speak, type, or tap a card. Only Kannada (target ring) locks doors.</p>
+    </div>
+    <button class="bol-x" aria-label="Close">✕</button>
+  </header>
+  <div class="bol-body">
+    <p class="bol-intro">Kannada lines are draft pending native check. Words you master light up Nani's message below.</p>
+    <div id="bol-belt"></div>
+    <p id="bol-conductor" class="bol-conductor" aria-live="polite">🎩 Conductor: Sarvam-105B proposes, the engine decides. Scripted fallback is labelled.</p>
+    <div id="bol-rings"></div>
+    <h3 class="sve-rule bol-section-label">Gates — say the word, open the way</h3>
+    <div id="bol-gates"></div>
+    <div class="bol-gate" id="bol-goat-card">
+      <div class="bol-stub"><span class="sve-seal bol-seal" aria-hidden="true">🐐</span><span class="bol-stub-word">hogu</span></div>
+      <div class="bol-gate-main">
+        <span class="sve-stamp bol-stamp" aria-hidden="true">✓ Shooed</span>
+        <h3>The goat (Conductor event)</h3>
+        <p class="bol-gate-need">A goat boards, eyeing Ajji's tiffin. Blunt is fine for a goat.</p>
+        <div class="bol-say-row">
+          <input id="bol-goat-in" placeholder="Say it: ಹೋಗು / hogu" aria-label="Shoo the goat">
+          <button class="sve-btn sve-btn--gold bol-say" id="bol-goat">Shoo</button>
+        </div>
+        <div id="bol-goat-fb" class="bol-fb" aria-live="polite"></div>
+      </div>
+    </div>
+    <div id="bol-future"></div>
+    <div class="bol-actions">
+      <button class="sve-btn sve-btn--navy bol-act" id="bol-nani">📞 Nani's call (finale)</button>
+      <button class="sve-btn sve-btn--navy bol-act" id="bol-beat">🎩 Ask the Conductor</button>
+      <button class="sve-btn sve-btn--navy bol-act" id="bol-akshara">✨ Vanu · Akshara-Mitra (क→A)</button>
+    </div>
+  </div>`;
   document.body.appendChild(panel);
-  panel.querySelector('.bol-x')!.addEventListener('click', () => panel.remove());
-  const wave = panel.querySelector('#bol-wave') as HTMLElement;
+  const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') closePanel(); };
+  const closePanel = (): void => { document.removeEventListener('keydown', onKey); panel.remove(); };
+  document.addEventListener('keydown', onKey);
+  panel.querySelector('.bol-x')!.addEventListener('click', closePanel);
+  // ONE Nani waveform: mountWordBelt renders it above the belt and its
+  // refresh() repaints both — never render a second copy here.
   const beltHost = panel.querySelector('#bol-belt') as HTMLElement;
-  const refresh = () => { wave.innerHTML = naniWaveformHtml(session!.belt); };
   const beltHandle = mountWordBelt(beltHost, session!.belt, { onHear: (w) => hooks.speak?.(w.native, 'kn-IN') });
-  refresh();
   // Passing-ring ambience (never required)
   const rings = panel.querySelector('#bol-rings') as HTMLElement;
   mountRingBubble(rings, { text: 'தார்ரா! சீட்டு போடு!', lang: 'ta', speakerName: 'Card player', authoredGloss: 'Trump! Play your card!' }, { targetLang: 'kn', homeLang: 'en' });
@@ -86,18 +111,38 @@ export function openBolPanel(hooks: BolHooks = {}): void {
   const gatesHost = panel.querySelector('#bol-gates') as HTMLElement;
   for (const gate of A1_GATES) {
     const card = document.createElement('div'); card.className = 'bol-gate';
-    card.innerHTML = `<h3>${gate.need.picture.icon} ${gate.title}</h3>
-      <p><strong>Needs:</strong> ${gate.need.meaning} · <em>${gate.whereHeard.who}: “${gate.whereHeard.lineNative}” (${gate.whereHeard.lineRoman}) — ${gate.whereHeard.lineGloss}</em></p>
-      ${gate.id.includes('deepa') ? '<div class="bol-dark" id="bol-lamp">🌑 dark coach</div>' : ''}
-      <input placeholder="Type it — ${gate.target.roman} …" aria-label="${gate.title}">
-      <button data-act="say">Say / submit</button><button data-act="card">Use word card</button><button data-act="mic">🎙 Mic</button>
-      <div class="bol-fb" aria-live="polite"></div>`;
+    card.innerHTML = `
+      <div class="bol-stub"><span class="sve-seal bol-seal" aria-hidden="true">${sealIcon(gate.need.picture.icon)}</span><span class="bol-stub-word">${gate.target.roman}</span></div>
+      <div class="bol-gate-main">
+        <span class="sve-stamp bol-stamp" aria-hidden="true">✓ Open</span>
+        <h3>${gate.title}</h3>
+        <p class="bol-gate-need"><strong>Needs:</strong> ${gate.need.meaning} · <em>${gate.whereHeard.who}: “${gate.whereHeard.lineNative}” (${gate.whereHeard.lineRoman}) — ${gate.whereHeard.lineGloss}</em></p>
+        ${gate.id.includes('deepa') ? '<div class="bol-dark" id="bol-lamp">🌑 dark coach</div>' : ''}
+        <div class="bol-say-row">
+          <input placeholder="Type it — ${gate.target.roman} …" aria-label="${gate.title}">
+          <button class="sve-btn sve-btn--gold bol-say" data-act="say">Say</button>
+          <button class="sve-btn bol-alt" data-act="card">Use word card</button>
+          <button class="sve-btn bol-alt" data-act="mic">🎙 Mic</button>
+        </div>
+        <div class="bol-fb" aria-live="polite"></div>
+      </div>`;
     gatesHost.appendChild(card);
     const input = card.querySelector('input') as HTMLInputElement;
     const fb = card.querySelector('.bol-fb') as HTMLElement;
+    const setFb = (state: 'pass' | 'half' | 'miss' | '', text: string) => {
+      fb.className = `bol-fb${state ? ` is-${state}` : ''}`;
+      fb.textContent = text;
+      card.classList.toggle('is-open', state === 'pass');
+      card.classList.toggle('is-miss', state === 'miss');
+    };
     const submit = (text: string, mode: 'spoken' | 'typed' | 'card') => {
       const { verdict } = submitAttempt(session!, gate.id, text, mode, { storage: localStorage });
-      fb.textContent = `${verdict.feedback} (${mode}${verdict.spoken ? ', spoken' : ', not spoken'})`;
+      const fbState = verdict.outcome === 'pass' ? 'pass'
+        : verdict.outcome === 'miss' || verdict.outcome === 'wrong-meaning' ? 'miss'
+        : verdict.outcome === 'empty' ? '' : 'half';
+      const mark = fbState === 'pass' ? '✓ ' : fbState === 'half' ? '◐ ' : fbState === 'miss' ? '✗ ' : '';
+      setFb(fbState,
+        `${mark}${verdict.feedback} (${mode}${verdict.spoken ? ', spoken' : ', not spoken'})`);
       if (verdict.outcome === 'pass') {
         reactVanu('gate-open'); rideLog.push({ kind: 'word', label: gate.target.native, phonetic: gate.target.roman });
         const lamp = card.querySelector('#bol-lamp'); if (lamp) { lamp.classList.add('is-lit'); lamp.textContent = '💡 ದೀಪ! Light!'; }
@@ -109,17 +154,18 @@ export function openBolPanel(hooks: BolHooks = {}): void {
         void conductorBeat('gate_open', hooks, panel.querySelector('#bol-conductor') as HTMLElement);
       } else if (verdict.outcome === 'half') reactVanu('miss', verdict.showPoliteForm ? `Try the polite form: ${verdict.showPoliteForm}` : undefined);
       else if (verdict.countsAsMiss) reactVanu('miss');
-      refresh(); beltHandle.refresh(session!.belt);
+      beltHandle.refresh(session!.belt);
     };
     card.querySelector('[data-act="say"]')!.addEventListener('click', () => submit(input.value, 'typed'));
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(input.value, 'typed'); });
     card.querySelector('[data-act="card"]')!.addEventListener('click', () => submit(gate.target.native, 'card'));
     card.querySelector('[data-act="mic"]')!.addEventListener('click', () => {
       const SR = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void; onerror: () => void; start: () => void } }).webkitSpeechRecognition;
-      if (!SR) { fb.textContent = 'Mic speech recognition unavailable here — type or tap the card (honest parity).'; return; }
+      if (!SR) { setFb('half', 'Mic speech recognition unavailable here — type or tap the card (honest parity).'); return; }
       reactVanu('mic-open');
       const rec = new SR(); rec.lang = 'kn-IN';
       rec.onresult = (e) => { reactVanu('mic-close'); submit(e.results[0][0].transcript, 'spoken'); };
-      rec.onerror = () => { fb.textContent = 'The train was loud — say again, or type it. Not counted as a miss.'; };
+      rec.onerror = () => { setFb('half', 'The train was loud — say again, or type it. Not counted as a miss.'); };
       rec.start();
     });
   }
@@ -127,11 +173,16 @@ export function openBolPanel(hooks: BolHooks = {}): void {
     world = applyBeat(world, [{ tool: 'start_event', id: 'goat_boards' }]).world;
     const input = (panel.querySelector('#bol-goat-in') as HTMLInputElement).value;
     const r = resolveGoat(world, input); world = r.world;
-    (panel.querySelector('#bol-goat-fb') as HTMLElement).textContent = r.resolved ? `🐐 ${r.note}` : 'Goat unimpressed. Try ಹೋಗು (hogu).';
+    const fb = panel.querySelector('#bol-goat-fb') as HTMLElement;
+    const card = panel.querySelector('#bol-goat-card') as HTMLElement;
+    fb.className = `bol-fb ${r.resolved ? 'is-pass' : 'is-miss'}`;
+    fb.textContent = r.resolved ? `✓ 🐐 ${r.note}` : '✗ Goat unimpressed. Try ಹೋಗು (hogu).';
+    card.classList.toggle('is-open', r.resolved);
+    card.classList.toggle('is-miss', !r.resolved);
     if (r.resolved) { reactVanu('correct'); rideLog.push({ kind: 'moment', label: 'the goat', phonetic: 'hogu' }); }
   });
   panel.querySelector('#bol-beat')!.addEventListener('click', () => void conductorBeat('manual', hooks, panel.querySelector('#bol-conductor') as HTMLElement));
-  panel.querySelector('#bol-akshara')!.addEventListener('click', () => { panel.remove(); hooks.openAkshara?.(); });
+  panel.querySelector('#bol-akshara')!.addEventListener('click', () => { closePanel(); hooks.openAkshara?.(); });
   panel.querySelector('#bol-nani')!.addEventListener('click', () => {
     const host = document.createElement('div'); document.body.appendChild(host);
     mountNaniCall(host, { rideLog, mode: 'scripted', // questions authored from ride log; live voice only — never overclaim

@@ -10,6 +10,11 @@
 // story, it never deletes one. If a future edit needs urgency, it must come
 // from a living person asking — never from this book reproaching.
 //
+// Lane 7/12 restyle (28 Dec): notebook paper (ruled, margin line,
+// binding holes), index tabs incl. a dedicated Can-Dos page, phrase
+// ladder Heard → Kept per phrase, gold hear-it pills (only when a real
+// voice is wired). Styling in src/ui/styles/relay-diary.css.
+//
 // JUDGE REALITY (Aditya, 27 Dec): the diary is visible EARLY — the first
 // page a judge opens already shows the one proof they really earned (the
 // cold-open chai ask, DiaryData.firstProof) and the unfinished-baat
@@ -65,11 +70,13 @@
 
 import type { LangCode } from '../../shared/contracts';
 import type { RegisterTarget } from '../content/relays';
-import type { LadderStage, PhraseRecord } from '../game/phraseLadder';
+import { LADDER_STAGES, type LadderStage, type PhraseRecord } from '../game/phraseLadder';
+import './styles/relay-diary.css';
 
 export type DiaryPage =
   | 'ledger'
   | 'stamps'
+  | 'candos'
   | 'phrases'
   | 'remembered'
   | 'baatein'
@@ -535,197 +542,12 @@ const REGISTER_LABEL: Record<DiaryRegister, string> = {
   child: 'With a child',
 };
 
-const STYLE_ID = 'sve-diary-styles';
-
 function esc(s: string | undefined | null): string {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function injectStyles(): void {
-  if (typeof document === 'undefined') return;
-  const css = `
-.sve-di-backdrop{position:fixed;inset:0;z-index:113;background:rgba(15,25,38,.68);
-  display:flex;align-items:center;justify-content:center;padding:14px}
-.sve-di-book{position:relative;width:min(960px,97vw);max-height:92dvh;display:flex;
-  flex-direction:column;overflow:hidden;border-radius:14px;
-  background:var(--sve-cream,#f6ecd9);color:var(--sve-ink,#22303f);
-  border:3px solid var(--sve-ink,#33241a);border-top:7px solid var(--sve-brass,#c9973f);
-  border-left:10px solid var(--sve-navy,#16283c);
-  box-shadow:var(--sve-shadow-lift,0 26px 68px rgba(10,18,28,.55));
-  font-family:var(--sve-font-ui,"Inter",system-ui,sans-serif);
-  animation:sve-di-open .22s cubic-bezier(.16,1,.3,1)}
-.sve-di-book *{box-sizing:border-box}
-@keyframes sve-di-open{from{transform:translateY(14px) scale(.985);opacity:.4}to{transform:none;opacity:1}}
-.sve-di-book button:focus-visible,.sve-di-book textarea:focus-visible{
-  outline:3px solid var(--sve-focus,#a52f0e);outline-offset:2px}
-.sve-di-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;
-  gap:12px;padding:13px 18px 11px;background:var(--sve-navy,#16283c);
-  color:var(--sve-on-navy,#f3e7cf);border-bottom:2px solid var(--sve-brass,#c9973f)}
-.sve-di-eyebrow{font-family:var(--sve-font-mono,ui-monospace,monospace);font-size:.64rem;
-  font-weight:800;letter-spacing:.14em;text-transform:uppercase;
-  color:var(--sve-brass-bright,#e3b45c)}
-.sve-di-title{margin:2px 0 0;font-family:var(--sve-font-display,"Fraunces",Georgia,serif);
-  font-size:1.35rem;line-height:1.12}
-.sve-di-sub{display:block;font-size:.76rem;color:var(--sve-on-navy-soft,#c3cfdb);margin-top:3px}
-.sve-di-close{flex:none;width:34px;height:34px;border-radius:8px;cursor:pointer;
-  border:1.5px solid rgba(201,151,63,.65);background:var(--sve-navy-2,#1f3a56);
-  color:var(--sve-on-navy,#f3e7cf);font-size:1rem;font-weight:800}
-.sve-di-close:hover{background:var(--sve-navy-3,#2c4d70)}
-.sve-di-demo{flex:none;padding:12px 16px;text-align:center;
-  background:repeating-linear-gradient(-45deg,var(--sve-brass-wash,#f0dfb4) 0 14px,var(--sve-cream-2,#efe0c4) 14px 28px);
-  border-bottom:3px dashed var(--sve-vermilion,#c93e16);color:var(--sve-ink,#33241a)}
-.sve-di-demo b{display:block;font-size:1.02rem;letter-spacing:.06em;text-transform:uppercase;
-  color:var(--sve-vermilion-deep,#a52f0e)}
-.sve-di-demo span{font-size:.82rem;font-weight:700}
-.sve-di-proof{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;
-  padding:9px 16px;background:var(--sve-cream-2,#efe0c4);
-  border-bottom:1.5px dashed var(--sve-brass,#c9973f);font-size:.8rem;font-weight:700;
-  color:var(--sve-navy,#16283c)}
-.sve-di-tabs{flex:none;display:flex;gap:5px;flex-wrap:wrap;padding:8px 14px;
-  background:var(--sve-cream-2,#efe0c4);border-bottom:2px solid var(--sve-ink,#33241a)}
-.sve-di-tab{border:1.5px solid transparent;background:transparent;cursor:pointer;
-  font:inherit;font-size:.8rem;font-weight:800;color:var(--sve-ink,#33241a);
-  padding:6px 12px;border-radius:8px}
-.sve-di-tab:hover{background:rgba(22,40,60,.08)}
-.sve-di-tab[aria-selected="true"]{background:var(--sve-navy,#16283c);
-  color:var(--sve-on-navy,#f3e7cf);border-color:var(--sve-brass,#c9973f)}
-.sve-di-tab-count{font-size:.66rem;padding:1px 6px;border-radius:999px;
-  background:rgba(51,36,26,.13)}
-.sve-di-tab[aria-selected="true"] .sve-di-tab-count{background:var(--sve-brass,#c9973f);color:var(--sve-navy,#16283c)}
-.sve-di-body{flex:1 1 auto;overflow-y:auto;padding:16px 18px 20px;
-  display:flex;flex-direction:column;gap:13px}
-.sve-di-lede{margin:0;font-size:.86rem;line-height:1.5;color:#463223;max-width:62ch}
-.sve-di-lede strong{color:var(--sve-navy,#16283c)}
-.sve-di-card{position:relative;background:var(--sve-paper,#fdf8ec);
-  border:2px solid var(--sve-ink,#33241a);border-radius:11px;padding:13px 15px;
-  box-shadow:0 3px 0 rgba(51,36,26,.16);display:flex;flex-direction:column;gap:7px}
-.sve-di-first{border-color:var(--sve-brass,#c9973f);
-  box-shadow:0 0 0 2px rgba(201,151,63,.35),0 3px 0 rgba(51,36,26,.16)}
-.sve-di-route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
-  font-size:.8rem;font-weight:800;color:var(--sve-navy,#16283c)}
-.sve-di-lang{font-size:.64rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
-  color:var(--sve-brass-deep,#7d5514);background:var(--sve-brass-wash,#f0dfb4);
-  border:1px solid var(--sve-brass,#c9973f);border-radius:999px;padding:1px 7px;align-self:flex-start}
-.sve-di-arrow{color:var(--sve-vermilion,#c93e16);font-weight:900}
-.sve-di-intent{font-size:.8rem;font-style:italic;color:#5a4331;margin:0}
-.sve-di-said{border-left:4px solid var(--sve-brass,#c9973f);
-  background:var(--sve-cream,#f6ecd9);border-radius:0 8px 8px 0;padding:8px 12px}
-.sve-di-said-label{font-size:.62rem;font-weight:900;letter-spacing:.1em;
-  text-transform:uppercase;color:var(--sve-brass-deep,#7d5514)}
-.sve-di-said-text{font-family:var(--sve-font-indic,"Noto Sans Devanagari",sans-serif);
-  font-size:1.12rem;font-weight:700;line-height:1.35;color:var(--sve-navy,#16283c);margin:2px 0}
-.sve-di-roman{font-size:.78rem;color:#6a533e;font-style:italic}
-.sve-di-gist{font-size:.8rem;color:#463223;margin:2px 0 0}
-.sve-di-meta{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;
-  font-size:.72rem;font-weight:700;color:#6a533e}
-.sve-di-landed{font-size:.82rem;color:var(--sve-leaf,#3e6b34);font-weight:700;margin:0}
-.sve-di-speak{align-self:flex-start;border:1.5px solid var(--sve-navy,#16283c);
-  background:var(--sve-navy,#16283c);color:var(--sve-on-navy,#f3e7cf);cursor:pointer;
-  font:inherit;font-size:.72rem;font-weight:800;padding:5px 10px;border-radius:8px}
-.sve-di-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
-.sve-di-stamp{position:relative;overflow:hidden}
-.sve-di-stamp-mark{position:absolute;right:10px;top:10px;width:92px;height:92px;
-  border:3px double var(--sve-vermilion,#c93e16);border-radius:50%;
-  color:var(--sve-vermilion-deep,#a52f0e);display:grid;place-items:center;text-align:center;
-  font-size:.58rem;font-weight:900;letter-spacing:.08em;text-transform:uppercase;
-  transform:rotate(-9deg);padding:10px;line-height:1.35;opacity:.92}
-.sve-di-stamp-mark--new{animation:sve-di-stampin .4s var(--sve-ease-stamp,cubic-bezier(.2,2.4,.36,1))}
-@keyframes sve-di-stampin{from{transform:rotate(-9deg) scale(1.7);opacity:0}to{transform:rotate(-9deg) scale(1);opacity:.92}}
-.sve-di-skill{font-family:var(--sve-font-display,"Fraunces",Georgia,serif);
-  font-size:1.05rem;color:var(--sve-navy,#16283c);margin:0;padding-right:96px;line-height:1.25}
-.sve-di-stamp .sve-di-ev,.sve-di-stamp .sve-di-nana{padding-right:100px}
-.sve-di-ev{display:flex;flex-direction:column;gap:5px;margin:0;padding:0;list-style:none}
-.sve-di-ev li{font-size:.8rem;line-height:1.4;color:#463223;
-  background:var(--sve-cream,#f6ecd9);border:1px dashed var(--sve-line,#d8c49a);
-  border-radius:8px;padding:7px 10px}
-.sve-di-ev .sve-di-reg{font-size:.62rem;font-weight:900;letter-spacing:.08em;
-  text-transform:uppercase;color:var(--sve-brass-deep,#7d5514);display:block}
-.sve-di-quiet{font-size:.8rem;font-style:italic;color:#6a533e;margin:0}
-.sve-di-nana{font-family:var(--sve-font-display,"Fraunces",Georgia,serif);
-  font-style:italic;font-size:.92rem;color:#5a4331;margin:0}
-.sve-di-cando{font-size:.95rem;font-weight:800;color:var(--sve-navy,#16283c);margin:0;line-height:1.35}
-.sve-di-scene{align-self:flex-start;border:1.5px solid var(--sve-brass,#c9973f);
-  background:var(--sve-brass-wash,#f0dfb4);color:var(--sve-ink,#33241a);cursor:pointer;font:inherit;
-  font-size:.76rem;font-weight:800;padding:6px 11px;border-radius:999px}
-.sve-di-scene:hover{background:#e8d29e}
-.sve-di-phrase{font-family:var(--sve-font-indic,"Noto Sans Devanagari",sans-serif);
-  font-size:1.25rem;font-weight:800;color:var(--sve-navy,#16283c);margin:0;line-height:1.3}
-.sve-di-state{align-self:flex-start;font-size:.66rem;font-weight:900;letter-spacing:.06em;
-  text-transform:uppercase;color:var(--sve-leaf,#3e6b34);
-  background:var(--sve-leaf-wash,#e2e8cf);border:1px solid var(--sve-leaf,#3e6b34);
-  border-radius:999px;padding:2px 9px}
-.sve-di-prov{font-size:.8rem;line-height:1.45;color:#463223;margin:0}
-.sve-di-prov b{color:var(--sve-navy,#16283c)}
-.sve-di-mem-row{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
-.sve-di-mem-fact{font-size:.92rem;line-height:1.45;color:var(--sve-ink,#33241a);margin:0}
-.sve-di-mem-src{font-size:.72rem;color:#6a533e;font-style:italic;margin:0}
-.sve-di-mem-actions{display:flex;gap:6px;flex:none;flex-wrap:wrap}
-.sve-di-small{border:1.5px solid #b69b66;background:var(--sve-cream,#f6ecd9);
-  color:var(--sve-ink,#33241a);cursor:pointer;font:inherit;font-size:.72rem;font-weight:800;
-  padding:5px 10px;border-radius:8px}
-.sve-di-small:hover{background:var(--sve-cream-2,#efe0c4)}
-.sve-di-small--danger{border-color:var(--sve-vermilion,#c93e16);
-  color:var(--sve-vermilion-deep,#a52f0e)}
-.sve-di-mem-input{width:100%;border:1.5px solid #8a6d47;background:#fffdf6;
-  color:var(--sve-ink,#33241a);font:inherit;font-size:.88rem;padding:8px 10px;border-radius:8px;
-  min-height:64px;resize:vertical}
-.sve-di-baat{border-style:dashed;border-color:var(--sve-brass,#c9973f);
-  background:linear-gradient(180deg,var(--sve-paper,#fdf8ec),var(--sve-cream,#f6ecd9))}
-.sve-di-baat-wait{font-family:var(--sve-font-display,"Fraunces",Georgia,serif);
-  font-size:1.02rem;color:var(--sve-navy,#16283c);margin:0;line-height:1.35}
-.sve-di-promise-head{text-align:center;padding:6px 10px 2px}
-.sve-di-promise-eyebrow{color:var(--sve-brass-deep,#7d5514)}
-.sve-di-promise-date{font-family:var(--sve-font-display,"Fraunces",Georgia,serif);
-  font-size:1.6rem;color:var(--sve-navy,#16283c);margin:0}
-.sve-di-promise-lede{margin:4px auto 0}
-.sve-di-frags{display:flex;flex-direction:column;gap:9px}
-.sve-di-frag{border-radius:10px;padding:11px 14px;border:1.5px solid var(--sve-line,#d8c49a);
-  background:var(--sve-cream-2,#efe0c4);color:#8e7762}
-.sve-di-frag--lit{background:var(--sve-paper,#fdf8ec);border-color:var(--sve-brass,#c9973f);
-  color:var(--sve-ink,#33241a);box-shadow:0 0 0 2px rgba(201,151,63,.3),0 4px 16px rgba(201,151,63,.25)}
-.sve-di-frag-text{font-family:var(--sve-font-indic,"Noto Sans Devanagari",sans-serif);
-  font-size:1.15rem;font-weight:700;margin:0;line-height:1.4}
-.sve-di-frag-blocks{letter-spacing:.18em;color:#b69b66;font-size:1rem;margin:0;line-height:1.5;word-break:break-all}
-.sve-di-frag-meaning{font-size:.84rem;color:var(--sve-leaf,#3e6b34);font-weight:700;margin:4px 0 0}
-.sve-di-frag-note{font-size:.72rem;font-style:italic;margin:3px 0 0}
-.sve-di-preview-bar{flex:none;display:flex;gap:7px;flex-wrap:wrap;align-items:center;
-  padding:9px 16px;background:var(--sve-navy,#16283c);
-  color:var(--sve-on-navy-soft,#c3cfdb);font-size:.74rem}
-.sve-di-preview-btn{border:1.5px solid var(--sve-brass,#c9973f);background:transparent;
-  color:var(--sve-brass-bright,#e3b45c);cursor:pointer;font:inherit;font-size:.74rem;
-  font-weight:800;padding:6px 12px;border-radius:999px}
-.sve-di-preview-btn:hover{background:rgba(201,151,63,.16)}
-.sve-di-preview-banner{border:2px dashed var(--sve-brass,#c9973f);border-radius:11px;
-  background:var(--sve-brass-wash,#f0dfb4);padding:12px 15px}
-.sve-di-preview-banner h3{margin:0 0 4px;font-family:var(--sve-font-display,"Fraunces",Georgia,serif);
-  color:var(--sve-navy,#16283c);font-size:1.05rem}
-.sve-di-preview-banner p{margin:0;font-size:.82rem;line-height:1.5;color:#463223}
-.sve-di-beats{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;
-  font-size:.88rem;line-height:1.5;color:var(--sve-ink,#33241a)}
-.sve-di-empty{border:1.5px dashed #b69b66;border-radius:10px;padding:16px;
-  font-size:.85rem;color:#5a4331;line-height:1.5;text-align:center;
-  background:var(--sve-paper,#fdf8ec)}
-.sve-di-foot{flex:none;padding:8px 16px;font-size:.7rem;color:#6a533e;font-style:italic;
-  border-top:1px solid var(--sve-line,#d8c49a);background:var(--sve-cream,#f6ecd9)}
-@media (max-width:680px){.sve-di-book{max-height:95dvh;border-left-width:6px}
-  .sve-di-body{padding:12px}.sve-di-skill{padding-right:0}
-  .sve-di-stamp .sve-di-ev,.sve-di-stamp .sve-di-nana{padding-right:0}
-  .sve-di-stamp-mark{position:static;transform:rotate(-4deg);margin-top:4px}}
-@media (prefers-reduced-motion:reduce){.sve-di-book,.sve-di-stamp-mark--new{animation:none}}
-`;
-  const existing = document.getElementById(STYLE_ID);
-  if (existing) {
-    if (existing.textContent !== css) existing.textContent = css;
-    return;
-  }
-  const style = document.createElement('style');
-  style.id = STYLE_ID;
-  style.textContent = css;
-  document.head.appendChild(style);
 }
 
 // Singleton: diary sits above logbook (z 113 vs 112); a second mount
@@ -741,7 +563,6 @@ export function renderDiary(
   data: DiaryData,
   opts: DiaryOptions = {},
 ): DiaryHandle {
-  injectStyles();
   activeClose?.();
   let current: DiaryData = mergeDiaryData(data, data);
   let page: DiaryPage = opts.initialPage ?? 'ledger';
@@ -889,7 +710,8 @@ export function renderDiary(
           const ev = evs[evs.length - 1];
           return ev
             ? `<li><span class="sve-di-reg">${REGISTER_LABEL[reg]} · ${esc(ev.withWhom)}</span>
-                 “${esc(ev.sentence)}” <span class="sve-di-roman">— ${esc(ev.sceneLabel)}${ev.unaided ? '' : ' · with help, fondly'}</span></li>`
+                 “${esc(ev.sentence)}” <span class="sve-di-roman">— ${esc(ev.sceneLabel)}${ev.unaided ? '' : ' · with help, fondly'}</span>
+                 ${speakBtn(ev.sentence, s.lang)}</li>`
             : '';
         }).join('');
         const missing = REGISTERS.filter(
@@ -928,8 +750,21 @@ export function renderDiary(
                honestly earned. Elders and children will find you; they always do on this train.</p>
            </article>`
         : '';
-    const canDos = current.canDos.length
-      ? `<p class="sve-di-lede"><strong>What you can do now</strong> — each one tied to a
+    return `
+      <p class="sve-di-lede">One register can be luck. <strong>Three ages — elder, peer,
+        child — is a skill.</strong> That is the only way a page in this diary gets stamped.</p>
+      ${firstEvidence}
+      <div class="sve-di-grid">${stampCards || '<div class="sve-di-empty">No stamp pages started yet — the first evidence above is how every page begins.</div>'}</div>
+      ${current.canDos.length ? '<p class="sve-di-quiet">What you can do now lives on the Can-Dos tab — each one tied to a scene you can still picture.</p>' : ''}`;
+  };
+
+
+  const renderCanDos = (): string => {
+    if (!current.canDos.length) {
+      return `<p class="sve-di-lede"><strong>What you can do now</strong> — nothing claimed before it is proved.</p>
+        <div class="sve-di-empty">Can-dos appear here only after you have actually done the thing, with a real person, in their language. No levels, no percentages.</div>`;
+    }
+    return `<p class="sve-di-lede"><strong>What you can do now</strong> — each one tied to a
            scene you can still picture, not a level number.</p>
          <div class="sve-di-grid">${current.canDos
            .map(
@@ -939,6 +774,7 @@ export function renderDiary(
              <span class="sve-di-lang">${esc(c.language)}</span>
              <p class="sve-di-prov">Proved when you said: <b>“${esc(c.phraseUsed)}”</b></p>
              <div class="sve-di-meta"><span>${esc(c.whenLabel)}</span></div>
+             ${speakBtn(c.phraseUsed, c.lang)}
              ${
                opts.onOpenScene
                  ? `<button type="button" class="sve-di-scene" data-di-scene="${esc(c.sceneId)}">↩ Remember: ${esc(c.sceneLabel)}</button>`
@@ -947,13 +783,24 @@ export function renderDiary(
            </article>`,
            )
            .join('')}</div>`
-      : '';
-    return `
-      <p class="sve-di-lede">One register can be luck. <strong>Three ages — elder, peer,
-        child — is a skill.</strong> That is the only way a page in this diary gets stamped.</p>
-      ${firstEvidence}
-      <div class="sve-di-grid">${stampCards || '<div class="sve-di-empty">No stamp pages started yet — the first evidence above is how every page begins.</div>'}</div>
-      ${canDos}`;
+;
+  };
+
+  /** Heard → Kept ladder: where this phrase honestly stands today. */
+  const phraseLadder = (state: LadderStage): string => {
+    const at = LADDER_STAGES.indexOf(state);
+    const short: Record<LadderStage, string> = {
+      heard: 'Heard', recognised: 'Known', borrowed: 'Borrowed', bent: 'Bent',
+      used: 'Used', carried: 'Carried', kept: 'Kept',
+    };
+    return `<div class="sve-di-ladder" role="img"
+        aria-label="Phrase ladder: ${STATE_LABEL[state]} — step ${at + 1} of ${LADDER_STAGES.length}, from Heard to Kept">
+        <ol class="sve-di-ladder-track" aria-hidden="true">
+          ${LADDER_STAGES.map((stage, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">
+            <span class="sve-di-ladder-dot"></span>
+            <span class="sve-di-ladder-name">${short[stage]}</span></li>`).join('')}
+        </ol>
+      </div>`;
   };
 
   const renderPhrases = (): string => {
@@ -964,7 +811,8 @@ export function renderDiary(
     return `
       <p class="sve-di-lede">Phrases are keepsakes here, each with <strong>who gave it and
         where</strong>. Nothing is ever marked finished — a phrase is kept by being
-        needed again, on another day, by another person.</p>
+        needed again, on another day, by another person. The ladder under each
+        phrase — <strong>Heard → Kept</strong> — shows only where it stands today.</p>
       <div class="sve-di-grid">${current.phrases
         .map(
           (p) => `
@@ -973,6 +821,7 @@ export function renderDiary(
           ${p.roman ? `<span class="sve-di-roman">${esc(p.roman)}</span>` : ''}
           <p class="sve-di-gist">“${esc(p.meaning)}” · ${esc(p.language)}</p>
           <span class="sve-di-state">${STATE_LABEL[p.state]}</span>
+          ${phraseLadder(p.state)}
           <p class="sve-di-prov">Learned from <b>${esc(p.learnedFrom)}</b> — ${esc(p.learnedScene)}.</p>
           ${p.lastUsedWith ? `<p class="sve-di-prov">Last needed by <b>${esc(p.lastUsedWith)}</b>.</p>` : ''}
           ${p.registerNote ? `<p class="sve-di-prov"><i>${esc(p.registerNote)}</i></p>` : ''}
@@ -1139,8 +988,9 @@ export function renderDiary(
   // non-zero, and never on demo pages. Baatein, promise, and remembered
   // carry NO badge: waiting/surveillance counts read as queues to clear.
   const PAGES: Array<{ id: DiaryPage; label: string; count?: () => number }> = [
-    { id: 'ledger', label: 'Relay Ledger', count: () => carriedCount(current) },
-    { id: 'stamps', label: 'Stamps & Can-Do', count: () => current.stamps.filter(isStampEarned).length },
+    { id: 'ledger', label: 'Ledger', count: () => carriedCount(current) },
+    { id: 'stamps', label: 'Stamps', count: () => current.stamps.filter(isStampEarned).length },
+    { id: 'candos', label: 'Can-Dos', count: () => current.canDos.length },
     { id: 'phrases', label: 'Phrases & People', count: () => current.phrases.length },
     { id: 'remembered', label: 'They Remember' },
     { id: 'baatein', label: 'Adhuri Baatein' },
@@ -1184,6 +1034,8 @@ export function renderDiary(
         ? renderLedger()
         : page === 'stamps'
           ? renderStamps()
+          : page === 'candos'
+            ? renderCanDos()
           : page === 'phrases'
             ? renderPhrases()
             : page === 'remembered'

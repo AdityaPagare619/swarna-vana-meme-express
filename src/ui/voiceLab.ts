@@ -4,6 +4,7 @@
 import type { CoachId, RoutePack } from '../../shared/contracts';
 import { blobToWavSample, QUIET_WARNING } from '../audio/wavSample';
 import { NPC_SPEAKERS, resolveBulbulTransportLang, type VoiceLangCode } from '../content/voices';
+import './styles/voice-onboarding.css';
 
 function esc(s: string): string {
   return String(s ?? '')
@@ -11,6 +12,32 @@ function esc(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/* Studio brass/cream polish (Lane 10): deterministic waveform + the
+ * voice-ladder labels, shown wherever a voice is offered or playing so
+ * the player always knows whose voice it is (BOL §8). Pure markup. */
+export function voiceWaveHtml(live = false, bars = 28, extraClass = ''): string {
+  const spans = Array.from({ length: bars }, (_, i) => {
+    const h = Math.round(26 + 66 * Math.abs(Math.sin(i * 1.35) * 0.65 + Math.sin(i * 0.47 + 1.1) * 0.35));
+    return `<span style="height:${h}%;animation-delay:${(i * 0.05).toFixed(2)}s"></span>`;
+  }).join('');
+  return `<div class="sve-voice-wave${live ? ' is-live' : ''}${extraClass ? ` ${extraClass}` : ''}" aria-hidden="true">${spans}</div>`;
+}
+
+export function voiceLadderHtml(note?: string): string {
+  const rungs: Array<[VoiceLadderRung, string]> = [
+    ['future-you', VOICE_LADDER_LABEL['future-you']],
+    ['vanu', VOICE_LADDER_LABEL.vanu],
+    ['recorded', VOICE_LADDER_LABEL.recorded],
+    ['no-audio', VOICE_LADDER_LABEL['no-audio']],
+  ];
+  return `<div class="sve-ladder" aria-label="Whose voice you will hear, in order">
+    <span class="sve-ladder-title">Voice ladder</span>
+    ${rungs.map(([r, label], i) =>
+      `${i ? '<span class="sve-ladder-arrow" aria-hidden="true">›</span>' : ''}<span class="sve-ladder-rung" data-rung="${r}">${label}</span>`).join('')}
+    ${note ? `<span class="sve-ladder-note">${esc(note)}</span>` : ''}
+  </div>`;
 }
 
 /** Visible + announced when Perform is submitted with an empty line. */
@@ -232,33 +259,38 @@ export function mountTwinUploadControl(
   let destroyed = false;
 
   host.innerHTML = `
-    <div class="sve-twin-upload" style="border:1.5px dashed #bfa474;border-radius:12px;padding:14px;margin-top:14px;background:#fffaf0">
-      ${opts.heading === false ? '' : `<h3 style="margin:0 0 6px;color:#16283c">${esc(opts.heading ?? '🎙 Native Twin — no microphone? Upload a sample')}</h3>`}
-      <p style="margin:0 0 10px;line-height:1.5;color:#4c5a68">
+    <div class="sve-twin-upload">
+      ${opts.heading === false ? '' : `<h3>${esc(opts.heading ?? '🎙 Native Twin — no microphone? Upload a sample')}</h3>`}
+      ${voiceWaveHtml()}
+      <p class="sve-twin-lede">
         Mic off or unavailable? Upload a <strong>5–15 second</strong> clip of your own voice
         (mp3, m4a, wav, ogg, webm) instead of recording — it feeds the same Native Twin
         clone flow as a recording.
       </p>
-      <label for="${uid}-file" style="display:block;font-weight:700;color:#16283c;margin-bottom:6px">
+      <ol class="sve-twin-steps" aria-label="Three steps">
+        <li><b>1</b> Choose a 5–15s clip</li>
+        <li><b>2</b> Check consent</li>
+        <li><b>3</b> Use the sample</li>
+      </ol>
+      <label class="sve-twin-file-label" for="${uid}-file">
         Voice sample file (5–15s)
       </label>
       <input id="${uid}-file" type="file" accept="audio/*" data-twin-file
-             aria-describedby="${uid}-status" style="display:block;max-width:100%" />
-      <label style="display:flex;gap:11px;align-items:flex-start;margin:14px 0;padding:11px 13px;border:1.5px solid #d8c49a;border-radius:11px;background:#fff;cursor:pointer">
-        <input type="checkbox" data-twin-consent
-               style="width:20px;height:20px;accent-color:#c0391f;flex:none;margin-top:2px;cursor:pointer" />
+             aria-describedby="${uid}-status" />
+      <label class="sve-twin-consent">
+        <input type="checkbox" data-twin-consent />
         <span>
           <b>Yes, I explicitly consent to create my Native Twin</b>
-          <small style="display:block;color:#4c5a68;margin-top:2px;line-height:1.4;font-size:.78rem">
-            Unchecked by default. You can delete your voice handle in one click at any time.
+          <small>
+            Unchecked by default — nothing is cloned until you check this.
+            <span class="sve-twin-delete-note">“Delete my voice” removes it in one click, any time.</span>
           </small>
         </span>
       </label>
       <button type="button" class="sve-btn sve-btn--vermilion" data-twin-submit disabled>
         ${esc(opts.submitLabel ?? 'Use this uploaded sample')}
       </button>
-      <p id="${uid}-status" data-twin-status role="status" aria-live="polite"
-         style="margin:10px 0 0;line-height:1.5;color:#4c5a68"></p>
+      <p id="${uid}-status" class="sve-twin-status" data-twin-status role="status" aria-live="polite"></p>
     </div>`;
 
   const fileInput = host.querySelector<HTMLInputElement>('[data-twin-file]')!;
@@ -268,8 +300,7 @@ export function mountTwinUploadControl(
 
   const paint = (msg: string, isError = false) => {
     statusEl.textContent = msg;
-    statusEl.style.color = isError ? '#a52f0e' : '#4c5a68';
-    statusEl.style.fontWeight = isError ? '700' : '400';
+    statusEl.classList.toggle('is-error', isError);
     submitBtn.disabled = !(payload && consented && !checking && !externallyDisabled);
     fileInput.disabled = checking || externallyDisabled;
     consentBox.disabled = externallyDisabled;
@@ -410,6 +441,7 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
           <button type="button" class="sve-nb-close" data-vl-close aria-label="Close voice lab">✕</button>
         </header>
         <div class="sve-vlab-body">
+          <div class="sve-vlab-studio">${voiceWaveHtml(busy)}${voiceLadderHtml(FUTURE_AMIT_PURPOSE)}</div>
           <label class="sve-vlab-label">
             <span>Line to perform aloud (${esc(opts.route.language)})</span>
             <input type="text" class="sve-vlab-input" data-vl-text value="${esc(text)}" maxlength="180"
@@ -422,7 +454,7 @@ export function openVoiceLabModal(host: HTMLElement, opts: VoiceLabOptions): () 
           </p>
           <div class="sve-vlab-grid">
             ${speakers.map((s) => `
-              <button type="button" class="sve-vlab-spk${s.id === selectedSpeaker ? ' is-on' : ''}" data-vl-spk="${esc(s.id)}">
+              <button type="button" class="sve-vlab-spk${s.id === selectedSpeaker ? ' is-on' : ''}" data-vl-spk="${esc(s.id)}" data-medallion="${esc((s.style.trim()[0] ?? '♪'))}" aria-pressed="${s.id === selectedSpeaker}">
                 <strong>${esc(s.style)}</strong>
                 <code>${esc(s.id)}</code>
                 <small>${esc(s.arch)}</small>
@@ -592,8 +624,10 @@ export async function playCoachDrama(opts: {
       <div class="sve-drama-meta">
         <span>🎭 COACH ${opts.coach} DRAMA · ${idx + 1}/${lines.length}</span>
         <strong>${esc(line.npc)}${spk ? ` <code>${esc(spk)}</code>` : ''}</strong>
+        <span class="sve-drama-pan">${line.pan < -0.2 ? '◀ LEFT EAR' : line.pan > 0.2 ? 'RIGHT EAR ▶' : '● CENTRE'}</span>
         <button type="button" class="sve-drama-stop" data-drama-stop>✕ Stop</button>
       </div>
+      ${voiceWaveHtml(true, 22, 'sve-drama-wave')}
       <div class="sve-drama-text">${esc(line.native)}</div>
       <button type="button" class="sve-drama-gloss${revealed ? ' is-clear' : ''}" data-drama-wipe>
         ${revealed ? esc(line.gloss) : '👆 Tap to wipe fog & see meaning'}
@@ -795,12 +829,18 @@ export function mountFutureAmitOffer(
 
   const render = () => {
     host.innerHTML = `
-    <section data-future-amit-offer role="dialog" aria-label="Hear yourself say the next one"
-             style="border:2px solid #bfa474;border-radius:14px;padding:16px;background:#fffaf0;max-width:460px">
-      <h3 style="margin:0 0 6px;color:#16283c">🎙 Want to hear yourself say the next one?</h3>
-      <p style="margin:0 0 8px;line-height:1.5;color:#4c5a68">${esc(FUTURE_AMIT_PURPOSE)}</p>
-      <p style="margin:0 0 12px;line-height:1.5;color:#4c5a68">${esc(FUTURE_AMIT_CONSENT_COPY)}</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <section class="sve-fa-offer" data-future-amit-offer role="dialog" aria-label="Hear yourself say the next one">
+      <h3>🎙 Want to hear yourself say the next one?</h3>
+      ${voiceWaveHtml()}
+      ${voiceLadderHtml()}
+      <p class="sve-fa-copy">${esc(FUTURE_AMIT_PURPOSE)}</p>
+      <p class="sve-fa-copy">${esc(FUTURE_AMIT_CONSENT_COPY)}</p>
+      <ol class="sve-twin-steps" aria-label="Your choices">
+        <li><b>●</b> Record 5–15s</li>
+        <li><b>▲</b> Or upload a clip</li>
+        <li><b>✓</b> Consent first, always</li>
+      </ol>
+      <div class="sve-fa-actions">
         <button type="button" class="sve-btn sve-btn--vermilion" data-fa-record>Record</button>
         <button type="button" class="sve-btn" data-fa-upload>Upload</button>
         <button type="button" class="sve-btn" data-fa-notnow>Not now</button>
@@ -809,8 +849,7 @@ export function mountFutureAmitOffer(
           : ''}
       </div>
       <div data-fa-upload-host></div>
-      <p data-fa-status role="status" aria-live="polite"
-         style="margin:10px 0 0;line-height:1.5;color:#4c5a68"></p>
+      <p class="sve-fa-status" data-fa-status role="status" aria-live="polite"></p>
     </section>`;
 
     const status = host.querySelector<HTMLElement>('[data-fa-status]');

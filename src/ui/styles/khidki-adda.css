@@ -1,0 +1,636 @@
+/* ==========================================================================
+   LANE 8 — KHIDKI + RADIO + ADDA
+   Brass train window · fog lens · lyric chips · station sign ·
+   vintage FM dial · arcade ticket cards.
+   Cream parchment / brass / slate-navy / teal, per conductor's-notebook
+   references. Scoped overrides only; theme.css stays untouched.
+   Imported by khidkiWindow.ts (and addaArcade.ts) so the radio popover in
+   main.ts gets its dial skin once either lazy panel has loaded.
+   ========================================================================== */
+
+:root {
+  --ka-brass-hi: #f3ce72;
+  --ka-brass: #c9973f;
+  --ka-brass-deep: #7d5514;
+  --ka-brass-dark: #4a3208;
+  --ka-navy: #16283c;
+  --ka-navy-2: #1f3a56;
+  --ka-teal: #14635e;
+  --ka-teal-hi: #1d857c;
+  --ka-cream: #fdf8ec;
+  --ka-parchment: #f6ecd9;
+  --ka-ink: #2b1e14;
+  --ka-vermilion: #c93e16;
+  --ka-leaf: #2b7a3d;
+  --ka-coin: radial-gradient(circle at 32% 28%, #ffe9a8, var(--ka-brass-hi) 45%, #a8741f 82%, #7d5514);
+  --ka-gold-btn: linear-gradient(180deg, #f6cf6e, #e0aa35 55%, #c9973f);
+  --ka-parchment-bg:
+    radial-gradient(circle at 0% 0%, rgb(201 151 63 / 0.16), transparent 34%),
+    radial-gradient(circle at 100% 100%, rgb(201 151 63 / 0.14), transparent 36%),
+    linear-gradient(180deg, #fdf8ec, #f3e4c3);
+}
+
+/* ============================== KHIDKI ============================== */
+
+.sve-khidki-shell {
+  background: var(--ka-parchment-bg);
+  border: 3px solid var(--ka-brass-deep);
+  outline: 1px solid var(--ka-brass-hi);
+  outline-offset: -7px;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1px rgb(125 85 20 / 0.35),
+    0 24px 64px rgb(0 0 0 / 0.52);
+}
+
+/* Header: eyebrow + serif title left, enamel song tabs, brass-coin close */
+.sve-khidki-shell .sve-khidki-top {
+  padding-bottom: 9px;
+  border-bottom: 2px solid var(--ka-brass);
+  box-shadow: 0 3px 0 -2px rgb(201 151 63 / 0.45);
+}
+.sve-khidki-shell .sve-khd-chip {
+  padding: 6px 12px;
+  border-radius: 7px 7px 3px 3px;
+  border: 1.5px solid var(--ka-navy);
+  border-bottom: 3px solid var(--ka-brass);
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  color: #f3e7cf;
+  letter-spacing: 0.02em;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.sve-khidki-shell .sve-khd-chip:hover { transform: translateY(-1px); }
+.sve-khidki-shell .sve-khd-chip.is-active {
+  background: var(--ka-gold-btn);
+  color: var(--ka-ink);
+  border-color: var(--ka-brass-deep);
+  border-bottom-color: var(--kc, var(--ka-vermilion));
+  box-shadow: 0 3px 10px rgb(201 151 63 / 0.55);
+}
+.sve-khidki-shell .sve-khd-close {
+  width: 36px; height: 36px; flex: 0 0 auto;
+  background: var(--ka-coin);
+  border: 2px solid var(--ka-brass-deep);
+  color: var(--ka-brass-dark);
+  box-shadow: 0 2px 6px rgb(74 50 8 / 0.45), inset 0 1px 2px rgb(255 255 255 / 0.7);
+}
+.sve-khidki-shell .sve-khd-close:hover { filter: brightness(1.07); }
+
+/* --- Brass window frame: arched top, layered bevel, corner rivets --- */
+.sve-khidki-shell .sve-khd-frame {
+  border: 11px solid #8a5f1c;
+  border-radius: 26px 26px 14px 14px;
+  outline: 2px solid var(--ka-ink);
+  outline-offset: 0;
+  box-shadow:
+    inset 0 0 0 3px var(--ka-brass-hi),
+    inset 0 0 0 6px #5d4026,
+    inset 0 0 46px rgb(0 0 0 / 0.5),
+    0 10px 24px rgb(43 30 20 / 0.35);
+}
+.sve-khd-rivets {
+  position: absolute; inset: 0; z-index: 7; pointer-events: none;
+  background:
+    radial-gradient(circle at 14px 14px, #ffe9a8 0 2.5px, #8a5f1c 3.5px, transparent 5px),
+    radial-gradient(circle at calc(100% - 14px) 14px, #ffe9a8 0 2.5px, #8a5f1c 3.5px, transparent 5px),
+    radial-gradient(circle at 14px calc(100% - 14px), #ffe9a8 0 2.5px, #8a5f1c 3.5px, transparent 5px),
+    radial-gradient(circle at calc(100% - 14px) calc(100% - 14px), #ffe9a8 0 2.5px, #8a5f1c 3.5px, transparent 5px);
+}
+
+/* --- Fog lens: glass sheen, vignette, condensation creeping from edges --- */
+.sve-khd-lens {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  background:
+    linear-gradient(112deg, transparent 26%, rgb(255 255 255 / 0.13) 40%, rgb(255 255 255 / 0.03) 50%, transparent 62%),
+    radial-gradient(ellipse 120% 105% at 50% 42%, transparent 58%, rgb(16 32 40 / 0.34) 100%),
+    radial-gradient(circle at 4% 96%, rgb(238 244 242 / 0.5), transparent 30%),
+    radial-gradient(circle at 97% 92%, rgb(238 244 242 / 0.42), transparent 28%),
+    radial-gradient(circle at 50% 108%, rgb(238 244 242 / 0.38), transparent 42%);
+  box-shadow: inset 0 0 0 1px rgb(255 246 224 / 0.35), inset 0 -18px 30px -18px rgb(238 244 242 / 0.55);
+}
+.sve-khidki-shell .sve-khd-fog {
+  background:
+    radial-gradient(circle at 18% 78%, rgb(255 255 255 / 0.5) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 82% 66%, rgb(255 255 255 / 0.45) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 64% 88%, rgb(255 255 255 / 0.5) 0 2px, transparent 3.5px),
+    radial-gradient(circle at 34% 92%, rgb(255 255 255 / 0.45) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 50% 45%, rgb(242 245 242 / 0.55), var(--fog-tint, rgb(210 224 220 / 0.72)));
+  background-size: 90px 90px, 120px 120px, 150px 150px, 110px 110px, 100% 100%;
+}
+
+/* --- Brass shutter slats + riveted pull handle --- */
+.sve-khidki-shell .sve-khd-shutter {
+  background: linear-gradient(180deg, #6b4a26 0%, #8a6238 82%, var(--ka-brass) 100%);
+  border-bottom: 5px solid var(--ka-ink);
+}
+.sve-khidki-shell .sve-khd-slats {
+  background:
+    repeating-linear-gradient(180deg,
+      rgb(255 226 160 / 0.16) 0 3px,
+      rgb(90 58 24 / 0.55) 3px 5px,
+      rgb(0 0 0 / 0.22) 5px 13px,
+      rgb(255 214 140 / 0.07) 13px 15px);
+}
+.sve-khidki-shell .sve-khd-handle {
+  height: 32px;
+  background: linear-gradient(180deg, #f6d57a, #d9a83e 55%, #a8741f);
+  border-top: 2px solid var(--ka-brass-dark);
+  box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.65);
+}
+.sve-khidki-shell .sve-khd-handle span {
+  width: 34px; height: 6px;
+  background: linear-gradient(180deg, rgb(74 50 8 / 0.75), rgb(74 50 8 / 0.45));
+  box-shadow: 0 1px 1px rgb(255 240 200 / 0.6);
+}
+
+/* --- Station sign: enamel plate bolted to the frame, top-left --- */
+.sve-khd-station-sign {
+  position: absolute; top: 12px; left: 12px; z-index: 6;
+  max-width: min(64%, 340px);
+  padding: 6px 12px 7px;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  border: 2px solid var(--ka-brass);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  color: #f6ecd9;
+}
+.sve-khd-station-sign small {
+  display: block;
+  font-family: var(--sve-font-mono, monospace);
+  font-size: 0.56rem; font-weight: 800; letter-spacing: 0.16em;
+  color: var(--ka-brass-hi);
+}
+.sve-khd-station-sign strong {
+  display: block;
+  font-family: var(--sve-font-display, Georgia, serif);
+  font-size: clamp(0.86rem, 1.6vw, 1.05rem); line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sve-khd-station-sign em {
+  display: block; font-style: normal;
+  font-size: 0.68rem; font-weight: 700; color: #c3cfdb;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Tier badge as a rubber stamp; caption as enamel lyric plate */
+.sve-khidki-shell .sve-khd-tier-badge {
+  transform: rotate(-2deg);
+  border: 2px dashed var(--ka-brass-deep);
+  border-radius: 6px;
+  background: rgb(253 248 236 / 0.94);
+  color: var(--ka-brass-deep);
+  letter-spacing: 0.04em;
+}
+.sve-khidki-shell .sve-khd-tier-badge.is-crystal {
+  border-color: var(--ka-leaf); color: #14532d;
+  background: rgb(226 240 214 / 0.95);
+}
+.sve-khidki-shell .sve-khd-caption-pill {
+  border: 2px solid var(--ka-brass);
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgb(31 58 86 / 0.92), rgb(22 40 60 / 0.94));
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+}
+
+/* Controls: gold open, navy pause coin, teal mute */
+.sve-khidki-shell #khd-open-toggle {
+  background: var(--ka-gold-btn);
+  border: 1.5px solid var(--ka-brass-deep);
+  color: var(--ka-ink); font-weight: 800;
+  box-shadow: 0 3px 0 var(--ka-brass-deep);
+}
+.sve-khidki-shell #khd-pause-btn {
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  border: 1.5px solid var(--ka-navy);
+  color: var(--ka-brass-hi); font-weight: 800;
+  box-shadow: 0 3px 0 #0b1622;
+}
+.sve-khidki-shell #khd-mute-btn {
+  background: linear-gradient(180deg, var(--ka-teal-hi), var(--ka-teal));
+  border: 1.5px solid #0d4541;
+  color: #eafffb; font-weight: 800;
+  box-shadow: 0 3px 0 #0d4541;
+}
+.sve-khidki-shell #khd-open-toggle:active,
+.sve-khidki-shell #khd-pause-btn:active,
+.sve-khidki-shell #khd-mute-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgb(0 0 0 / 0.4); }
+
+/* --- Learning panel: parchment ticket, navy/gold tabs (reference) --- */
+.sve-khidki-shell .sve-khd-panel {
+  background: var(--ka-parchment-bg);
+  border: 2px solid var(--ka-brass-deep);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgb(201 151 63 / 0.4);
+}
+.sve-khidki-shell .sve-khd-tabs {
+  gap: 6px; padding: 8px 8px 0;
+  background: transparent; border-bottom: 2px solid var(--ka-brass);
+}
+.sve-khidki-shell .sve-khd-tab {
+  border-radius: 8px 8px 0 0;
+  border: 1.5px solid var(--ka-navy); border-bottom: none;
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  color: #f3e7cf;
+}
+.sve-khidki-shell .sve-khd-tab.is-active {
+  background: var(--ka-gold-btn);
+  border-color: var(--ka-brass-deep);
+  color: var(--ka-ink);
+}
+
+/* Lyric cards as perforated tickets; word tokens as lyric chips */
+.sve-khidki-shell .sve-khd-lyric-card {
+  position: relative;
+  background: var(--ka-cream);
+  border: 1.5px solid #cbb17d;
+  border-left: 2px dashed var(--ka-brass);
+  border-radius: 4px 10px 10px 4px;
+  box-shadow: 0 2px 6px rgb(125 85 20 / 0.14);
+}
+.sve-khidki-shell .sve-khd-tok {
+  display: inline-flex; align-items: baseline; gap: 5px;
+  padding: 5px 11px; min-height: 32px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ka-brass);
+  background: linear-gradient(180deg, #fffdf6, #f8efd9);
+  box-shadow: 0 2px 0 rgb(201 151 63 / 0.55);
+  transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+.sve-khidki-shell .sve-khd-tok:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #fff6da, #fce9ae);
+  border-color: var(--ka-vermilion);
+}
+.sve-khidki-shell .sve-khd-tok:active { transform: translateY(1px); box-shadow: 0 0 0 transparent; }
+.sve-khidki-shell .sve-khd-tok small { color: var(--ka-vermilion); font-weight: 800; }
+.sve-khidki-shell .sve-khd-tok .sve-khd-tok-gloss { color: #6e5225; font-weight: 600; }
+.sve-khidki-shell .sve-khd-tok.is-caught {
+  background: linear-gradient(180deg, #e7f3d8, #d1e9bd);
+  border-color: var(--ka-leaf); color: #14532d;
+  box-shadow: 0 2px 0 rgb(43 122 61 / 0.5);
+}
+.sve-khidki-shell .sve-khd-explain {
+  border: 2px solid var(--ka-brass);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+}
+.sve-khidki-shell .sve-khd-opt {
+  border: 1.5px solid #cbb17d;
+  border-right: 2px dashed var(--ka-brass);
+  border-radius: 9px 4px 4px 9px;
+  background: var(--ka-cream);
+  box-shadow: 0 2px 0 rgb(201 151 63 / 0.45);
+}
+.sve-khidki-shell .sve-khd-opt:hover { border-color: var(--ka-vermilion); background: #fcefb8; }
+
+/* ============================== RADIO ==============================
+   Vintage dial cabinet. Markup lives in main.ts (#radio-popover);
+   CSS-only skin, mute/volume/station behaviour untouched. */
+
+.sve-radio-popover {
+  padding: 14px 14px 12px;
+  border-radius: 16px;
+  border: 3px solid #3a2412;
+  background:
+    repeating-linear-gradient(92deg, rgb(255 214 140 / 0.05) 0 3px, transparent 3px 9px),
+    linear-gradient(180deg, #6b4423, #4a2c14 60%, #3a2110);
+  box-shadow:
+    inset 0 1px 0 rgb(255 226 160 / 0.35),
+    inset 0 0 0 2px rgb(201 151 63 / 0.5),
+    0 18px 42px rgb(10 18 28 / 0.55);
+  color: #f6ecd9;
+}
+/* Dial window: amber glass, frequency ticks, red needle */
+.sve-radio-popover .sve-radio-head {
+  position: relative;
+  margin-bottom: 12px;
+  padding: 10px 12px 16px;
+  border-radius: 10px;
+  border: 2px solid var(--ka-brass-deep);
+  background:
+    repeating-linear-gradient(90deg, rgb(74 50 8 / 0.55) 0 1.5px, transparent 1.5px 14px) bottom 4px left 10px / calc(100% - 20px) 9px no-repeat,
+    linear-gradient(180deg, #fdf3d3, #f6df9e 70%, #eec97e);
+  box-shadow: inset 0 2px 8px rgb(125 85 20 / 0.45), inset 0 -1px 0 rgb(255 255 255 / 0.6);
+}
+.sve-radio-popover .sve-radio-head::after {
+  content: ""; position: absolute; left: 62%; bottom: 2px;
+  width: 2.5px; height: 15px; border-radius: 2px;
+  background: var(--ka-vermilion);
+  box-shadow: 0 0 5px rgb(201 62 22 / 0.8);
+  pointer-events: none;
+}
+.sve-radio-popover .sve-radio-head strong {
+  font-family: var(--sve-font-display, Georgia, serif);
+  font-size: 1rem; letter-spacing: 0.02em; color: var(--ka-navy);
+}
+.sve-radio-popover .sve-radio-head small { color: #6e5225; font-weight: 700; }
+.sve-radio-popover #rad-toggle {
+  flex: 0 0 auto;
+  background: var(--ka-coin);
+  border: 2px solid var(--ka-brass-deep);
+  border-radius: 999px;
+  color: var(--ka-brass-dark); font-weight: 900;
+  box-shadow: 0 3px 0 var(--ka-brass-dark), inset 0 1px 2px rgb(255 255 255 / 0.7);
+}
+.sve-radio-popover #rad-toggle:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ka-brass-dark); }
+
+/* Preset keys: chunky cream push-buttons, lit amber when tuned in */
+.sve-radio-popover .sve-radio-grid { gap: 8px; margin-bottom: 12px; }
+.sve-radio-popover .sve-radio-st {
+  position: relative;
+  padding: 8px 4px 7px; min-height: 56px;
+  border-radius: 9px;
+  border: 1.5px solid #2b1a0c;
+  border-top: 4px solid var(--st-col, var(--ka-brass));
+  background: linear-gradient(180deg, #fff9ec, #eedcb7);
+  box-shadow: 0 4px 0 #2b1a0c, inset 0 1px 0 rgb(255 255 255 / 0.8);
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+.sve-radio-popover .sve-radio-st:hover { transform: translateY(-1px); box-shadow: 0 5px 0 #2b1a0c; }
+.sve-radio-popover .sve-radio-st:active { transform: translateY(3px); box-shadow: 0 1px 0 #2b1a0c; }
+.sve-radio-popover .sve-radio-st small {
+  font-family: var(--sve-font-mono, monospace); font-weight: 800; letter-spacing: 0.06em;
+}
+.sve-radio-popover .sve-radio-st.is-active {
+  background: linear-gradient(180deg, #ffe9a8, #f3ce72);
+  color: var(--ka-ink);
+  border-color: var(--ka-brass-dark);
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #2b1a0c, 0 0 14px rgb(243 206 114 / 0.75), inset 0 0 10px rgb(255 255 255 / 0.55);
+}
+.sve-radio-popover .sve-radio-st.is-active small { color: var(--ka-vermilion); }
+
+/* Volume: brass groove + round bakelite-brass knob */
+.sve-radio-popover .sve-radio-vol { color: var(--ka-brass-hi); letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.68rem; }
+.sve-radio-popover .sve-radio-vol input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  height: 8px; border-radius: 999px;
+  background: linear-gradient(180deg, #2b1a0c, #54351a);
+  border: 1px solid rgb(243 206 114 / 0.5);
+  cursor: pointer;
+}
+.sve-radio-popover .sve-radio-vol input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--ka-coin);
+  border: 2px solid var(--ka-brass-dark);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.55), inset 0 1px 2px rgb(255 255 255 / 0.8);
+}
+.sve-radio-popover .sve-radio-vol input[type="range"]::-moz-range-thumb {
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--ka-coin);
+  border: 2px solid var(--ka-brass-dark);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.55);
+}
+.sve-radio-popover .sve-radio-hint {
+  background: rgb(253 248 236 / 0.92);
+  border: 1.5px dashed var(--ka-vermilion);
+  color: #7d2207;
+}
+
+/* ============================== ADDA ===============================
+   Arcade ticket cards: perforated stubs, admit-one header stub,
+   gold active tab, stamp checks. */
+
+.sve-adda-modal.sve-adda-ticket {
+  background: var(--ka-parchment-bg);
+  border: 3px solid var(--ka-brass-deep);
+  outline: 1px solid var(--ka-brass-hi);
+  outline-offset: -7px;
+  border-radius: 14px;
+}
+.sve-adda-modal .sve-ak-header {
+  background:
+    radial-gradient(circle at 100% 0%, rgb(201 151 63 / 0.28), transparent 42%),
+    linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  border-bottom: 3px solid var(--ka-brass);
+}
+.sve-adda-stub {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border: 2px dashed var(--ka-brass-hi);
+  border-radius: 6px;
+  transform: rotate(3deg);
+  font-family: var(--sve-font-mono, monospace);
+  font-size: 0.6rem; font-weight: 800; letter-spacing: 0.14em;
+  line-height: 1.5; text-align: center;
+  color: var(--ka-brass-hi);
+}
+.sve-adda-modal #adda-close {
+  width: 36px; height: 36px; flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ka-coin);
+  border: 2px solid var(--ka-brass-deep);
+  color: var(--ka-brass-dark); font-weight: 900;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4), inset 0 1px 2px rgb(255 255 255 / 0.7);
+}
+
+/* Ticket tabs: navy inactive, gold active (reference) */
+.sve-adda-modal .sve-ak-tabs {
+  background: transparent;
+  border-bottom: 2px solid var(--ka-brass);
+  padding-bottom: 0;
+}
+.sve-adda-modal .sve-ak-tab {
+  border-radius: 8px 8px 0 0;
+  border: 1.5px solid var(--ka-navy); border-bottom: none;
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  color: #f3e7cf;
+}
+.sve-adda-modal .sve-ak-tab.is-active {
+  background: var(--ka-gold-btn);
+  border-color: var(--ka-brass-deep);
+  color: var(--ka-ink);
+  box-shadow: 0 -3px 12px rgb(201 151 63 / 0.45);
+}
+
+/* Roster: arcade ticket stubs with perforated coach strip */
+.sve-adda-modal .sve-meme-roster-btn {
+  position: relative;
+  background: linear-gradient(180deg, var(--ka-cream), #f3e4c3);
+  border: 1.5px solid #cbb17d;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 rgb(201 151 63 / 0.55);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.sve-adda-modal .sve-meme-roster-btn:hover { transform: translateY(-2px); }
+.sve-adda-modal .sve-meme-roster-btn.is-active {
+  background: linear-gradient(180deg, #fff3cf, #f6df9e);
+  border-color: var(--ka-brass-deep);
+  box-shadow: 0 3px 0 var(--ka-brass-deep), 0 0 16px rgb(243 206 114 / 0.65);
+}
+.sve-adda-modal .sve-meme-roster-coach {
+  border-top: 2px dashed rgb(201 151 63 / 0.8);
+  padding-top: 3px; margin-top: 2px;
+  font-family: var(--sve-font-mono, monospace);
+  letter-spacing: 0.1em;
+}
+.sve-adda-modal .sve-meme-check {
+  transform: rotate(-8deg);
+  border: 2px solid var(--ka-leaf);
+  border-radius: 50%;
+  background: rgb(226 240 214 / 0.95);
+  color: #14532d; font-weight: 900;
+}
+
+/* Arena + game cards: big perforated tickets */
+.sve-adda-modal .sve-meme-arena,
+.sve-adda-modal .sve-adda-card {
+  position: relative;
+  background: var(--ka-cream);
+  border: 1.5px solid #cbb17d;
+  border-left: 2px dashed var(--ka-brass);
+  border-radius: 5px 14px 14px 5px;
+  box-shadow: 0 4px 14px rgb(125 85 20 / 0.16);
+  padding: 14px 16px;
+}
+.sve-adda-modal .sve-meme-arena::before,
+.sve-adda-modal .sve-adda-card::before,
+.sve-adda-modal .sve-meme-arena::after,
+.sve-adda-modal .sve-adda-card::after {
+  content: ""; position: absolute; left: -9px;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: #f3e4c3;
+  border-right: 1.5px solid #cbb17d;
+  pointer-events: none;
+}
+.sve-adda-modal .sve-meme-arena::before,
+.sve-adda-modal .sve-adda-card::before { top: -9px; }
+.sve-adda-modal .sve-meme-arena::after,
+.sve-adda-modal .sve-adda-card::after { bottom: -9px; }
+.sve-adda-modal .sve-adda-stage {
+  background: linear-gradient(180deg, #fffdf6, #f8efd9);
+  border: 1.5px solid var(--ka-brass);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(201 151 63 / 0.35);
+}
+
+/* Answer options: ticket cards with tear-off stub edge */
+.sve-adda-modal .sve-adda-opt {
+  position: relative;
+  background: linear-gradient(180deg, #fffdf6, #f8efd9);
+  border: 1.5px solid #cbb17d;
+  border-right: 2px dashed var(--ka-brass);
+  border-radius: 10px 5px 5px 10px;
+  box-shadow: 0 3px 0 rgb(201 151 63 / 0.5);
+  transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+}
+.sve-adda-modal .sve-adda-opt::after {
+  content: "★"; position: absolute; right: 7px; top: 50%;
+  transform: translateY(-50%);
+  color: rgb(201 151 63 / 0.75); font-size: 0.8rem;
+  pointer-events: none;
+}
+.sve-adda-modal .sve-adda-opt:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--ka-vermilion);
+  box-shadow: 0 5px 0 rgb(201 62 22 / 0.4);
+}
+.sve-adda-modal .sve-adda-opt.is-win {
+  background: linear-gradient(180deg, #e7f3d8, #cfe8b8);
+  border-color: var(--ka-leaf);
+  box-shadow: 0 3px 0 var(--ka-leaf);
+}
+.sve-adda-modal .sve-adda-opt.is-win::after { content: "✓"; color: var(--ka-leaf); font-weight: 900; }
+.sve-adda-modal .sve-adda-opt.is-miss {
+  background: linear-gradient(180deg, #fbe4d8, #f6cdb8);
+  border-color: var(--ka-vermilion);
+  box-shadow: 0 3px 0 var(--ka-vermilion);
+}
+
+/* X-ray words = lyric chips; VS = brass coin; player = navy ticket */
+.sve-adda-modal .sve-meme-xray-word {
+  border: 1.5px solid var(--ka-brass);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fffdf6, #f8efd9);
+  box-shadow: 0 2px 0 rgb(201 151 63 / 0.55);
+}
+.sve-adda-modal .sve-meme-xray-word:hover {
+  background: linear-gradient(180deg, #fff6da, #fce9ae);
+  border-color: var(--ka-vermilion);
+}
+.sve-adda-modal .sve-meme-vs-badge {
+  background: var(--ka-coin);
+  border: 2px solid var(--ka-brass-deep);
+  color: var(--ka-brass-dark);
+  box-shadow: 0 3px 8px rgb(74 50 8 / 0.45), inset 0 1px 2px rgb(255 255 255 / 0.7);
+}
+.sve-adda-modal .sve-meme-player-chip {
+  background: linear-gradient(180deg, var(--ka-navy-2), var(--ka-navy));
+  border: 2px dashed var(--ka-brass);
+  border-radius: 10px;
+  color: #f6ecd9;
+}
+.sve-adda-modal .sve-meme-super,
+.sve-adda-modal .sve-adda-banner {
+  background: var(--ka-gold-btn);
+  border: 2px solid var(--ka-brass-deep);
+  color: var(--ka-ink);
+  box-shadow: 0 4px 14px rgb(201 151 63 / 0.5);
+}
+.sve-adda-modal .sve-meme-ko-card {
+  border: 2px dashed var(--ka-brass-deep);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff6da, #f6df9e);
+}
+.sve-adda-modal .sve-bgm-item {
+  background: var(--ka-cream);
+  border: 1.5px solid #cbb17d;
+  border-left: 2px dashed var(--ka-brass);
+  border-radius: 4px 10px 10px 4px;
+}
+
+/* Focus rings on every new surface */
+.sve-khidki-shell button:focus-visible,
+.sve-adda-modal button:focus-visible,
+.sve-radio-popover button:focus-visible,
+.sve-radio-popover input:focus-visible {
+  outline: 3px solid var(--ka-vermilion);
+  outline-offset: 2px;
+}
+
+/* ============================== MOBILE ============================== */
+
+@media (max-width: 860px) {
+  .sve-khidki-shell { padding: 10px 10px 12px; }
+  .sve-khidki-shell .sve-khidki-songs {
+    flex-wrap: nowrap; overflow-x: auto; max-width: 100%;
+    padding-bottom: 4px; scrollbar-width: none;
+  }
+  .sve-khidki-shell .sve-khidki-songs::-webkit-scrollbar { display: none; }
+  .sve-khidki-shell .sve-khd-chip { flex: 0 0 auto; min-height: 36px; }
+  .sve-khidki-shell .sve-khd-frame { min-height: 238px; border-width: 8px; border-radius: 20px 20px 12px 12px; }
+  .sve-khd-station-sign { top: 8px; left: 8px; max-width: 72%; padding: 4px 9px 5px; }
+  .sve-khd-station-sign strong { font-size: 0.82rem; }
+  .sve-khidki-shell .sve-khd-tier-badge { top: auto; bottom: 52px; right: 8px; }
+  .sve-khidki-shell .sve-khd-tab { font-size: 0.7rem; padding: 8px 2px; min-height: 40px; }
+  .sve-khidki-shell .sve-khd-tok { min-height: 38px; padding: 6px 12px; }
+  .sve-khidki-shell .sve-khd-controls .sve-btn { min-height: 40px; }
+
+  .sve-radio-popover { right: 8px; left: 8px; width: auto; }
+  .sve-radio-popover .sve-radio-st { min-height: 60px; }
+
+  .sve-adda-stub { display: none; }
+  .sve-adda-modal .sve-ak-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .sve-adda-modal .sve-ak-tabs::-webkit-scrollbar { display: none; }
+  .sve-adda-modal .sve-ak-tab { flex: 0 0 auto; min-height: 40px; }
+  .sve-adda-modal .sve-meme-roster {
+    display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
+    padding-bottom: 6px; scrollbar-width: none;
+  }
+  .sve-adda-modal .sve-meme-roster::-webkit-scrollbar { display: none; }
+  .sve-adda-modal .sve-meme-roster-btn { flex: 0 0 92px; scroll-snap-align: start; }
+  .sve-adda-modal .sve-adda-opts { grid-template-columns: 1fr; }
+  .sve-adda-modal .sve-adda-opt { min-height: 56px; }
+  .sve-adda-modal .sve-meme-arena,
+  .sve-adda-modal .sve-adda-card { padding: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sve-khidki-shell .sve-khd-chip,
+  .sve-khidki-shell .sve-khd-tok,
+  .sve-radio-popover .sve-radio-st,
+  .sve-adda-modal .sve-meme-roster-btn,
+  .sve-adda-modal .sve-adda-opt { transition: none; }
+}

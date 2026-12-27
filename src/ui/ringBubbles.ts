@@ -65,21 +65,21 @@ export function ringBubbleHtml(u: RingUtterance, ctx: RingContext): string {
   <div class="sve-ring-bubble" data-ring="${ring}" data-lang="${esc(u.lang)}"
        style="border:2px solid ${colour};border-radius:14px;padding:10px 12px;background:#fffdf6;max-width:420px">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
-      <strong style="color:#16283c">${esc(u.speakerName)}</strong>
+      <strong class="sve-ring-name" style="color:#16283c">${esc(u.speakerName)}</strong>
       <span data-ring-tag lang="${esc(u.lang)}"
             style="background:${colour};color:#fff;border-radius:999px;padding:2px 9px;font-size:.72rem;font-weight:800">
         ${esc(languageTag(u.lang))} · ${esc(RING_CHIP[ring])}
       </span>
       <span style="font-size:.72rem;color:#4c5a68">${lockHint}</span>
     </div>
-    <button type="button" data-ring-tap
+    <button type="button" class="sve-ring-tap" data-ring-tap
             aria-label="Hear the meaning of ${esc(u.speakerName)}'s line in your language"
             style="display:block;width:100%;text-align:left;background:none;border:none;padding:0;cursor:pointer">
-      <span lang="${esc(u.lang)}" style="display:block;font-size:1.05rem;color:#16283c;line-height:1.45">${esc(u.text)}</span>
+      <span lang="${esc(u.lang)}" class="sve-ring-text" style="display:block;font-size:1.05rem;color:#16283c;line-height:1.45">${esc(u.text)}</span>
       ${u.phonetic ? `<span style="display:block;color:#4c5a68;font-size:.82rem;margin-top:2px">${esc(u.phonetic)}</span>` : ''}
-      <span style="display:block;color:${colour};font-size:.75rem;font-weight:700;margin-top:6px">👆 Tap for meaning in your language</span>
+      <span class="sve-ring-cta" style="display:block;color:${colour};font-size:.75rem;font-weight:700;margin-top:6px">👆 Tap for meaning in your language</span>
     </button>
-    <p data-ring-gloss role="status" aria-live="polite" hidden
+    <p class="sve-ring-gloss" data-ring-gloss role="status" aria-live="polite" hidden
        style="margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#f4ecd9;color:#16283c;line-height:1.45"></p>
   </div>`;
 }

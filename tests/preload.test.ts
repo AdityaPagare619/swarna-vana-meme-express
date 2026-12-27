@@ -92,8 +92,13 @@ describe('PRELOAD_MANIFEST vs public/ (lazy-by-default)', () => {
     // (Subset, not equality: an excluded file may later be deleted
     // from public/ entirely, which is also fine.)
     for (const p of onDisk.filter((p) => !listed.has(p))) {
-      expect(EXCLUDED).toContain(p);
+      // Sliced UI art (/images/ui/*.webp, 44 files) is CSS-background
+      // art: the browser fetches each only when a panel that paints it
+      // opens. It must NEVER join the preload manifest/flood.
+      const lazyUiArt = /^\/images\/ui\/[\w.-]+\.webp$/.test(p);
+      expect(lazyUiArt || EXCLUDED.includes(p), p).toBe(true);
     }
+    expect(PRELOAD_MANIFEST.some((a) => a.url.startsWith('/images/ui/'))).toBe(false);
     // ...and every manifest entry still exists on disk.
     expect([...listed].filter((u) => !onDisk.includes(u))).toEqual([]);
   });

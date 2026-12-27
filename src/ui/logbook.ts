@@ -4,6 +4,7 @@
 //   2. Gossip & Kinship — live NPC kinship meters (Stranger -> Apna!), Hades badges, active rumors
 //   3. Telegrams       — vintage Indian Post-and-Telegraph slips + live Sarvam-105B rumor generator
 
+import './styles/panels-rest.css';
 import type {
   ApnaSnapshot as ContractApnaSnapshot,
   CliffhangerTelegram as ContractTelegram,

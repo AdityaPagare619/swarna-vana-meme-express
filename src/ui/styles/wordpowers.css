@@ -1,0 +1,528 @@
+/* ==========================================================================
+   WORD POWERS / VANU PANEL — brass-framed cream ticket panel.
+   Reference: cream paper, navy header, brass frame, stamp rows, Vanu avatar.
+   Lane 1 owns design-system.css (.sve-panel/.sve-btn/.sve-tab/.sve-chip/
+   .sve-stamp + tokens); this sheet only lays out the bol-* surfaces and
+   consumes tokens with fallbacks so it stands alone if loaded first.
+   ========================================================================== */
+
+#bol-panel {
+  --wp-paper: var(--sve-paper, #fdf8ec);
+  --wp-cream: var(--sve-cream, #f6ecd9);
+  --wp-cream-2: var(--sve-cream-2, #efe0c4);
+  --wp-ink: var(--sve-ink, #22303f);
+  --wp-ink-soft: var(--sve-ink-soft, #4c5a68);
+  --wp-navy: var(--sve-navy, #16283c);
+  --wp-navy-2: var(--sve-navy-2, #1f3a56);
+  --wp-on-navy: var(--sve-on-navy, #f3e7cf);
+  --wp-on-navy-soft: var(--sve-on-navy-soft, #c3cfdb);
+  --wp-brass: var(--sve-brass, #c9973f);
+  --wp-brass-bright: var(--sve-brass-bright, #e3b45c);
+  --wp-brass-deep: var(--sve-brass-deep, #7d5514);
+  --wp-brass-wash: var(--sve-brass-wash, #f0dfb4);
+  --wp-vermilion: var(--sve-vermilion, #c93e16);
+  --wp-vermilion-deep: var(--sve-vermilion-deep, #a52f0e);
+  --wp-vermilion-wash: var(--sve-vermilion-wash, #f7ddcd);
+  --wp-leaf: var(--sve-leaf, #3e6b34);
+  --wp-leaf-wash: var(--sve-leaf-wash, #e2e8cf);
+  --wp-line: var(--sve-line, #d8c49a);
+  --wp-font-display: var(--sve-font-display, "Fraunces", Georgia, serif);
+  --wp-font-ui: var(--sve-font-ui, system-ui, sans-serif);
+
+  position: fixed;
+  inset: 3% 4%;
+  max-width: 980px;
+  margin-inline: auto;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0; /* .sve-panel pads; header/body own their spacing here */
+  color: var(--wp-ink);
+  font-family: var(--wp-font-ui);
+  background:
+    radial-gradient(120% 60% at 100% 0%, rgb(201 151 63 / .12), transparent 55%),
+    linear-gradient(165deg, var(--wp-paper), var(--wp-cream) 55%, var(--wp-cream-2));
+  border: 3px solid var(--wp-brass);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1px var(--wp-brass-deep),
+    0 24px 60px rgb(10 20 35 / .45);
+}
+/* Inner brass hairline frame, clear of the scrolling body. */
+#bol-panel::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgb(201 151 63 / .45);
+  border-radius: 9px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ---------- Navy header with Vanu avatar ---------- */
+#bol-panel .bol-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px 13px;
+  color: var(--wp-on-navy);
+  background: linear-gradient(180deg, var(--wp-navy-2), var(--wp-navy));
+  border-bottom: 3px double var(--wp-brass);
+}
+#bol-panel .bol-avatar {
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #fdf8ec, var(--wp-brass-wash));
+  border: 2px solid var(--wp-brass);
+  box-shadow: 0 0 0 2px var(--wp-navy), 0 0 0 3.5px var(--wp-brass-deep);
+}
+#bol-panel .bol-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  transform: scale(1.35);
+  display: block;
+}
+#bol-panel .bol-head-text { min-width: 0; flex: 1 1 auto; }
+#bol-panel .bol-head h2 {
+  margin: 0;
+  font-family: var(--wp-font-display);
+  font-size: clamp(1.25rem, 3.4vw, 1.7rem);
+  line-height: 1.15;
+  letter-spacing: .01em;
+  color: var(--wp-on-navy);
+}
+#bol-panel .bol-head-sub {
+  margin: 3px 0 0;
+  font-size: .86rem;
+  color: var(--wp-on-navy-soft);
+}
+#bol-panel .bol-x {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  color: #3a2a08;
+  background: radial-gradient(circle at 35% 30%, var(--wp-brass-bright), var(--wp-brass) 65%, var(--wp-brass-deep));
+  border: 1.5px solid var(--wp-brass-deep);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), 0 2px 6px rgb(0 0 0 / .35);
+}
+#bol-panel .bol-x:hover { filter: brightness(1.07); }
+#bol-panel .bol-x:focus-visible,
+#bol-panel button:focus-visible,
+#bol-panel input:focus-visible {
+  outline: 2.5px solid var(--sve-focus, #a52f0e);
+  outline-offset: 2px;
+}
+
+/* ---------- Scrolling cream body ---------- */
+#bol-panel .bol-body {
+  position: relative;
+  z-index: 1;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  scrollbar-color: var(--wp-brass) transparent;
+}
+#bol-panel .bol-intro { margin: 0 0 14px; color: var(--wp-ink-soft); font-size: .95rem; }
+#bol-panel .bol-section-label {
+  margin: 18px 0 8px;
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--wp-vermilion-deep);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#bol-panel .bol-section-label::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--wp-line);
+}
+
+/* ---------- Nani waveform (single progress bar) ---------- */
+#bol-panel .bol-wave,
+.bol-wave {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, var(--wp-paper, #fdf8ec), var(--wp-cream, #f6ecd9));
+  border: 1.5px solid var(--wp-line, #d8c49a);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 #fff, 0 1px 3px rgb(22 40 60 / .1);
+}
+.bol-wave-name {
+  font-family: var(--wp-font-display, Georgia, serif);
+  font-weight: 700;
+  color: var(--wp-navy, #16283c);
+  white-space: nowrap;
+}
+.bol-wave-bars {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 38px;
+  min-width: 0;
+}
+.bol-wave-bar {
+  flex: 1 1 0;
+  min-width: 4px;
+  max-width: 14px;
+  border-radius: 3px 3px 1px 1px;
+  background: repeating-linear-gradient(180deg, #cbb98f 0 3px, #bfa978 3px 4px);
+  transition: background .5s ease, opacity .5s ease;
+}
+.bol-wave-bar.is-lit {
+  background: linear-gradient(180deg, var(--wp-brass-bright, #e3b45c), var(--wp-brass, #c9973f));
+  box-shadow: 0 0 6px rgb(227 180 92 / .65);
+}
+.bol-wave.is-complete .bol-wave-bar.is-lit {
+  background: linear-gradient(180deg, #7fae5f, var(--wp-leaf, #3e6b34));
+}
+.bol-wave-label {
+  font-size: .85rem;
+  font-weight: 700;
+  color: var(--wp-brass-deep, #7d5514);
+  white-space: nowrap;
+}
+.bol-wave.is-complete .bol-wave-label { color: var(--wp-leaf, #3e6b34); }
+
+/* ---------- Word belt chips (stage colours) ---------- */
+.bol-belt {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 9px;
+  margin-top: 10px;
+}
+.bol-belt .bol-belt-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 10px 8px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wp-line, #d8c49a);
+  background: var(--wp-paper, #fdf8ec);
+  color: var(--wp-ink, #22303f);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 #fff, 0 1px 3px rgb(22 40 60 / .1);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.bol-belt .bol-belt-card:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 10px rgb(22 40 60 / .16);
+}
+.bol-belt-native { font-size: 1.12rem; font-weight: 700; line-height: 1.25; }
+.bol-belt-roman { font-size: .8rem; color: var(--wp-ink-soft, #4c5a68); }
+.bol-belt-stage {
+  margin-top: 3px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: .64rem;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  background: rgb(22 40 60 / .07);
+  color: var(--wp-ink-soft, #4c5a68);
+}
+.bol-belt-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--wp-brass, #c9973f);
+  border-radius: 0 3px 3px 0;
+}
+.bol-belt .bol-belt-card.is-unheard {
+  border-style: dashed;
+  background: transparent;
+  color: var(--wp-ink-soft, #4c5a68);
+  cursor: default;
+  box-shadow: none;
+  opacity: .75;
+}
+.bol-belt .bol-belt-card.is-heard { background: var(--wp-cream, #f6ecd9); }
+.bol-belt .bol-belt-card.is-guessed { border-color: var(--wp-brass, #c9973f); border-style: dashed; }
+.bol-belt .bol-belt-card.is-guessed .bol-belt-stage { background: var(--wp-brass-wash, #f0dfb4); color: var(--wp-brass-deep, #7d5514); }
+.bol-belt .bol-belt-card.is-tried { border-color: var(--wp-navy-2, #1f3a56); }
+.bol-belt .bol-belt-card.is-tried .bol-belt-stage { background: var(--wp-navy, #16283c); color: var(--wp-on-navy, #f3e7cf); }
+.bol-belt .bol-belt-card.is-power,
+.bol-belt .bol-belt-card.is-stretched {
+  background: linear-gradient(180deg, #fdf3d8, var(--wp-brass-wash, #f0dfb4));
+  border-color: var(--wp-brass, #c9973f);
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 1px var(--wp-brass-wash, #f0dfb4), 0 2px 7px rgb(125 85 20 / .25);
+}
+.bol-belt .bol-belt-card.is-power .bol-belt-stage,
+.bol-belt .bol-belt-card.is-stretched .bol-belt-stage { background: var(--wp-brass, #c9973f); color: #fff8e6; }
+.bol-belt .bol-belt-card.is-kept { border-color: var(--wp-leaf, #3e6b34); background: var(--wp-leaf-wash, #e2e8cf); }
+.bol-belt .bol-belt-card.is-kept .bol-belt-stage { background: var(--wp-leaf, #3e6b34); color: #f2f7e8; }
+.bol-belt .bol-belt-card.is-kept .bol-belt-fill { background: var(--wp-leaf, #3e6b34); }
+
+/* ---------- Conductor notice strip ---------- */
+#bol-panel .bol-conductor {
+  margin: 14px 0 0;
+  padding: 9px 13px;
+  font-size: .9rem;
+  color: var(--wp-on-navy);
+  background: linear-gradient(180deg, var(--wp-navy-2), var(--wp-navy));
+  border: 1px solid var(--wp-brass-deep);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(201 151 63 / .35);
+}
+#bol-panel #bol-rings { margin-top: 10px; display: grid; gap: 8px; }
+#bol-panel #bol-rings:empty { margin: 0; }
+
+/* ---------- Gate ticket-stubs ---------- */
+#bol-panel .bol-gate {
+  position: relative;
+  display: flex;
+  margin: 12px 0;
+  background: linear-gradient(180deg, var(--wp-paper), #fbf2dd);
+  border: 1.5px solid var(--wp-line);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgb(22 40 60 / .1);
+  overflow: hidden;
+}
+#bol-panel .bol-gate.is-open { border-color: var(--wp-leaf); }
+#bol-panel .bol-gate.is-miss { border-color: var(--wp-vermilion); }
+#bol-panel .bol-stub {
+  flex: 0 0 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 14px 6px;
+  background:
+    radial-gradient(circle at 50% 0%, transparent 7px, var(--wp-cream-2) 7.5px),
+    linear-gradient(180deg, var(--wp-cream), var(--wp-cream-2));
+  border-right: 2px dashed var(--wp-brass);
+}
+#bol-panel .bol-seal {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  font-size: 27px;
+  line-height: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8e6, var(--wp-brass-wash) 60%, #e2c98c);
+  border: 2px solid var(--wp-brass);
+  box-shadow: inset 0 0 0 2.5px var(--wp-paper), inset 0 0 0 4px rgb(201 151 63 / .55),
+    0 2px 6px rgb(125 85 20 / .3);
+}
+#bol-panel .bol-gate.is-open .bol-seal {
+  border-color: var(--wp-leaf);
+  box-shadow: inset 0 0 0 2.5px var(--wp-paper), inset 0 0 0 4px rgb(62 107 52 / .5),
+    0 0 12px rgb(62 107 52 / .4);
+}
+#bol-panel .bol-stub-word {
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--wp-brass-deep);
+  text-align: center;
+}
+#bol-panel .bol-gate-main { flex: 1 1 auto; min-width: 0; padding: 13px 16px 14px; }
+#bol-panel .bol-gate h3 {
+  margin: 0 92px 5px 0;
+  font-family: var(--wp-font-display);
+  font-size: 1.12rem;
+  color: var(--wp-navy);
+}
+#bol-panel .bol-gate-need { margin: 0 0 10px; font-size: .92rem; color: var(--wp-ink-soft); }
+#bol-panel .bol-gate-need strong { color: var(--wp-ink); }
+
+/* OPEN stamp — lands on pass, stamp-row style. */
+#bol-panel .bol-stamp {
+  position: absolute;
+  display: inline-block;
+  text-align: center;
+  -webkit-mask: none;
+  mask: none;
+  background: rgb(253 248 236 / .55);
+  top: 12px;
+  right: 14px;
+  padding: 3px 10px;
+  font-size: .78rem;
+  font-weight: 900;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--wp-leaf);
+  border: 2.5px solid var(--wp-leaf);
+  border-radius: 6px;
+  transform: rotate(-7deg) scale(1.6);
+  opacity: 0;
+  pointer-events: none;
+}
+#bol-panel .bol-gate.is-open .bol-stamp {
+  opacity: .92;
+  transform: rotate(-7deg) scale(1);
+  transition: transform .18s cubic-bezier(.2, 2.2, .4, 1), opacity .12s ease;
+}
+
+/* Dark-coach lamp strip */
+#bol-panel .bol-dark {
+  height: 50px;
+  margin: 0 0 10px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0d1626, var(--wp-navy));
+  color: var(--wp-on-navy-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  border: 1px solid var(--wp-navy);
+  transition: background .8s ease, color .8s ease;
+}
+#bol-panel .bol-dark.is-lit {
+  background: radial-gradient(80% 160% at 50% 0%, #fff3c4, #ffe9a8 60%, var(--wp-brass-wash));
+  color: var(--wp-brass-deep);
+  border-color: var(--wp-brass);
+}
+
+/* ---------- Input + Say bevel, secondary actions ---------- */
+#bol-panel .bol-say-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+#bol-panel .bol-gate input {
+  flex: 1 1 190px;
+  min-width: 0;
+  padding: 10px 13px;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--wp-ink);
+  background: #fffdf6;
+  border: 1.5px solid var(--wp-line);
+  border-radius: 10px;
+  box-shadow: inset 0 2px 5px rgb(125 85 20 / .14);
+}
+#bol-panel .bol-gate input::placeholder { color: #9a8a68; }
+#bol-panel .bol-say {
+  flex: 0 0 auto;
+  padding: 10px 20px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  color: #3a2a08;
+  background: linear-gradient(180deg, var(--wp-brass-bright), var(--wp-brass) 55%, #b5852f);
+  border: 1.5px solid var(--wp-brass-deep);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .65), inset 0 -2px 0 rgb(125 85 20 / .45),
+    0 3px 8px rgb(125 85 20 / .35);
+}
+#bol-panel .bol-say:hover { filter: brightness(1.06); }
+#bol-panel .bol-say:active { transform: translateY(1px); box-shadow: inset 0 2px 5px rgb(125 85 20 / .4); }
+#bol-panel .bol-alt {
+  padding: 10px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--wp-navy);
+  background: linear-gradient(180deg, var(--wp-paper), var(--wp-cream));
+  border: 1.5px solid var(--wp-brass);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 #fff, 0 2px 5px rgb(22 40 60 / .12);
+}
+#bol-panel .bol-alt:hover { background: var(--wp-brass-wash); }
+
+/* ---------- Feedback: pass / half / miss read at a glance ---------- */
+#bol-panel .bol-fb {
+  min-height: 22px;
+  margin-top: 9px;
+  font-weight: 600;
+  font-size: .93rem;
+}
+#bol-panel .bol-fb:empty { margin-top: 0; min-height: 0; }
+#bol-panel .bol-fb.is-pass {
+  padding: 8px 12px;
+  color: var(--wp-leaf);
+  background: var(--wp-leaf-wash);
+  border: 1.5px solid var(--wp-leaf);
+  border-radius: 9px;
+}
+#bol-panel .bol-fb.is-half {
+  padding: 8px 12px;
+  color: var(--wp-brass-deep);
+  background: var(--wp-brass-wash);
+  border: 1.5px dashed var(--wp-brass);
+  border-radius: 9px;
+}
+#bol-panel .bol-fb.is-miss {
+  padding: 8px 12px;
+  color: var(--wp-vermilion-deep);
+  background: var(--wp-vermilion-wash);
+  border: 1.5px solid var(--wp-vermilion);
+  border-radius: 9px;
+}
+
+/* ---------- Footer actions ---------- */
+#bol-panel .bol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--wp-line);
+}
+#bol-panel .bol-act {
+  padding: 10px 16px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--wp-on-navy);
+  background: linear-gradient(180deg, var(--wp-navy-2), var(--wp-navy));
+  border: 1.5px solid var(--wp-brass-deep);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgb(201 151 63 / .4), 0 2px 7px rgb(22 40 60 / .3);
+}
+#bol-panel .bol-act:hover { filter: brightness(1.12); }
+#bol-panel #bol-future:empty { display: none; }
+#bol-panel #bol-future { margin-top: 12px; }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 640px) {
+  #bol-panel { inset: 1.5% 2%; border-radius: 11px; }
+  #bol-panel::before { inset: 4px; }
+  #bol-panel .bol-head { gap: 10px; padding: 11px 13px 10px; }
+  #bol-panel .bol-avatar { width: 46px; height: 46px; }
+  #bol-panel .bol-head-sub { font-size: .78rem; }
+  #bol-panel .bol-body { padding: 13px 13px 16px; }
+  #bol-panel .bol-stub { flex-basis: 62px; padding: 11px 3px; }
+  #bol-panel .bol-seal { width: 42px; height: 42px; font-size: 21px; }
+  #bol-panel .bol-gate-main { padding: 11px 12px 12px; }
+  #bol-panel .bol-gate h3 { margin-right: 0; }
+  #bol-panel .bol-stamp { top: auto; bottom: 12px; right: 10px; }
+  #bol-panel .bol-say { flex: 1 1 auto; }
+  .bol-belt { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .bol-wave { gap: 8px; padding: 9px 10px; }
+  .bol-wave-label { font-size: .78rem; }
+  #bol-panel .bol-act { flex: 1 1 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #bol-panel .bol-gate.is-open .bol-stamp,
+  #bol-panel .bol-dark,
+  .bol-belt-card,
+  .bol-wave-bar { transition: none; }
+}

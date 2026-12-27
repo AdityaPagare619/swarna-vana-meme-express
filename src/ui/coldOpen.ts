@@ -111,6 +111,7 @@
  */
 
 import { getStoredApiKey, renderByokModal } from './byok';
+import './styles/voice-onboarding.css';
 
 export const COLD_OPEN_PURPOSE =
   'You are on a train. Talk to people. Learn their language.';
@@ -476,13 +477,24 @@ export function renderColdOpen(container: HTMLElement, opts: ColdOpenOptions): (
       (s) => `<span class="${s === stage ? 'on' : STAGES.indexOf(s) < STAGES.indexOf(stage) ? 'past' : ''}"></span>`,
     ).join('')}</div>`;
 
+  const shellWave = (): string =>
+    stage === 'voicemail' || stage === 'stamp'
+      ? ''
+      : `<div class="co-shell-wave">${waveformHtml(
+          stage === 'choice' ? 10 : 9,
+          stage === 'choice'
+            ? 'Nani\u2019s message \u2014 one word gold, the rest still waiting'
+            : 'Nani\u2019s message \u2014 grey is noise, gold is yours',
+        )}</div>`;
+
   const shell = (inner: string, dark = false) => `
     <section class="co ${dark ? 'co-dark' : ''}" data-stage="${stage}"
       style="background-image:linear-gradient(${dark ? 'rgba(6,11,19,.72),rgba(6,11,19,.86)' : 'rgba(246,236,217,.55),rgba(246,236,217,.78)'}),url('${COLD_OPEN_PAINTED[stage]}')"
       aria-label="Swarna Vana Express — the first ninety seconds">
       ${dots()}<p class="co-live" aria-live="polite"></p>${vanuHtml(stage)}
-      ${opts.onSkip ? '<button type="button" class="co-skip" data-act="skip" title="Skip the intro and go back to choosing your train (Esc)">Skip intro ›</button>' : ''}
+      ${opts.onSkip ? '<button type="button" class="co-skip" data-act="skip" aria-label="Skip intro and go back to choosing your train" title="Skip the intro and go back to choosing your train (Esc)">Skip intro ›</button>' : ''}
       ${inner}
+      ${shellWave()}
     </section>`;
 
   function draw(): void {

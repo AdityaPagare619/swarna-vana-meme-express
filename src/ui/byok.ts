@@ -154,20 +154,20 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
     const dismissible = !required || !!existing || opts.serverKeyAvailable || savedNotLive;
     container.innerHTML = `
       <div class="sve-modal-backdrop">
-        <div class="sve-modal" role="dialog" aria-modal="true" aria-labelledby="byok-title" aria-describedby="byok-desc"
+        <div class="sve-modal sve-byok-card" role="dialog" aria-modal="true" aria-labelledby="byok-title" aria-describedby="byok-desc"
              style="width:min(520px,94vw);padding:22px 24px;background:linear-gradient(180deg,#fcf5e3,#f2e2c0);border:2.5px solid #16283c;border-radius:16px;box-shadow:0 24px 64px rgba(10,18,28,0.58);color:#2b2016;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
             <div style="display:flex;align-items:center;gap:10px;">
-              <span aria-hidden="true" style="font-size:1.7rem;">🔑</span>
+              <span aria-hidden="true" class="sve-byok-key-icon" style="font-size:1.7rem;">🔑</span>
               <div>
-                <h2 id="byok-title" style="margin:0;font-family:var(--sve-font-display);font-size:1.2rem;color:#16283c;">${postAha ? 'Live conversations, on your key' : 'Bring Your Own Sarvam API Key'}</h2>
+                <h2 id="byok-title" class="sve-byok-title" style="margin:0;font-family:var(--sve-font-display);font-size:1.2rem;color:#16283c;">${postAha ? 'Live conversations, on your key' : 'Bring Your Own Sarvam API Key'}</h2>
                 <p style="margin:2px 0 0;font-size:0.78rem;color:#6e5225;">${postAha ? 'Optional — live use draws on your own Sarvam credits' : 'Live chat and voice features need a Sarvam key'}</p>
               </div>
             </div>
             ${dismissible ? `<button type="button" class="sve-btn sve-btn--sm" id="byok-close" aria-label="Close">✕</button>` : ''}
           </div>
 
-          <div id="byok-desc" style="padding:10px 12px;border-radius:10px;background:#eef3f7;border:1.5px solid #8fa9bd;font-size:0.8rem;line-height:1.45;color:#1e3447;margin-bottom:14px;">
+          <div id="byok-desc" class="sve-byok-desc" style="padding:10px 12px;border-radius:10px;background:#eef3f7;border:1.5px solid #8fa9bd;font-size:0.8rem;line-height:1.45;color:#1e3447;margin-bottom:14px;">
             ${postAha
               ? '<strong>First morning done.</strong> Add your own Sarvam key and passengers can answer live, where live features are available — usage draws on your key\'s credits. Skip it and the scripted journey still runs.'
               : '<strong>Live features run on Sarvam AI.</strong> Without an API key, live NPC chat, voices, rhyme judging, and speech transcription cannot run; the scripted journey still can.'}<br/>
@@ -176,17 +176,17 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
           </div>
 
           ${existing ? `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:10px;background:#e3f3e3;border:1.5px solid #3d8347;font-size:0.82rem;margin-bottom:12px;">
+            <div class="sve-byok-active" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:10px;background:#e3f3e3;border:1.5px solid #3d8347;font-size:0.82rem;margin-bottom:12px;">
               <span>Active browser key: <strong style="font-family:monospace;">${maskApiKey(existing)}</strong></span>
               <button type="button" class="sve-btn sve-btn--sm" id="byok-clear">Remove Key</button>
             </div>
           ` : opts.serverKeyAvailable ? `
-            <div style="padding:8px 12px;border-radius:10px;background:#fcefc5;border:1.5px solid #c89a3d;font-size:0.8rem;margin-bottom:12px;">
+            <div class="sve-byok-server" style="padding:8px 12px;border-radius:10px;background:#fcefc5;border:1.5px solid #c89a3d;font-size:0.8rem;margin-bottom:12px;">
               Host server key detected (local dev). You can paste your own key below to override it anytime.
             </div>
           ` : ''}
 
-          <label for="byok-input" style="display:block;font-size:0.78rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:#4a3519;margin-bottom:6px;">
+          <label for="byok-input" class="sve-byok-label" style="display:block;font-size:0.78rem;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;color:#4a3519;margin-bottom:6px;">
             Sarvam API Subscription Key
           </label>
           <input
@@ -199,7 +199,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
             style="width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:2px solid #16283c;background:#fffdf7;font-family:monospace;font-size:0.9rem;color:#16283c;"
           />
 
-          <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:0.8rem;color:#4a3b2c;cursor:pointer;">
+          <label class="sve-byok-remember" style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:0.8rem;color:#4a3b2c;cursor:pointer;">
             <input type="checkbox" id="byok-remember" ${remember ? 'checked' : ''} />
             Remember key on this device & site (otherwise clears when you close this tab)
           </label>
@@ -209,7 +209,7 @@ export function renderByokModal(container: HTMLElement, opts: ByokModalOptions):
             : 'background:#e3f3e3;border:1.5px solid #3d8347;color:#1e4630;'}font-size:0.82rem;font-weight:600;">${escHtml(notice)}</p>` : ''}
 
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;flex-wrap:wrap;">
-            <a href="https://dashboard.sarvam.ai" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;color:#16283c;font-weight:700;">Get a key at dashboard.sarvam.ai ↗</a>
+            <a class="sve-byok-link" href="https://dashboard.sarvam.ai" target="_blank" rel="noopener noreferrer" style="font-size:0.8rem;color:#16283c;font-weight:700;">Get a key at dashboard.sarvam.ai ↗</a>
             ${postAha ? '<button type="button" class="sve-btn sve-btn--sm" id="byok-notnow">Not now — keep riding</button>' : ''}
             <button type="button" class="sve-btn sve-btn--vermilion" id="byok-submit" ${busy ? 'disabled' : ''}>
               ${busy ? 'Verifying with Sarvam…' : postAha ? 'Verify & save key →' : 'Verify & Board Express →'}

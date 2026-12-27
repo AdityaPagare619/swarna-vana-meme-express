@@ -16,6 +16,7 @@ import {
 } from '../content/memeCast';
 import { buildTrainAddaPack, GEMINI_MUSIC_PROMPTS } from '../content/trainGames';
 import { verifyGlossAlignment } from '../game/phraseLadder';
+import './styles/khidki-adda.css';
 
 export type AddaTab = 'meme-battle' | 'antakshari' | 'memes' | 'sanskari' | 'twisters' | 'music';
 
@@ -486,7 +487,7 @@ export function renderAddaArcade(
     if (destroyed) return;
     container.innerHTML = `
       <div class="sve-modal-backdrop" role="dialog" aria-modal="true" aria-label="Train Adda Games Arcade">
-        <div class="sve-modal sve-adda-modal">
+        <div class="sve-modal sve-adda-modal sve-adda-ticket">
           <header class="sve-ak-header">
             <div class="sve-ak-brand">
               <span class="sve-ak-mascot" aria-hidden="true">🎪</span>
@@ -495,6 +496,7 @@ export function renderAddaArcade(
                 <p class="sve-ak-sub">12 Meme Legends · Antakshari · Sanskari Meter · Zero Politics, 100% Fun</p>
               </div>
             </div>
+            <span class="sve-adda-stub" aria-hidden="true">ADMIT ONE<br />12904 · D1</span>
             <button type="button" class="sve-btn sve-btn--sm" id="adda-close" aria-label="Close">✕</button>
           </header>
 

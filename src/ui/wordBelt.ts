@@ -46,14 +46,14 @@ export function beltCardHtml(belt: Belt, wordId: string): string {
   if (!def) return '';
   const w = belt.words[wordId];
   if (!w) {
-    return `<button type="button" class="bol-belt-card is-unheard" data-belt-word="${esc(wordId)}" disabled aria-label="A word you have not heard yet">
+    return `<button type="button" class="sve-chip bol-belt-card is-unheard" data-belt-word="${esc(wordId)}" disabled aria-label="A word you have not heard yet">
       <span class="bol-belt-native">?</span>
       <span class="bol-belt-roman">not heard yet</span>
     </button>`;
   }
   const fill = Math.round(STAGE_FILL[w.stage] * 100);
   const marker = w.stage === 'guessed' ? ' ?' : '';
-  return `<button type="button" class="bol-belt-card is-${w.stage}" data-belt-word="${esc(w.id)}"
+  return `<button type="button" class="sve-chip${w.stage === 'power' || w.stage === 'stretched' ? ' sve-chip--gold' : ''} bol-belt-card is-${w.stage}" data-belt-word="${esc(w.id)}"
       aria-label="${esc(w.native)} (${esc(w.roman)}), ${esc(w.gloss)}. ${esc(STAGE_SEES[w.stage])}. Tap to hear.">
     <span class="bol-belt-native">${esc(w.native)}${marker}</span>
     <span class="bol-belt-roman">${esc(w.roman)}</span>
@@ -80,8 +80,9 @@ export function naniWaveformHtml(belt: Belt, naniWordIds?: string[]): string {
         title="${esc(s.native)} (${esc(s.roman)}) — ${esc(s.stage)}"></span>`;
     })
     .join('');
-  return `<div class="bol-wave" role="img" aria-label="Nani's message: ${esc(wave.label)}">
-    <span class="bol-wave-name">Nani</span>
+  const complete = wave.total > 0 && wave.understood >= wave.total;
+  return `<div class="bol-wave${complete ? ' is-complete' : ''}" role="img" aria-label="Nani's message: ${esc(wave.label)}">
+    <span class="bol-wave-name">📞 Nani</span>
     <span class="bol-wave-bars">${bars}</span>
     <span class="bol-wave-label">${esc(wave.label)}</span>
   </div>`;

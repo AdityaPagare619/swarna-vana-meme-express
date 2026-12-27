@@ -196,11 +196,12 @@ const CSS = `
   background:radial-gradient(ellipse at center,rgba(22,40,60,.38),rgba(22,40,60,0) 70%);
   animation:sve-vanu-shadow 2.6s ease-in-out infinite}
 .sve-vanu__name{position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);
-  padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;
+  padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;z-index:2;
   color:var(--sve-on-navy,#f3e7cf);background:var(--sve-navy,#16283c);
   border:1px solid var(--sve-brass,#c9973f);white-space:nowrap}
 .sve-vanu__hint{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%) translateY(4px);
-  width:max-content;max-width:230px;padding:7px 11px;border-radius:12px;
+  width:max-content;max-width:min(230px,calc(100vw - 24px));padding:7px 11px;border-radius:12px;
+  pointer-events:none;overflow-wrap:break-word;z-index:3;
   font-size:13px;line-height:1.35;text-align:center;opacity:0;visibility:hidden;
   color:var(--sve-ink,#22303f);background:var(--sve-paper,#fdf8ec);
   border:1.5px solid var(--sve-brass,#c9973f);box-shadow:0 4px 14px rgba(22,40,60,.22);
@@ -208,8 +209,7 @@ const CSS = `
 .sve-vanu__hint::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);
   border:6px solid transparent;border-top-color:var(--sve-brass,#c9973f);border-bottom:0}
 .sve-vanu__hint--on{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}
-.sve-vanu__hint{max-width:min(230px,calc(100vw - 24px));z-index:2}
-.sve-vanu__hint--below{bottom:auto;top:calc(100% + 12px);transform:translateX(-50%) translateY(-4px)}
+.sve-vanu__hint--below{bottom:auto;top:calc(100% + 26px);transform:translateX(-50%) translateY(-4px)}
 .sve-vanu__hint--below.sve-vanu__hint--on{transform:translateX(-50%) translateY(0)}
 .sve-vanu__hint--below::after{top:auto;bottom:100%;border-top-color:transparent;
   border-bottom:6px solid var(--sve-brass,#c9973f);border-top:0}

@@ -19,6 +19,7 @@ import {
   ladderStageForWordStage,
   verifyGlossAlignment,
 } from '../game/phraseLadder';
+import './styles/dialogue.css';
 
 const STYLE_ID = 'sve-dialogue-styles';
 const solvedPuzzles = new Set<string>();
@@ -165,6 +166,27 @@ function renderStageBadge(stage: WordMasteryStage | undefined): string {
   return `<span class="sve-stage-chip ${STAGE_BADGE_CLS[stage]}" data-sve-stage="${stage}" data-sve-ladder="${ladder}" title="${esc(legacyStageBlurb(stage))}">${label}</span>`;
 }
 
+/** Language tag from the script actually on screen (bubble chips). */
+const SCRIPT_TAGS: Array<[RegExp, string]> = [
+  [/[\u0900-\u097F]/, 'Devanagari'],
+  [/[\u0C80-\u0CFF]/, 'Kannada'],
+  [/[\u0B80-\u0BFF]/, 'Tamil'],
+  [/[\u0D00-\u0D7F]/, 'Malayalam'],
+  [/[\u0980-\u09FF]/, 'Bengali'],
+  [/[\u0C00-\u0C7F]/, 'Telugu'],
+  [/[\u0A80-\u0AFF]/, 'Gujarati'],
+  [/[\u0A00-\u0A7F]/, 'Gurmukhi'],
+  [/[\u0B00-\u0B7F]/, 'Odia'],
+];
+export function scriptTagFor(text: string | undefined | null): string {
+  const t = text ?? '';
+  for (const [re, label] of SCRIPT_TAGS) if (re.test(t)) return label;
+  return /[A-Za-z]/.test(t) ? 'Roman' : '';
+}
+function langChip(label: string): string {
+  return label ? `<span class="sve-lang-chip">${esc(label)}</span>` : '';
+}
+
 const REACTION_LABELS: Record<string, string> = {
   nod: '🙂 nods warmly',
   laugh: '😄 laughs!',
@@ -174,253 +196,11 @@ const REACTION_LABELS: Record<string, string> = {
 };
 
 function injectStyles(): void {
+  // Full dialogue sheet: src/ui/styles/dialogue.css (imported above).
+  // Only the critical layering stays inline so the drawer/backdrop sit
+  // above stage story bubbles even if stylesheet order shifts.
   if (typeof document === 'undefined') return;
-  const css = `
-.sve-lens,.sve-drawer,.sve-twin-backdrop{--sve-cream:#fdf6e3;--sve-paper:#fffaf0;--sve-brass:#a87b24;--sve-brass-bright:#d9a441;--sve-vermilion:#c0391f;--sve-slate:#33414f;--sve-navy:#16283c;--sve-ink:#2b2118;--sve-line:#e3d3ae;--sve-leaf:#2e6b34;font-family:"Inter","Noto Sans","Noto Sans Devanagari","Noto Sans Kannada","Noto Sans Tamil","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Telugu","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",system-ui,sans-serif;color:var(--sve-ink);box-sizing:border-box}
-.sve-lens *,.sve-drawer *,.sve-twin-backdrop *{box-sizing:border-box}
-.sve-lens button,.sve-drawer button,.sve-twin-backdrop button{font:inherit;cursor:pointer}
-.sve-lens button:focus-visible,.sve-drawer button:focus-visible,.sve-drawer input:focus-visible,.sve-twin-backdrop button:focus-visible,.sve-twin-backdrop input:focus-visible{outline:3px solid var(--sve-vermilion);outline-offset:2px}
-
-/* ---- Compact Fogged Lens (sits in bottom floating strip) ---- */
-.sve-lens.sve-lens--compact{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,0.85fr) auto;align-items:center;gap:6px 12px;background:linear-gradient(160deg,rgba(253,246,227,.97),rgba(247,236,210,.95));border:1.5px solid #c9973f;border-radius:12px;padding:7px 12px;box-shadow:0 8px 24px rgba(15,28,42,.28);width:100%;max-height:88px;min-height:58px;overflow:hidden}
-.sve-lens-main{min-width:0;overflow:hidden}
-.sve-lens .sve-lens-speaker{font-size:.6rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#8a621c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none}
-.sve-lens .sve-lens-native{font-family:"Fraunces","Noto Sans","Noto Sans Devanagari","Noto Sans Kannada","Noto Sans Tamil","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Telugu","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",serif;font-size:clamp(.98rem,1.8vw,1.24rem);font-weight:700;line-height:1.2;margin:1px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#16283c}
-.sve-lens .sve-lens-phonetic{color:#4c5a68;font-size:.76rem;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sve-lens-idle{color:#4c5a68;font-size:.82rem;line-height:1.35;margin:2px 0 0}
-.sve-lens.sve-lens--idle{grid-template-columns:minmax(0,1fr);min-height:50px;justify-items:start}
-
-.sve-fog{position:relative;min-width:0;border-radius:8px;overflow:hidden;background:linear-gradient(120deg,#dce5e9,#f3efe3 55%,#d5e0e5);border:1px solid #c4d0d5;min-height:44px;max-height:66px;touch-action:none;cursor:grab;display:flex;align-items:center}
-.sve-fog:active{cursor:grabbing}
-.sve-fog-gloss{padding:5px 10px;font-size:.8rem;line-height:1.25;filter:blur(7px);opacity:.55;transition:filter .38s ease,opacity .38s ease;user-select:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#16283c}
-.sve-fog-veil{position:absolute;inset:0;background:radial-gradient(ellipse at 30% 40%,rgba(255,255,255,.86),rgba(226,234,237,.58) 60%,rgba(255,255,255,.8));pointer-events:none;transition:opacity .38s ease}
-.sve-fog-hint{position:absolute;inset:auto 0 2px;text-align:center;font-size:.64rem;font-weight:600;color:#33414f;pointer-events:none;transition:opacity .25s ease}
-.sve-fog[data-wiped="true"]{cursor:default;background:#fffaf0;border-color:#e3d3ae}
-.sve-fog[data-wiped="true"] .sve-fog-gloss{filter:none;opacity:1;user-select:text}
-.sve-fog[data-wiped="true"] .sve-fog-veil,.sve-fog[data-wiped="true"] .sve-fog-hint{opacity:0}
-
-.sve-lens-actions{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;flex-shrink:0}
-.sve-btn{border:1px solid #a87b24;background:#fffaf0;color:#16283c;border-radius:999px;padding:6px 12px;min-height:32px;font-weight:700;font-size:.78rem;white-space:nowrap;transition:background .14s ease,transform .12s ease}
-.sve-btn:hover:not([disabled]){background:#fbf0cd}
-.sve-btn:active:not([disabled]){transform:translateY(1px)}
-.sve-btn-primary{background:#c0391f;border-color:#9e2c16;color:#fff}
-.sve-btn-primary:hover:not([disabled]){background:#a9321a}
-.sve-btn-talk-cta{background:#16283c;border-color:#c9973f;color:#fdf6e3}
-.sve-btn-talk-cta:hover:not([disabled]){background:#1f3a56}
-.sve-btn[disabled]{opacity:.58;cursor:default;transform:none}
-.sve-btn-clipped{background:#efe3bd;border-color:#c9a227;color:#6d5510}
-.sve-btn-sm{padding:3px 9px;min-height:26px;font-size:.72rem}
-
-@media (max-width:860px){
-  .sve-lens.sve-lens--compact{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main actions" "fog fog";max-height:none;padding:6px 10px}
-  .sve-lens-main{grid-area:main}.sve-fog{grid-area:fog;min-height:34px}.sve-lens-actions{grid-area:actions}
-}
-
-/* ---- Teaching Dialogue Drawer (viewport-fixed modal sheet) ---- */
-.sve-drawer-backdrop{position:fixed;inset:0;z-index:96;background:rgba(15,28,42,.48);backdrop-filter:blur(2px);pointer-events:auto}
-.sve-drawer{position:fixed;left:0;right:0;bottom:14px;z-index:97;visibility:visible;width:min(920px,calc(100vw - 24px));max-height:min(80dvh,calc(100dvh - 76px));display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;margin:0 auto;background:linear-gradient(175deg,#fffaf0,#f6ecd9);border:1.5px solid #c9973f;border-top:5px solid #c0391f;border-radius:16px;box-shadow:0 24px 64px rgba(10,20,32,.46);pointer-events:auto;animation:sve-rise .24s cubic-bezier(.16,1,.3,1)}
-#drawer>section.sve-drawer{margin:0 auto;max-width:min(920px,calc(100vw - 24px))}
-@keyframes sve-rise{from{transform:translateY(20px);opacity:.3}to{transform:none;opacity:1}}
-
-.sve-drawer-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:linear-gradient(180deg,#1f3a56,#16283c);color:#f3e7cf;border-bottom:2px solid #c9973f}
-.sve-npc-id{display:flex;align-items:center;gap:11px;min-width:0}
-.sve-npc-avatar{width:46px;height:46px;border-radius:12px;background:linear-gradient(145deg,#2c4d70,#1a3047);border:2px solid #c9973f;overflow:hidden;display:grid;place-items:center;flex:none;color:#f3e7cf;font-family:"Fraunces",Georgia,serif;font-weight:900;font-size:1.15rem}
-.sve-npc-avatar img{width:100%;height:100%;object-fit:contain;display:block}
-.sve-npc-meta{min-width:0}
-.sve-drawer-name{font-family:"Fraunces",Georgia,serif;font-size:1.18rem;margin:0;line-height:1.15;color:#fdf6e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sve-npc-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;align-items:center}
-.sve-pill{display:inline-flex;align-items:center;gap:4px;font-size:.66rem;font-weight:700;letter-spacing:.03em;padding:2px 8px;border-radius:999px;white-space:nowrap}
-.sve-pill--culture{background:rgba(243,231,207,.14);border:1px solid rgba(243,231,207,.28);color:#f3e7cf}
-.sve-pill--challenge{background:#c9973f;color:#16283c;border:1px solid #e3b45c}
-.sve-pill--hint{border:1px solid rgba(255,255,255,.28)}
-.sve-pill--hint-l1{background:rgba(46,107,52,.42);border-color:#7cc488;color:#e7f9ea}
-.sve-pill--hint-l2{background:rgba(217,164,65,.28);border-color:#e3b45c;color:#fff0c7}
-.sve-pill--hint-l3{background:rgba(44,138,130,.38);border-color:#7fd1c9;color:#e2fbf8}
-.sve-pill--hint-l4{background:rgba(192,108,31,.42);border-color:#f0b26a;color:#fff2de}
-.sve-head-side{display:flex;align-items:center;gap:7px;flex:none;flex-wrap:nowrap}
-.sve-play-game-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;border:1.5px solid #e3b45c;background:linear-gradient(180deg,#f5c451,#d79c28);color:#16283c;border-radius:999px;padding:4px 11px;min-height:30px;font-size:.72rem;font-weight:800;white-space:nowrap;box-shadow:0 2px 0 rgba(0,0,0,.22);transition:transform .12s ease,filter .12s ease}
-.sve-play-game-btn:hover{filter:brightness(1.06);transform:translateY(-1px)}
-.sve-dialogue-tabs{display:inline-flex;align-items:center;gap:3px;background:rgba(255,255,255,.08);border:1px solid rgba(243,231,207,.35);border-radius:999px;padding:3px}
-.sve-dialogue-tab{appearance:none;border:0;background:transparent;color:#f3e7cf;border-radius:999px;padding:4px 11px;min-height:26px;font-size:.72rem;font-weight:800;white-space:nowrap}
-.sve-dialogue-tab.is-active{background:#fdf6e3;color:#16283c;box-shadow:0 1px 4px rgba(0,0,0,.25)}
-.sve-dialogue-tabs .sve-play-game-btn{box-shadow:none}
-.sve-play-game-btn:active{transform:translateY(1px)}
-.sve-live-badge{display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(243,231,207,.35);border-radius:999px;padding:3px 9px;font-size:.68rem;font-weight:700;white-space:nowrap;color:#f3e7cf;background:rgba(255,255,255,.08)}
-.sve-live-badge--live{color:#d8f8de;border-color:#78c98a;background:rgba(46,107,52,.45)}
-.sve-close{border:1px solid rgba(243,231,207,.35);background:rgba(255,255,255,.08);border-radius:50%;width:34px;height:34px;font-size:.95rem;line-height:1;color:#fdf6e3;flex:none;display:grid;place-items:center}
-.sve-close:hover{background:rgba(255,255,255,.2)}
-
-/* Scrollable chat stream */
-.sve-chat-scroll{flex:1 1 auto;min-height:120px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:12px 16px;display:flex;flex-direction:column;gap:10px;background:radial-gradient(ellipse at top,#fffdf7,#f6ecd9 85%)}
-.sve-history{display:flex;flex-direction:column;gap:10px;width:100%}
-.sve-bubble-wrap{display:flex;flex-direction:column;gap:5px;max-width:min(86%,680px)}
-.sve-bubble-wrap--npc{align-self:flex-start}
-.sve-bubble-wrap--player{align-self:flex-end;align-items:flex-end}
-.sve-drawer .sve-bubble{position:static;padding:9px 13px;border-radius:14px;box-shadow:0 2px 8px rgba(22,40,60,.08);animation:none;line-height:1.4;font-size:.94rem;overflow-wrap:anywhere}
-.sve-drawer .sve-bubble::after{content:none}
-.sve-drawer .sve-bubble--npc{background:#fff;border:1px solid #e3d3ae;border-bottom-left-radius:4px}
-.sve-drawer .sve-bubble--player{background:#f7e8c8;border:1.5px solid #c9973f;border-bottom-right-radius:4px}
-.sve-bubble-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:3px}
-.sve-bubble-head b{font-size:.64rem;letter-spacing:.1em;text-transform:uppercase;color:#8a621c}
-.sve-reaction-tag{font-size:.68rem;font-weight:700;color:#2e6b34;background:#e7f4e9;border:1px solid #b5d9bc;border-radius:999px;padding:1px 7px}
-.sve-msg-native{font-family:"Fraunces","Noto Sans","Noto Sans Devanagari","Noto Sans Kannada","Noto Sans Tamil","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Telugu","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",serif;font-size:1.15rem;font-weight:700;color:#16283c;line-height:1.3}
-.sve-msg-phonetic{font-size:.82rem;font-style:italic;color:#4c5a68;margin-top:2px}
-.sve-msg-gloss{font-size:.86rem;color:#22303f;margin-top:2px}
-.sve-msg-gloss::before{content:"→ ";color:#c0391f;font-weight:800}
-.sve-audio-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px;align-items:center}
-.sve-mix-badge{font-size:.64rem;color:#4c5a68;background:#efe0c4;border-radius:999px;padding:1px 7px;font-weight:600}
-
-/* 10-Second Micro-Lesson Card */
-.sve-lesson-card{background:linear-gradient(160deg,#fffdf6,#f6ebd0);border:1.5px solid #c9973f;border-radius:12px;padding:0;overflow:hidden;box-shadow:0 3px 10px rgba(125,85,20,.1)}
-.sve-lesson-card summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#7d5514;background:rgba(201,151,63,.12);user-select:none}
-.sve-lesson-card summary::-webkit-details-marker{display:none}
-.sve-lesson-body{padding:9px 12px 11px;display:flex;flex-direction:column;gap:8px;border-top:1px dashed #d8c49a;font-size:.82rem;line-height:1.4}
-.sve-morphemes{display:flex;flex-wrap:wrap;gap:6px}
-.sve-morpheme{display:inline-flex;flex-direction:column;background:#fff;border:1px solid #d8c49a;border-radius:8px;padding:4px 9px;min-width:66px}
-.sve-morpheme b{font-family:"Noto Sans","Noto Sans Devanagari","Noto Sans Kannada","Noto Sans Tamil","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Telugu","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",sans-serif;font-size:.9rem;color:#16283c}
-.sve-morpheme i{font-size:.7rem;color:#5d6b78;font-style:italic}
-.sve-morpheme span{font-size:.72rem;color:#2e4050;font-weight:600}
-.sve-lesson-row{display:flex;gap:7px;align-items:flex-start}
-.sve-lesson-label{font-size:.66rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8a621c;white-space:nowrap;margin-top:2px}
-.sve-lesson-hook{background:rgba(201,62,22,.07);border-left:3px solid #c0391f;border-radius:0 8px 8px 0;padding:5px 9px;color:#3d2417}
-.sve-gloss-gist{font-size:.88rem;font-weight:600;color:#16283c}
-.sve-gloss-cut{font-size:.76rem;font-style:italic;color:#5d6b78;border:1px dashed #c4b28a;border-radius:8px;padding:5px 9px;background:rgba(255,250,240,.7)}
-
-/* Gentle Recast Strip ("Better way to say it") */
-.sve-recast{background:linear-gradient(90deg,#edf6ee,#f5fbf6);border:1.5px solid #6ea878;border-radius:11px;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.sve-recast-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 240px}
-.sve-recast-eyebrow{font-size:.64rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#2e6b34}
-.sve-recast-nat{font-weight:700;font-size:.95rem;color:#16283c}
-.sve-recast-sub{font-size:.76rem;color:#3b5240}
-.sve-echo-btn{background:#2e6b34;border-color:#235428;color:#fff;font-size:.76rem;padding:5px 12px;min-height:30px}
-.sve-echo-btn:hover:not([disabled]){background:#235428}
-
-/* 5-Dimension Progress Pulse */
-.sve-eval-pulse{background:#fff;border:1px solid #d8c49a;border-radius:10px;padding:7px 11px;display:flex;flex-direction:column;gap:5px}
-.sve-eval-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.74rem;font-weight:700;color:#16283c}
-.sve-eval-bar{height:6px;background:#efe0c4;border-radius:999px;overflow:hidden}
-.sve-eval-bar>i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#c9973f,#2e6b34);transition:width .4s ease}
-.sve-eval-hint{font-size:.75rem;color:#4c5a68}
-
-.sve-thinking{align-self:flex-start;display:flex;align-items:center;gap:8px;background:#fff;border:1px dashed #c9973f;border-radius:14px;border-bottom-left-radius:4px;padding:8px 13px;color:#4c5a68;font-size:.86rem;font-style:italic}
-.sve-thinking-dots{display:inline-flex;gap:4px}
-.sve-thinking-dots i{width:7px;height:7px;border-radius:50%;background:#c9973f;animation:sve-chuk 1.05s ease-in-out infinite}
-.sve-thinking-dots i:nth-child(2){animation-delay:.16s}
-.sve-thinking-dots i:nth-child(3){animation-delay:.32s}
-@keyframes sve-chuk{0%,100%{transform:translateY(0);opacity:.45}35%{transform:translateY(-4px);opacity:1}}
-
-/* Pinned Footer: input + mic + waveform + dominoes */
-.sve-drawer-foot{flex:0 0 auto;background:#f6ecd9;border-top:1.5px solid #d8c49a;padding:10px 16px 12px;display:flex;flex-direction:column;gap:7px}
-.sve-type-row{display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
-.sve-type-input{flex:1 1 auto;min-width:0;font:inherit;font-size:.9rem;padding:9px 14px;border:1.5px solid #c9973f;border-radius:999px;background:#fff;color:#16283c}
-.sve-type-input::placeholder{color:#8a7d68}
-.sve-type-input[disabled]{opacity:.6;background:#efe0c4}
-
-/* Hold-to-talk Mic button with animated live waveform bars */
-.sve-mic-btn{display:inline-flex;align-items:center;gap:6px;background:#16283c;border:1.5px solid #c9973f;color:#fdf6e3;border-radius:999px;padding:7px 13px;min-height:38px;font-weight:700;font-size:.8rem;white-space:nowrap;user-select:none;touch-action:none}
-.sve-mic-btn:hover:not([disabled]){background:#1f3a56}
-.sve-mic-btn.is-recording{background:#c0391f;border-color:#ffaa88;color:#fff;box-shadow:0 0 0 4px rgba(192,57,31,.25)}
-.sve-wave{display:inline-flex;align-items:center;gap:2px;height:14px}
-.sve-wave i{display:block;width:2.5px;height:4px;border-radius:2px;background:currentColor;transition:height 60ms linear}
-.sve-mic-status{font-size:.76rem;color:#4c5a68;min-height:1em}
-.sve-mic-status.is-error{color:#a52f0e;font-weight:600}
-
-.sve-domino-label{font-size:.66rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#8a621c;display:flex;justify-content:space-between;align-items:center}
-.sve-dominoes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;max-height:172px;overflow-y:auto;overflow-x:hidden;padding-right:2px}
-.sve-dominoes[hidden]{display:none}
-.sve-domino-card{display:flex;flex-direction:column;gap:4px;background:#fff;border:1.5px solid #33414f;border-radius:10px;padding:7px 11px;box-shadow:0 2px 0 rgba(51,65,79,.22);min-width:0;max-width:100%}
-.sve-domino-card:focus-within,.sve-domino-card:hover{border-color:#c0391f}
-.sve-domino{display:flex;flex-direction:column;gap:2px;text-align:left;background:#fff;border:1.5px solid #33414f;border-radius:10px;padding:7px 11px;box-shadow:0 2px 0 rgba(51,65,79,.22);transition:transform .12s ease,border-color .12s ease;min-width:0;max-width:100%}
-.sve-domino.sve-domino--in-card{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none;width:100%}
-.sve-domino.sve-domino--in-card:hover:not([disabled]){transform:none}
-.sve-domino:hover:not([disabled]){transform:translateY(-1px);border-color:#c0391f}
-.sve-domino[disabled]{opacity:.55;cursor:default}
-.sve-domino-top{display:flex;align-items:flex-start;justify-content:space-between;gap:6px;width:100%;min-width:0}
-.sve-domino-native{font-size:.9rem;font-weight:700;color:#16283c;line-height:1.25;white-space:normal;overflow-wrap:anywhere;min-width:0}
-.sve-domino-side{color:#4c5a68;font-size:.73rem;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
-.sve-domino-side i{color:#16283c}
-.sve-domino-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding-top:3px;border-top:1px dashed #e3d3ae}
-.sve-domino-gloss{font-size:.72rem;color:#33414f;line-height:1.25;min-width:0;flex:1 1 auto;overflow-wrap:anywhere}
-
-/* Fading hint ladder controls */
-.sve-gloss-veil{filter:blur(5.5px);opacity:.62;user-select:none;transition:filter .24s ease,opacity .24s ease}
-.sve-gloss-veil.is-revealed{filter:none;opacity:1;user-select:text}
-.sve-hint-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
-.sve-hint-toggle{border:1px solid #c9973f;background:#fff8e6;color:#7d5514;border-radius:999px;padding:2px 9px;min-height:24px;font-size:.69rem;font-weight:700;white-space:nowrap;transition:background .12s ease}
-.sve-hint-toggle:hover{background:#f7e8c4}
-.sve-play-inline{min-height:24px;padding:2px 8px;font-size:.72rem}
-.sve-cold-prompt{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:linear-gradient(155deg,#fff9ea,#f5ead0);border:1px dashed #c9973f;border-radius:10px;padding:7px 11px;font-size:.79rem;color:#3a2b1c;font-weight:600}
-.sve-lifeline-btn{background:#fffdf6;border-color:#a87b24;color:#16283c}
-
-/* 4-state mastery badges */
-.sve-stage-chip{display:inline-flex;align-items:center;gap:2px;flex:none;border-radius:999px;padding:1px 7px;font-size:.62rem;font-weight:700;letter-spacing:.03em;line-height:1.35;white-space:nowrap}
-.sve-stage--seen{background:#e8edf2;border:1px solid #9aa8b6;color:#33414f}
-.sve-stage--tried{background:#fef1d0;border:1px solid #d4942a;color:#7a4a06}
-.sve-stage--spoken{background:#e0f2f1;border:1px solid #2c8a82;color:#114f4a}
-.sve-stage--owned{background:linear-gradient(180deg,#f6d365,#d9a441);border:1px solid #8a621c;color:#16283c;font-weight:800}
-
-/* Playful misunderstanding / repair card (above input box, never harsh red) */
-.sve-repair-card{background:linear-gradient(155deg,#fff6dd,#f8e4b5);border:1.5px solid #d4942a;border-left:4px solid #c9881b;border-radius:11px;padding:8px 12px;display:flex;flex-direction:column;gap:3px;box-shadow:0 2px 8px rgba(138,98,28,.12)}
-.sve-repair-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.sve-repair-eyebrow{font-size:.66rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#8a5612}
-.sve-repair-line{font-family:"Fraunces","Noto Sans","Noto Sans Devanagari","Noto Sans Kannada","Noto Sans Tamil","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Telugu","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",serif;font-size:.96rem;font-weight:700;color:#16283c;line-height:1.3}
-.sve-repair-sub{font-size:.76rem;color:#4f3e27}
-.sve-repair-prompt{font-size:.79rem;color:#2b2118;font-weight:600;margin-top:1px}
-.sve-repair-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
-.sve-repair-try{background:#fffdf6;border-color:#c9973f;color:#16283c;font-weight:700}
-.sve-repair-try:hover:not([disabled]){background:#fbf0cd}
-
-@media (max-width:720px){
-  .sve-drawer{bottom:0;width:100vw;max-width:100vw!important;border-radius:16px 16px 0 0;max-height:86dvh}
-  .sve-dominoes{grid-template-columns:repeat(2,minmax(0,1fr));max-height:156px}
-}
-@media (max-width:520px){
-  .sve-dominoes{grid-template-columns:1fr;max-height:160px}
-}
-
-/* ---- Native Twin Modal ---- */
-.sve-twin-backdrop{position:fixed;inset:0;background:rgba(15,28,42,.62);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:98}
-.sve-twin{background:#fffaf0;border:2px solid #c9973f;border-radius:16px;max-width:500px;width:100%;padding:20px 22px;box-shadow:0 24px 64px rgba(0,0,0,.4);max-height:90dvh;overflow:auto}
-.sve-twin-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid #e3d3ae;margin-bottom:12px}
-.sve-twin h2{font-family:"Fraunces",Georgia,serif;margin:0;font-size:1.35rem;color:#16283c}
-.sve-twin p{line-height:1.5;margin:8px 0;font-size:.9rem}
-.sve-mock-label{display:inline-block;background:#f3ecd7;border:1px dashed #a87b24;border-radius:8px;padding:7px 11px;font-size:.84rem;line-height:1.4}
-.sve-mock-label--live{background:#e7f4e9;border:1px solid #6ea878;color:#1d4e23}
-.sve-watermark{display:inline-flex;gap:6px;align-items:center;background:#16283c;color:#fdf6e3;border-radius:999px;padding:4px 12px;font-size:.78rem;font-weight:700}
-.sve-consent{display:flex;gap:11px;align-items:flex-start;margin:14px 0;padding:11px 13px;border:1.5px solid #d8c49a;border-radius:11px;background:#fff;cursor:pointer}
-.sve-consent input{width:20px;height:20px;accent-color:#c0391f;flex:none;margin-top:2px;cursor:pointer}
-.sve-consent small{display:block;color:#4c5a68;margin-top:2px;line-height:1.4;font-size:.78rem}
-.sve-twin-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
-.sve-btn-danger{border-color:#c0391f;color:#c0391f;background:#fff}
-.sve-btn-danger:hover:not([disabled]){background:#fbe9e4}
-.sve-twin-status{color:#2b2118;font-size:.84rem;line-height:1.45;min-height:1.4em;margin-top:10px;padding:8px 10px;border-radius:8px;background:#f6ecd9;border:1px solid #e3d3ae}
-.sve-twin-status--err{background:#fdecea;border-color:#e09a90;color:#8c2414}
-.sve-twin-status--ok{background:#e7f4e9;border-color:#8cc796;color:#1d4e23}
-.sve-twin .sve-close{color:#16283c;background:#f6ecd9;border-color:#d8c49a}
-.sve-twin .sve-close:hover{background:#efe0c4}
-
-/* ---- Interactive Cultural Scenario & SOV Word-Order Puzzle ---- */
-.sve-culture-box{margin:8px 0 4px;padding:9px 11px;border-radius:10px;background:linear-gradient(155deg,#fff8e8,#f5e7c6);border:1.5px solid #c9973f;font-size:.82rem;line-height:1.4}
-.sve-culture-eyebrow{font-size:.66rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#8a5612;margin-bottom:3px}
-.sve-culture-rule{color:#4e3a22;font-style:italic;margin-bottom:6px}
-.sve-culture-prompt{font-weight:700;color:#2b2118;margin-bottom:6px}
-.sve-culture-choices{display:flex;flex-direction:column;gap:5px}
-.sve-culture-btn{text-align:left;padding:6px 9px;border-radius:8px;border:1px solid #d4bc88;background:#fffdf6;color:#2b2118;font-size:.8rem;transition:background .12s ease,border-color .12s ease}
-.sve-culture-btn:hover{background:#fbf0d0;border-color:#c9973f}
-.sve-culture-btn[data-tone="gold"]{background:#e7f4e9;border-color:#3e7a4e;color:#1d4e23}
-.sve-culture-btn[data-tone="warm"]{background:#fdf4dc;border-color:#c9973f;color:#5c3d0e}
-.sve-culture-btn[data-tone="oof"]{background:#fdecea;border-color:#d94f2b;color:#7a2414}
-.sve-culture-fb{margin-top:6px;padding:6px 8px;border-radius:7px;background:rgba(255,253,245,.9);border-left:3px solid #c9973f;color:#2b2118;font-size:.79rem;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.sve-puzzle-box{margin-top:8px;padding-top:7px;border-top:1px dashed #d6be89}
-.sve-puzzle-head{font-size:.69rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#7d5514;margin-bottom:5px}
-.sve-puzzle-bank{display:flex;flex-wrap:wrap;gap:5px}
-.sve-puzzle-chip{border:1.5px solid #c9973f;background:#fffdf6;color:#2b2118;border-radius:999px;padding:3px 9px;font-size:.78rem;cursor:pointer}
-.sve-puzzle-chip.used{background:#e8a91c;border-color:#33241a;color:#33241a;font-weight:700}
-.sve-puzzle-status{margin-top:5px;font-size:.76rem;color:#4c5a68;font-weight:600}
-.sve-puzzle-status.ok{color:#1e6b34}
-
-@media (prefers-reduced-motion:reduce){.sve-drawer,.sve-thinking-dots i{animation:none}}
-`;
+  const css = '.sve-drawer-backdrop{position:fixed;inset:0;z-index:96;}.sve-drawer{bottom:14px;z-index:97;}';
   const existing = document.getElementById(STYLE_ID);
   if (existing) {
     if (existing.textContent !== css) existing.textContent = css;
@@ -566,6 +346,10 @@ export function renderLens(
 export interface DialogueRenderOptions {
   npcName: string;
   cultureLabel?: string;
+  /** e.g. 'Hindi · respectful register' — shown as the header register line. */
+  registerLabel?: string;
+  /** Overrides script-detected bubble language chips, e.g. 'Hindi'. */
+  languageLabel?: string;
   challengeLabel?: string;
   spriteUrl?: string;
   phrase: Phrase;
@@ -707,11 +491,47 @@ function renderEvalPulse(ev: TeachingEvaluation): string {
     </div>`;
 }
 
+/* Global NPC chat template: per-NPC variation is ONLY accent/portrait/chips/rule. */
+const NPC_ACCENTS = ['#c0391f', '#14655e', '#7a3f8c', '#b97a1a', '#2f6f9e', '#3e7a4e', '#c43e6b', '#8a5612'];
+export function npcAccentFor(name: string): string {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return NPC_ACCENTS[h % NPC_ACCENTS.length];
+}
+/**
+ * Vibe Meter (chai cups 1..3), session-local and honest: no trust/rapport
+ * state is passed into dialogue, so cups reflect THIS chat only — a warm
+ * reaction, a strong evaluation, or the gold cultural choice fills a cup.
+ */
+export function vibeCupsFor(
+  history: ReadonlyArray<DialogueHistoryEntry>,
+  scenarioTone?: string,
+): 1 | 2 | 3 {
+  let cups = 1;
+  const warm = history.some((h) => h.reaction === 'warm' || h.reaction === 'laugh' || h.reaction === 'nod');
+  const strong = history.some((h) => {
+    if (!h.evaluation) return false;
+    const sc = h.evaluation.score;
+    return (sc <= 1 ? sc : sc / 100) >= 0.6;
+  });
+  if (warm || strong) cups++;
+  if (scenarioTone === 'gold' || (warm && strong)) cups++;
+  return Math.min(3, cups) as 1 | 2 | 3;
+}
+const VANU_HINTS: Record<1 | 2 | 3 | 4, string> = {
+  1: 'Read it, hear it, then tap a domino — or type your own reply!',
+  2: 'Roman first! Guess the meaning, then reveal to check yourself.',
+  3: 'Ears first — hit Listen, repeat aloud, peek only if stuck.',
+  4: 'Cold recall: say or type it from memory. Lifeline if you need it!',
+};
+
 export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): void {
   injectStyles();
   const {
     npcName,
     cultureLabel,
+    registerLabel,
+    languageLabel,
     challengeLabel,
     spriteUrl,
     phrase,
@@ -809,39 +629,66 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
     (h) => h.role === 'npc' && ((h.native && h.native === phrase.native) || h.text.includes(phrase.native)),
   );
 
+  const scenario = scenarioForGuest(npcName);
+  const pickedTone = scenario ? scenario.choices[chosenScenario.get(scenario.guestId) ?? -1]?.tone : undefined;
+  const cups = vibeCupsFor(history, pickedTone);
+  const tagline = registerLabel || cultureLabel || 'Fellow traveller on the Swarna Vana Express';
+
   el.innerHTML = `
     <div class="sve-drawer-backdrop" data-sve-drawer-backdrop></div>
-    <section class="sve-drawer" role="dialog" aria-modal="true" tabindex="-1"
+    <section class="sve-drawer${challengeLabel && /haggle|duel/i.test(challengeLabel) ? ' sve-drawer--duel' : ''}" role="dialog" aria-modal="true" tabindex="-1"
+             style="--sve-accent:${npcAccentFor(npcName)}"
              aria-label="Talking with ${esc(npcName)}">
       <div class="sve-drawer-head">
         <div class="sve-npc-id">
-          <div class="sve-npc-avatar">
-            ${
-              spriteUrl
-                ? `<img src="${esc(spriteUrl)}" alt="${esc(npcName)}" onerror="this.remove()" />`
-                : esc(initials)
-            }
+          <div class="sve-npc-avatar" aria-hidden="true">
+            ${spriteUrl ? `<img src="${esc(spriteUrl)}" alt="" loading="lazy" onerror="this.remove()" />` : esc(initials)}
           </div>
           <div class="sve-npc-meta">
             <h2 class="sve-drawer-name">${esc(npcName)}</h2>
+            <div class="sve-npc-tagline">${esc(tagline)}</div>
             <div class="sve-npc-badges">
-              ${cultureLabel ? `<span class="sve-pill sve-pill--culture">${esc(cultureLabel)}</span>` : ''}
               ${challengeLabel ? `<span class="sve-pill sve-pill--challenge">🎯 ${esc(challengeLabel)}</span>` : ''}
+              ${cultureLabel && cultureLabel !== tagline ? `<span class="sve-pill sve-pill--culture">${esc(cultureLabel)}</span>` : ''}
+              ${languageLabel ? langChip(languageLabel) : ''}
               <span class="sve-pill sve-pill--hint sve-pill--hint-l${hintLevel}" data-sve-hint-badge title="${esc(tierMeta.title)}">${esc(tierMeta.label)}</span>
             </div>
           </div>
         </div>
         <div class="sve-head-side">
-          ${onOpenVoiceLab ? `<button type="button" class="sve-btn sve-btn-sm sve-vlab-head-btn" data-sve-voice-lab title="Swap Bulbul v4 Flash voice styles live">🎛 Voice</button>` : ''}
-          <span class="sve-dialogue-tabs" role="tablist" aria-label="Conversation or game">
+          <span class="sve-dialogue-tabs" role="tablist" aria-label="Voice, chat, or game">
+            ${onOpenVoiceLab
+              ? `<button type="button" class="sve-dialogue-tab" role="tab" aria-selected="false" data-sve-voice-lab title="Voice Lab — swap Bulbul voice styles live">🎙 Voice</button>`
+              : `<button type="button" class="sve-dialogue-tab" role="tab" aria-selected="false" disabled title="Voice Lab isn't available for this traveller">🎙 Voice</button>`}
             <button type="button" class="sve-dialogue-tab is-active" role="tab" aria-selected="true" data-sve-tab-chat>💬 Chat</button>
-            ${onSwitchToGame ? `<button type="button" class="sve-dialogue-tab sve-play-game-btn" role="tab" aria-selected="false" data-sve-switch-game>🎮 Play Game</button>` : ''}
+            ${onSwitchToGame
+              ? `<button type="button" class="sve-dialogue-tab sve-play-game-btn" role="tab" aria-selected="false" data-sve-switch-game>🎮 Play Game</button>`
+              : `<button type="button" class="sve-dialogue-tab" role="tab" aria-selected="false" disabled title="No mini-game for this traveller yet">🎮 Play Game</button>`}
           </span>
-          ${(() => { const b = dialogueLiveBadge(liveMode, history); return `<span class="sve-live-badge${b.live ? ' sve-live-badge--live' : ''}" title="${esc(b.title)}">${esc(b.label)}</span>`; })()}
+          ${(() => { const b = dialogueLiveBadge(liveMode, history); return `<span class="sve-live-badge ${b.live ? 'sve-live-badge--live' : 'sve-live-badge--scripted'}" title="${esc(b.title)}">${esc(b.label)}</span>`; })()}
           <button type="button" class="sve-close" data-sve-close aria-label="Close conversation">✕</button>
         </div>
       </div>
 
+      <div class="sve-chat-body">
+      <aside class="sve-portrait-rail" aria-label="${esc(npcName)} portrait and vibe">
+        <div class="sve-portrait-arch">
+          <span class="sve-portrait-medallion" aria-hidden="true">${esc(initials)}</span>
+          ${spriteUrl ? `<img class="sve-portrait-img" src="${esc(spriteUrl)}" alt="${esc(npcName)}" loading="lazy" onerror="this.remove()" />` : ''}
+          <span class="sve-portrait-plate">${esc(npcName)}</span>
+        </div>
+        <div class="sve-vibe" role="img" aria-label="Vibe meter: ${cups} of 3 chai cups warm in this chat"
+             title="Vibe this chat — fills as ${esc(npcName)} warms to your replies (session only)">
+          <span class="sve-vibe-label">Vibe Meter</span>
+          <span class="sve-vibe-cups" aria-hidden="true">${[1, 2, 3].map((i) => `<span class="sve-cup${i <= cups ? ' is-full' : ''}"><i></i></span>`).join('')}</span>
+          <span class="sve-vibe-note">${cups === 3 ? 'Full chai warmth!' : cups === 2 ? 'Warming up…' : 'First sip — say hello!'}</span>
+        </div>
+        <div class="sve-vanu-corner">
+          <img src="/images/vanu/vanu-idle.png" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()" />
+          <p><b>Vanu's hint</b><span>${esc(VANU_HINTS[hintLevel])}</span></p>
+        </div>
+      </aside>
+      <div class="sve-chat-main">
       <div class="sve-chat-scroll" data-sve-chat-scroll>
         ${
           !openerInHistory
@@ -850,13 +697,13 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
             <div class="sve-bubble sve-bubble--npc">
               <div class="sve-bubble-head">
                 <b>${esc(npcName)}</b>
-                ${renderStageBadge(openerStage)}
+                <span class="sve-bubble-head-right">${langChip(languageLabel || scriptTagFor(phrase.native))}${renderStageBadge(openerStage)}<button type="button" class="sve-speak-btn" data-sve-opener-play ${canPlayPhrase(phrase.native) ? '' : 'disabled title="Audio preview unavailable"'} aria-label="Listen to this line">🔊</button></span>
               </div>
               <div class="sve-msg-native" lang="auto">${esc(phrase.native)}</div>
               ${
                 hintLevel === 1
                   ? `<div class="sve-msg-phonetic">${esc(phrase.phonetic)}</div>
-                     <div class="sve-msg-gloss">${esc(phrase.gloss)}</div>`
+                     <div class="sve-msg-gloss">→ ${esc(phrase.gloss)}</div>`
                   : hintLevel === 2
                     ? `<div class="sve-msg-phonetic">${esc(phrase.phonetic)}</div>
                        <div class="sve-msg-gloss sve-gloss-veil${openerL2Open ? ' is-revealed' : ''}"${openerL2Open ? '' : ' aria-hidden="true"'}>${esc(phrase.gloss)}</div>
@@ -870,7 +717,6 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                           : ''
                       }
                        <div class="sve-hint-row">
-                         <button type="button" class="sve-btn sve-btn-sm sve-play-inline" data-sve-opener-play ${canPlayPhrase(phrase.native) ? '' : 'disabled title="Audio preview unavailable"'} aria-label="Listen to ${esc(phrase.native)}">🔊 Listen</button>
                          <button type="button" class="sve-hint-toggle" data-sve-hint-toggle="${esc(openerL3Key)}">${openerL3Open ? 'Hide hint' : 'Need hint?'}</button>
                        </div>`
               }
@@ -885,7 +731,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                 return `
                 <div class="sve-bubble-wrap sve-bubble-wrap--player">
                   <div class="sve-bubble sve-bubble--player">
-                    <div class="sve-bubble-head"><b>${h.viaVoice ? '🎙 You spoke' : 'You'}</b></div>
+                    <div class="sve-bubble-head"><b>${h.viaVoice ? '🎙 You spoke' : 'You'}</b><span class="sve-bubble-head-right">${langChip(h.viaVoice ? 'Voice' : scriptTagFor(h.text))}</span></div>
                     <div lang="auto">${esc(h.text)}</div>
                   </div>
                 </div>`;
@@ -897,7 +743,7 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                 <div class="sve-bubble sve-bubble--npc">
                   <div class="sve-bubble-head">
                     <b>${esc(npcName)}</b>
-                    ${reactionText ? `<span class="sve-reaction-tag">${esc(reactionText)}</span>` : ''}
+                    <span class="sve-bubble-head-right">${langChip(h.detectedMix?.length ? h.detectedMix.join(' + ') : languageLabel || scriptTagFor(h.native || h.text))}${reactionText ? `<span class="sve-reaction-tag">${esc(reactionText)}</span>` : ''}</span>
                   </div>
                   ${
                     h.native
@@ -947,22 +793,29 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
           thinking
             ? `
           <div class="sve-thinking" role="status" aria-live="polite">
+            <img class="sve-thinking-vanu" src="/images/vanu/vanu-thinking.png" alt="" aria-hidden="true" onerror="this.remove()" />
+            <span class="sve-thinking-copy">
+              <b>Vanu · thinking</b>
+              <span>${esc(npcName)} is listening over the chuk-chuk…</span>
+            </span>
             <span class="sve-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span>${esc(npcName)} is listening over the chuk-chuk…</span>
           </div>`
             : ''
         }
         ${(() => {
-          const sc = scenarioForGuest(npcName);
-          if (!sc) return '';
+          const sc = scenario;
+          if (!sc) return `<div class="sve-culture-box sve-culture-box--generic">
+            <div class="sve-culture-eyebrow">♪ Unspoken Cultural Rule</div>
+            <div class="sve-culture-rule">Warmth first, words second — a smile, a kinship word (ji / anna / akka / dada), and one brave local phrase open every coach conversation.</div>
+          </div>`;
           const picked = chosenScenario.get(sc.guestId);
           const sel = picked !== undefined ? sc.choices[picked] : null;
           return `<div class="sve-culture-box" data-sve-culture="${esc(sc.guestId)}">
-            <div class="sve-culture-eyebrow">🪔 Unspoken Cultural Rule</div>
+            <div class="sve-culture-eyebrow">♪ Unspoken Cultural Rule</div>
             <div class="sve-culture-rule">${esc(sc.unspokenRule)}</div>
             <div class="sve-culture-prompt">${esc(sc.prompt)}</div>
             <div class="sve-culture-choices">
-              ${sc.choices.map((ch, ci) => `<button type="button" class="sve-culture-btn" data-sve-cchoice="${ci}" data-cid="${esc(sc.guestId)}"${picked === ci ? ` data-tone="${ch.tone}"` : ''}>${picked === ci ? (ch.tone === 'gold' ? '★ ' : ch.tone === 'warm' ? '☺ ' : '💡 ') : ''}${esc(ch.label)}</button>`).join('')}
+              ${sc.choices.map((ch, ci) => `<button type="button" class="sve-culture-btn" data-sve-cchoice="${ci}" data-cid="${esc(sc.guestId)}"${picked === ci ? ` data-tone="${ch.tone}"` : ''}><span>${picked === ci ? (ch.tone === 'gold' ? '★ ' : ch.tone === 'warm' ? '☺ ' : '💡 ') : '◆ '}${esc(ch.label)}</span><span class="sve-choice-arrow" aria-hidden="true">→</span></button>`).join('')}
             </div>
             ${sel ? `<div class="sve-culture-fb"><span>${esc(sel.feedback)}</span>${sel.nativeSuggestion ? `<button type="button" class="sve-btn sve-echo-btn" data-sve-echo="${esc(sel.nativeSuggestion)}" ${thinking ? 'disabled' : ''}>Try saying it</button>` : ''}</div>` : ''}
           </div>`;
@@ -1012,12 +865,12 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
               ? `<button type="button" class="sve-mic-btn${recording ? ' is-recording' : ''}"
                          data-sve-mic aria-pressed="${!!recording}"
                          title="Hold to speak (or hold Space outside text box)">
-                   <span>${recording ? '● Recording' : '🎙 Hold'}</span>
+                   <span>${recording ? '● Recording' : 'Hold 🎙'}</span>
                    <span class="sve-wave" data-sve-wave aria-hidden="true"><i></i><i></i><i></i><i></i></span>
                  </button>`
               : ''
           }
-          <button type="submit" class="sve-btn sve-btn-primary" ${thinking ? 'disabled' : ''}>Send</button>
+          <button type="submit" class="sve-send-seal" ${thinking ? 'disabled' : ''} aria-label="Send reply"><span>Send</span></button>
         </form>
         ${micMessage ? `<div class="sve-mic-status${micIsError ? ' is-error' : ''}" role="status">${esc(micMessage)}</div>` : ''}
         ${pronunciation ? (() => {
@@ -1111,10 +964,13 @@ export function renderDialogue(el: HTMLElement, opts: DialogueRenderOptions): vo
                 ${stageBadge}
               </span>
               <span class="sve-domino-side"><i>${esc(c.phonetic)}</i> · ${esc(c.gloss)}</span>
+              <span class="sve-domino-speak" aria-hidden="true">🔊</span>
             </button>`;
             })
             .join('')}
         </div>
+      </div>
+      </div>
       </div>
     </section>`;
 

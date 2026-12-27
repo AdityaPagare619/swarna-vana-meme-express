@@ -260,6 +260,7 @@ export function mountNaniCall(
   wrap.setAttribute('role', 'dialog');
   wrap.setAttribute('aria-modal', 'true');
   wrap.setAttribute('aria-label', "Nani's call");
+  wrap.className = 'sve-nani-wrap';
   wrap.style.cssText = 'position:fixed;inset:0;z-index:120;overflow:hidden;background:#14100c';
   host.appendChild(wrap);
 
@@ -274,8 +275,8 @@ export function mountNaniCall(
     let stage = '';
     if (state.phase === 'ringing') {
       stage = `
-        <div style="text-align:center;color:#fce9c8">
-          <div aria-hidden="true" style="font-size:3rem;animation:sve-nani-ring 1s ease-in-out infinite">📞</div>
+        <div class="sve-nani-stage" style="text-align:center;color:#fce9c8">
+          <div aria-hidden="true" class="sve-nani-ring-icon" style="font-size:3rem;animation:sve-nani-ring 1s ease-in-out infinite">📞</div>
           <p style="font-size:1.3rem;font-weight:800;margin:10px 0 4px">Nani is calling…</p>
           <p style="margin:0 0 18px;color:#e8d5ae">${esc(label)}</p>
           <button type="button" class="sve-btn sve-btn--vermilion" data-nani-answer>Answer</button>
@@ -285,15 +286,15 @@ export function mountNaniCall(
     } else if (state.phase === 'talking' && q) {
       const help = state.helpUsed > 0;
       stage = `
-        <div style="text-align:center;color:#fce9c8;max-width:560px;width:92vw">
-          <p style="margin:0 0 14px;color:#e8d5ae;font-size:.82rem">${esc(label)}</p>
-          <p lang="kn-IN" style="font-size:1.7rem;font-weight:800;margin:0;line-height:1.35">${esc(help ? q.helpNative : q.native)}</p>
+        <div class="sve-nani-stage" style="text-align:center;color:#fce9c8;max-width:560px;width:92vw">
+          <p class="sve-nani-soft" style="margin:0 0 14px;color:#e8d5ae;font-size:.82rem">${esc(label)}</p>
+          <p lang="kn-IN" class="sve-nani-question" style="font-size:1.7rem;font-weight:800;margin:0;line-height:1.35">${esc(help ? q.helpNative : q.native)}</p>
           <p style="margin:6px 0 2px;color:#e8d5ae">${esc(q.phonetic)}</p>
           <p style="margin:0 0 18px;color:#cdbb96;font-size:.9rem">${esc(help ? q.helpGloss : q.gloss)}</p>
           ${opts.onListen ? `<button type="button" class="sve-btn sve-btn--vermilion" data-nani-listen ${listening ? 'disabled' : ''}>
             ${listening ? '🎙 Listening…' : '🎙 Answer by voice'}</button>` : ''}
           <div style="display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap">
-            <input type="text" data-nani-typed aria-label="Type your answer to Nani"
+            <input type="text" class="sve-nani-input" data-nani-typed aria-label="Type your answer to Nani"
                    aria-describedby="nani-empty-hint" aria-invalid="${emptyHint}"
                    placeholder="…or type it, same as speaking"
                    style="flex:1;min-width:220px;max-width:380px;padding:10px 12px;border-radius:10px;border:1.5px solid #bfa474;font-size:1rem" />
@@ -310,7 +311,7 @@ export function mountNaniCall(
         </div>`;
     } else {
       stage = `
-        <div style="text-align:center;color:#fce9c8;max-width:560px;width:92vw">
+        <div class="sve-nani-stage" style="text-align:center;color:#fce9c8;max-width:560px;width:92vw">
           <p lang="kn-IN" style="font-size:1.5rem;font-weight:800;margin:0 0 6px">ಜೋಪಾನವಾಗಿ ಬಾ, ಮಗು.</p>
           <p style="margin:0 0 6px;color:#e8d5ae">jōpānavāgi bā, magu — come safely, child.</p>
           <p style="margin:0 0 18px;color:#cdbb96;font-size:.9rem">

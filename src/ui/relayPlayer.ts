@@ -92,6 +92,11 @@
  *   screenshot deep-link only — never wire it into a judge session;
  *   no stamp is reachable from it without speaking both legs.
  *
+ * Lane 7/12 restyle (28 Dec): envelope/letter card, sender→receiver
+ * seat strip, sentence chunks as postage stamps, tone meter (aim +
+ * landed, guidance never a score), gold carry button. All styling in
+ * src/ui/styles/relay-diary.css; markup additions only, rules untouched.
+ *
  * Self-critique (builder, pre-critic): chip assembly can still exhale
  * by tapping every chunk in any order — that is scaffolded production,
  * mitigated by provenance + "with help" stamp copy, not cured; a
@@ -120,6 +125,7 @@ import {
   type RelaySession,
   type SqueezeChoice,
 } from '../game/relayEngine';
+import './styles/relay-diary.css';
 
 export type { AdhuriBaatRecord, RelayLedgerEntry, SqueezeChoice };
 
@@ -493,10 +499,17 @@ type Screen =
 const PHASE_STEPS = ['Listen', 'Learn', 'Carry', 'Return', 'Payoff'] as const;
 
 function ensureStyle(): void {
+  // Full styling: src/ui/styles/relay-diary.css (imported above). Only the
+  // empty-submit hint stays inline — that nudge must be visible even if a
+  // host page loads styles late; a silent dead button is the failure mode.
   if (document.getElementById('sve-relay-player-style')) return;
   const style = document.createElement('style');
   style.id = 'sve-relay-player-style';
-  style.textContent = CSS;
+  style.textContent =
+    '.rp-empty-hint{background:var(--sve-vermilion-wash,#f7ddcd);' +
+    'border:1.5px solid var(--sve-vermilion,#c93e16);border-radius:10px;' +
+    'padding:9px 12px;font-weight:700}' +
+    '.rp-empty-hint[hidden]{display:none}';
   document.head.appendChild(style);
 }
 
@@ -613,6 +626,7 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
     return `
     <section class="rp" aria-label="Adhuri Baat relay — ${esc(r.title)}">
       <div class="rp-card">
+        <span class="rp-postmark" aria-hidden="true">Adhuri<br/>Baat<br/>· carried ·</span>
         <header class="rp-head">
           <p class="rp-kicker">${screen === 'squeeze' && root.parallel
             ? `${esc(root.title)} · ${esc(root.giver.name)} and ${esc(root.parallel.giver.name)}, one station`
@@ -622,10 +636,80 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
             ${PHASE_STEPS.map((s, i) => `<li class="${i === stepIndex() ? 'on' : i < stepIndex() ? 'past' : ''}" ${i === stepIndex() ? 'aria-current="step"' : ''}>${s}</li>`).join('')}
           </ol>
           <p class="rp-live" aria-live="polite"></p>
+          ${seatStrip()}
         </header>
         ${inner}
       </div>
     </section>`;
+  }
+
+  /** Sender → receiver seats; direction flips for the reply leg. */
+  function seatStrip(): string {
+    const r = relay();
+    const back = screen === 'return';
+    const from = back ? r.receiver : r.giver;
+    const to = back ? r.giver : r.receiver;
+    const fromLabel = screen === 'squeeze' && root.parallel
+      ? `${root.giver.name} & ${root.parallel.giver.name}`
+      : from.name;
+    const fromMeta = screen === 'squeeze' && root.parallel
+      ? `coaches ${root.giver.coach} & ${root.parallel.giver.coach}`
+      : `coach ${from.coach}`;
+    return `
+      <div class="rp-seats" aria-label="Who this sentence travels between">
+        <div class="rp-seat">
+          <span class="rp-seat-role">${back ? 'Reply from' : 'Sender'}</span>
+          <span class="rp-seat-name">${esc(fromLabel)}</span>
+          <span class="rp-seat-meta">${esc(fromMeta)}</span>
+        </div>
+        <div class="rp-route" aria-hidden="true">
+          <span class="rp-route-line"></span>
+          <span class="rp-route-who">Amit carries it<br/>typed / tapped</span>
+        </div>
+        <div class="rp-seat rp-seat--to">
+          <span class="rp-seat-role">${back ? 'Back to' : 'Receiver'}</span>
+          <span class="rp-seat-name">${esc(screen === 'squeeze' && root.parallel ? `${root.receiver.name} & ${root.parallel.receiver.name}` : to.name)}</span>
+          <span class="rp-seat-meta">${esc(screen === 'squeeze' && root.parallel ? 'one station, two letters' : `coach ${to.coach}`)}</span>
+        </div>
+      </div>`;
+  }
+
+  /** Tone meter: words vs tone, how it landed — guidance, never a score. */
+  function toneMeter(verdict: ToneVerdict): string {
+    const rows: Record<ToneVerdict, { words: [number, string]; tone: [number, string]; note: string }> = {
+      exhale: { words: [100, 'yes'], tone: [100, 'yes'], note: 'Words and tone arrived together.' },
+      cold: { words: [100, 'yes'], tone: [45, 'near'], note: 'Words arrived; tone travelled distant. Warmer will land better.' },
+      cheeky: { words: [100, 'yes'], tone: [45, 'near'], note: 'Words arrived; tone was too familiar. More respect will land better.' },
+      repair: { words: [30, 'no'], tone: [30, 'near'], note: 'Words have not landed yet, so tone cannot be read. Another try is the repair.' },
+    };
+    const m = rows[verdict];
+    const row = (label: string, [pct, cls]: [number, string]) => `
+        <div class="rp-meter-row">
+          <span class="rp-meter-label">${label}</span>
+          <span class="rp-meter-track" role="img" aria-label="${label}: ${pct === 100 ? 'arrived' : pct === 45 ? 'partly there' : 'not yet'}">
+            <span class="rp-meter-fill rp-meter-fill--${cls}" style="display:block;width:${pct}%"></span>
+          </span>
+        </div>`;
+    return `
+      <div class="rp-meter">
+        <p class="rp-meter-title">Tone meter — how it landed, not a score</p>
+        ${row('Words', m.words)}
+        ${row('Tone', m.tone)}
+        <p class="rp-meter-note">${esc(m.note)}</p>
+      </div>`;
+  }
+
+  /** Tone-aim scale for the leg being spoken (register target). */
+  function toneAim(leg: RelayLegPhase): string {
+    const target = requirementFor(relay(), leg).target;
+    const pos = target === 'child' ? 14 : target === 'peer' ? 50 : 86;
+    return `
+      <div class="rp-meter" aria-label="Tone to aim for: ${esc(registerLabel(target))}. Guidance only — the person decides how it lands.">
+        <p class="rp-meter-title">Tone to aim for — ${esc(registerLabel(target))}</p>
+        <div class="rp-aim" aria-hidden="true"><span class="rp-aim-marker" style="left:${pos}%"></span></div>
+        <div class="rp-aim-ends" aria-hidden="true"><span>close, like family</span><span>respectful distance</span></div>
+        <p class="rp-meter-note">Guidance only, not a score — ${esc(leg === 'carry' ? relay().receiver.name : relay().giver.name)} decides how it lands.</p>
+      </div>`;
   }
 
   function phraseBlock(phrase: Phrase, opts2: { chunks?: boolean } = {}): string {
@@ -655,6 +739,7 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
         <p class="rp-phon" lang="kn-Latn">${esc(delivery.outcome.reaction.phonetic)} — “${esc(delivery.outcome.reaction.gloss)}”</p>
         <p class="rp-thought"><strong>The bay:</strong> ${esc(delivery.outcome.compartmentLine)}</p>` : `
         <p class="rp-thought">${esc(r.giver.name)} is still listening. The reply has not arrived yet — say it again, bent the right way.</p>`}
+        ${toneMeter(delivery.verdict)}
         <p class="rp-coach"><strong>Coach's nudge:</strong> ${esc(coachHintFor(r, leg, delivery))}</p>
       </div>`;
   }
@@ -665,6 +750,8 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
       <p class="rp-thought">Type it in Kannada or romanised Kannada, or tap the borrowed
         chunks together. Broken Kannada carries; English alone does not.
         This is typed/tapped speech — no microphone, no key.</p>
+      ${toneAim(leg)}
+      <p class="rp-label" aria-hidden="true">Borrowed chunks — stamps for your letter</p>
       <div class="rp-chips" role="group" aria-label="Borrowed chunks and word choices">
         ${tray.map((c) => `
           <button type="button" class="rp-chip" data-chip="${esc(c.id)}" data-insert="${esc(c.insert)}" aria-pressed="false">
@@ -1105,85 +1192,3 @@ export function renderRelayPlayer(container: HTMLElement, opts: RelayPlayerOptio
   };
 }
 
-const CSS = `
-.rp{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;
- padding:28px 18px 40px;background:linear-gradient(180deg,var(--sve-cream,#f6ecd9),var(--sve-cream-2,#efe0c4));
- color:var(--sve-ink,#22303f);font-family:var(--sve-font-ui,Inter,system-ui,sans-serif)}
-.rp-card{width:min(680px,94vw);background:var(--sve-paper,#fdf8ec);border:2px solid var(--sve-navy,#16283c);
- border-radius:16px;padding:26px 28px;box-shadow:0 24px 64px rgba(10,18,28,.35);animation:rp-rise .45s cubic-bezier(.16,1,.3,1) both}
-.rp-live{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.rp-kicker{font-size:.74rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--sve-vermilion-deep,#a52f0e);margin:0 0 8px}
-.rp-clock{display:inline-block;background:var(--sve-navy,#16283c);color:var(--sve-on-navy,#f3e7cf);
- border-radius:999px;padding:6px 14px;font-weight:700;font-size:.85rem;margin:0 0 12px}
-.rp-steps{display:flex;gap:6px;list-style:none;margin:0 0 18px;padding:0;flex-wrap:wrap}
-.rp-steps li{font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
- padding:4px 10px;border-radius:999px;border:1.5px solid var(--sve-line,#d8c49a);color:var(--sve-ink-soft,#4c5a68)}
-.rp-steps li.past{background:var(--sve-leaf-wash,#e2e8cf);color:var(--sve-leaf,#3e6b34)}
-.rp-steps li.on{background:var(--sve-vermilion,#c93e16);border-color:var(--sve-vermilion-deep,#a52f0e);color:#fff}
-.rp-h2{font-family:var(--sve-font-display,Georgia,serif);margin:0 0 14px;color:var(--sve-navy,#16283c);line-height:1.25}
-.rp-thought{line-height:1.55;color:var(--sve-ink-soft,#4c5a68)}
-.rp-honest{font-size:.85rem;line-height:1.5;color:var(--sve-brass-deep,#7d5514);font-weight:600}
-.rp-phrase{background:var(--sve-cream,#f6ecd9);border:1.5px solid var(--sve-line,#d8c49a);border-radius:12px;padding:16px;margin:14px 0}
-.rp-native{font-family:var(--sve-font-indic,inherit);font-size:1.5rem;font-weight:700;margin:0;color:var(--sve-navy,#16283c);line-height:1.4}
-.rp-speech{font-family:var(--sve-font-indic,inherit);font-size:1.3rem;font-weight:700;margin:8px 0 0;color:var(--sve-navy,#16283c)}
-.rp-phon{color:var(--sve-brass-deep,#7d5514);font-style:italic;font-weight:600;margin:4px 0}
-.rp-gloss{font-size:1.02rem;margin:6px 0 0}
-.rp-chunks{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
-.rp-chunks li{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;border-top:1px dashed var(--sve-line,#d8c49a);padding-top:6px}
-.rp-chunks small{color:var(--sve-ink-soft,#4c5a68)}
-.rp-coach{background:#fcefc5;border:1.5px solid var(--sve-brass,#c9973f);border-radius:12px;padding:12px 14px;line-height:1.55}
-.rp-need{display:inline-block;background:var(--sve-vermilion-wash,#f7ddcd);border-radius:999px;padding:2px 10px;font-weight:700;font-size:.85rem;margin:2px 2px 2px 0}
-.rp-verdict{border-radius:12px;padding:16px;margin:14px 0;border:1.5px solid var(--sve-line,#d8c49a)}
-.rp-verdict--exhale{background:var(--sve-leaf-wash,#e2e8cf);border-color:var(--sve-leaf,#3e6b34)}
-.rp-verdict--cold{background:#e6ebf2;border-color:var(--sve-navy-3,#2c4d70)}
-.rp-verdict--cheeky{background:var(--sve-vermilion-wash,#f7ddcd);border-color:var(--sve-vermilion,#c93e16)}
-.rp-verdict--repair{background:#fcefc5;border-color:var(--sve-brass,#c9973f)}
-.rp-verdict-label{margin:0 0 4px;font-family:var(--sve-font-display,Georgia,serif);color:var(--sve-navy,#16283c)}
-.rp-chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
-.rp-chip{padding:8px 13px;border-radius:12px;border:1.5px solid var(--sve-navy,#16283c);background:var(--sve-cream,#f6ecd9);
- font-weight:700;cursor:pointer;color:var(--sve-ink,#22303f);text-align:left}
-.rp-chip small{display:block;font-weight:600;color:var(--sve-ink-soft,#4c5a68);font-size:.72rem}
-.rp-chip.used{opacity:.45;text-decoration:line-through}
-.rp-chip:disabled{cursor:default}
-.rp-label{display:block;font-size:.76rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;margin:10px 0 6px}
-.rp-input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:2px solid var(--sve-navy,#16283c);
- background:#fffdf7;font-size:1.05rem;color:var(--sve-ink,#22303f)}
-.rp-input[aria-invalid="true"]{border-color:var(--sve-vermilion,#c93e16)}
-.rp-empty-hint{margin:8px 0 0;padding:9px 12px;border-radius:10px;background:var(--sve-vermilion-wash,#f7ddcd);
- border:1.5px solid var(--sve-vermilion,#c93e16);color:var(--sve-vermilion-deep,#a52f0e);font-weight:700;line-height:1.45}
-.rp-empty-hint[hidden]{display:none}
-.rp-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-.rp-btn{padding:12px 20px;border-radius:999px;border:2px solid var(--sve-navy,#16283c);background:var(--sve-navy,#16283c);
- color:var(--sve-on-navy,#f3e7cf);font-weight:800;font-size:.95rem;cursor:pointer}
-.rp-btn-gold{background:var(--sve-vermilion,#c93e16);border-color:var(--sve-vermilion-deep,#a52f0e);color:#fff}
-.rp-btn-ghost{background:transparent;color:var(--sve-navy,#16283c)}
-.rp-peek{background:none;border:none;color:var(--sve-vermilion-deep,#a52f0e);font-weight:800;cursor:pointer;text-decoration:underline;padding:0}
-.rp-stepaway{margin-top:18px;font-size:.88rem}
-.rp-borrowed{margin:10px 0}
-.rp-borrowed summary{cursor:pointer;font-weight:700;color:var(--sve-vermilion-deep,#a52f0e)}
-.rp-options{display:grid;gap:10px;margin-top:16px}
-.rp-option{text-align:left;padding:14px 16px;border-radius:12px;border:1.5px solid var(--sve-line,#d8c49a);
- background:var(--sve-cream,#f6ecd9);cursor:pointer;color:var(--sve-ink,#22303f);display:grid;gap:4px}
-.rp-option span{color:var(--sve-ink-soft,#4c5a68);line-height:1.45}
-.rp-option small{font-weight:800;color:var(--sve-brass-deep,#7d5514)}
-.rp-option:hover{border-color:var(--sve-vermilion,#c93e16)}
-.rp-ticket{border:2px dashed var(--sve-brass-deep,#7d5514);border-radius:12px;padding:20px;background:#fcf5e3;margin:16px 0}
-.rp-stamp{display:inline-block;border:3px solid var(--sve-vermilion,#c93e16);color:var(--sve-vermilion-deep,#a52f0e);
- font-weight:900;text-transform:uppercase;letter-spacing:.04em;padding:8px 14px;border-radius:8px;
- transform:rotate(-3deg);animation:rp-stamp .5s cubic-bezier(.2,2.4,.36,1) both;margin-bottom:12px}
-.rp-ticket-line{line-height:1.55;margin:6px 0}
-.rp-ticket-sub{color:var(--sve-ink-soft,#4c5a68);font-size:.9rem}
-.rp-cliff{border:1.5px solid var(--sve-navy-3,#2c4d70);background:#e6ebf2;border-radius:12px;padding:16px;margin:16px 0}
-.rp-signposts{margin:16px 0}
-.rp-signpost{display:block;width:100%;box-sizing:border-box;text-align:left;background:transparent;border:none;
- border-left:3px solid var(--sve-brass,#c9973f);padding:6px 12px;margin:8px 0;line-height:1.55;
- color:var(--sve-ink,#22303f);font-size:.95rem}
-button.rp-signpost{cursor:pointer}
-button.rp-signpost:hover{background:var(--sve-cream,#f6ecd9)}
-.rp-btn:focus-visible,.rp-chip:focus-visible,.rp-option:focus-visible,.rp-input:focus-visible,
-.rp-peek:focus-visible,.rp-signpost:focus-visible,.rp h2:focus-visible,.rp h3:focus-visible{
- outline:3px solid var(--sve-focus,#a52f0e);outline-offset:2px}
-@keyframes rp-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-@keyframes rp-stamp{from{opacity:0;transform:rotate(-9deg) scale(1.7)}to{opacity:1;transform:rotate(-3deg) scale(1)}}
-@media (prefers-reduced-motion:reduce){.rp *{animation:none!important;transition:none!important}}
-`;

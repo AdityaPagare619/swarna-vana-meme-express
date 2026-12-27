@@ -1,4 +1,5 @@
 import './ui/theme.css';
+import './ui/design-system.css';
 import {
   COACHES,
   type CoachId,
@@ -928,6 +929,13 @@ function closeActiveOverlays(): void {
   if (activeMiniGameCleanup) {
     activeMiniGameCleanup();
     activeMiniGameCleanup = null;
+  }
+  if (relayCleanup) {
+    // Esc during Adhuri relay: remove the full-screen host too, or the
+    // player is trapped under an empty cream sheet with modalOpen=false.
+    const cleanup = relayCleanup;
+    relayCleanup = null;
+    cleanup();
   }
   const modal = document.getElementById('modal');
   if (modal) modal.innerHTML = '';
@@ -3083,7 +3091,7 @@ function showRelay(index: number): void {
     ([{ renderRelayPlayer }, { KANNADA_RELAYS }, { saveAdhuri }]) => {
       if (relayCancelled) return;
       host.innerHTML = '';
-      relayCleanup = renderRelayPlayer(host, {
+      const innerCleanup = renderRelayPlayer(host, {
         relay: KANNADA_RELAYS[index],
         hasNextRelay: index < KANNADA_RELAYS.length - 1,
         onLedger: (entry, detail) => {
@@ -3110,6 +3118,7 @@ function showRelay(index: number): void {
           if (result.action === 'next-relay' && index < KANNADA_RELAYS.length - 1) showRelay(index + 1);
         },
       });
+      relayCleanup = () => { innerCleanup(); host.remove(); };
     },
     () => {
       if (relayCancelled) return;

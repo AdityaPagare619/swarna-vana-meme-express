@@ -24,6 +24,7 @@ import {
   type KhidkiClozePrompt, type KhidkiProgressMap, type KhidkiSongPack, type KhidkiWordToken,
 } from '../content/khidkiSongs';
 import { sarvamAuthHeaders } from './byok';
+import './styles/khidki-adda.css';
 
 export interface KhidkiWindowOptions {
   initialSongId: RadioStationId;
@@ -155,6 +156,9 @@ export function renderKhidkiWindow(
               <canvas class="sve-khd-weather" id="khd-weather" aria-hidden="true"></canvas>
               <div class="sve-khd-fog" id="khd-fog"></div>
               <canvas class="sve-khd-fogwipe" id="khd-fogwipe" aria-label="Fogged glass — drag to wipe it clear"></canvas>
+              <div class="sve-khd-lens" aria-hidden="true"></div>
+              <div class="sve-khd-station-sign" id="khd-station-sign" aria-hidden="true"></div>
+              <div class="sve-khd-rivets" aria-hidden="true"></div>
               <div class="sve-khd-shutter" id="khd-shutter">
                 <div class="sve-khd-slats" aria-hidden="true"></div>
                 <div class="sve-khd-handle" id="khd-handle">
@@ -200,6 +204,7 @@ export function renderKhidkiWindow(
   const handleHint = host.querySelector<HTMLElement>('#khd-handle-hint')!;
   const captionPill = host.querySelector<HTMLElement>('#khd-caption-pill')!;
   const tierBadgeEl = host.querySelector<HTMLElement>('#khd-tier-badge')!;
+  const stationSign = host.querySelector<HTMLElement>('#khd-station-sign')!;
   const heading = host.querySelector<HTMLElement>('#khd-heading')!;
   const openToggle = host.querySelector<HTMLButtonElement>('#khd-open-toggle')!;
   const pauseBtn = host.querySelector<HTMLButtonElement>('#khd-pause-btn')!;
@@ -350,6 +355,10 @@ export function renderKhidkiWindow(
 
     heading.innerHTML = `${esc(s.titleNative)} <small>${esc(s.languageName)} · ${esc(s.titleEnglish)}</small>`;
     songMeta.textContent = `${s.titleRom}`;
+    stationSign.innerHTML =
+      `<small>NOW PASSING · COACH ${esc(s.coachAffinity)}</small>` +
+      `<strong>${esc(s.titleEnglish)}</strong>` +
+      `<em>${esc(s.nativeLanguage)} · ${esc(s.titleNative)}</em>`;
     scenery.style.backgroundImage = `url("${s.sceneryImage}")`;
     scenery.style.setProperty('--fog-tint', s.glassTint);
     seedWeather(s.sceneryKind);
@@ -612,7 +621,7 @@ export function renderKhidkiWindow(
                 <div class="sve-khd-tokens">
                   ${line.tokens.map((tok, ti) => {
                     const caught = prog.tappedWords.includes(tok.word);
-                    return `<button type="button" class="sve-khd-tok${caught ? ' is-caught' : ''}" data-tok-t="${line.t}" data-tok-i="${ti}">${esc(tok.word)} <small>${esc(tok.rom)}</small>${caught ? ' ✓' : ''}</button>`;
+                    return `<button type="button" class="sve-khd-tok${caught ? ' is-caught' : ''}" data-tok-t="${line.t}" data-tok-i="${ti}" title="${esc(tok.rom)} — ${esc(tok.gloss)}">${esc(tok.word)} <small>${esc(tok.rom)}</small><small class="sve-khd-tok-gloss">· ${esc(tok.gloss)}</small>${caught ? ' ✓' : ''}</button>`;
                   }).join('')}
                 </div>
               ` : ''}

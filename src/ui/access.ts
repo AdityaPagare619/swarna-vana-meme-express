@@ -41,6 +41,7 @@ function ensureLiveRegion(priority: AnnouncePriority): HTMLElement | null {
   if (!region) {
     region = document.createElement('div');
     region.id = id;
+    region.className = 'sve-sr-live';
     region.setAttribute('aria-live', priority);
     region.setAttribute('aria-atomic', 'true');
     region.setAttribute('role', priority === 'assertive' ? 'alert' : 'status');
