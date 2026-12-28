@@ -271,6 +271,38 @@ function fmtTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/**
+ * Graceful-exit scheduler. Completion must NEVER depend on
+ * requestAnimationFrame alone: rAF is throttled/paused in background,
+ * occluded or automated tabs, while the CSS veil still fades to cream —
+ * leaving a blank cream screen with the homepage never revealed
+ * (browser bug, 28 Dec). A timer guarantees onFinish; rAF only drives
+ * the volume fade. Idempotent: finish fires exactly once.
+ */
+export function scheduleGracefulExit(opts: {
+  durationMs: number;
+  onFade: (p: number) => void;
+  onFinish: () => void;
+}): void {
+  let done = false;
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    window.clearTimeout(timer);
+    opts.onFinish();
+  };
+  const timer = window.setTimeout(finish, opts.durationMs + 80);
+  const t0 = performance.now();
+  const step = (now: number): void => {
+    if (done) return;
+    const p = Math.min(1, Math.max(0, (now - t0) / opts.durationMs));
+    opts.onFade(p);
+    if (p >= 1) finish();
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function sceneIndexAt(sec: number): number {
   for (let i = SCENES.length - 1; i >= 0; i--) {
     if (sec >= SCENES[i].startSec) return i;
@@ -829,14 +861,13 @@ function renderLegacyOpeningCutscene(
     foley.pageTurn();
     exitVeil.classList.add('is-closing');
     const startVol = audio.volume;
-    const t0 = performance.now();
-    const fade = (now: number) => {
-      const p = Math.min(1, (now - t0) / 380);
-      audio.volume = Math.max(0, startVol * (1 - p));
-      if (p < 1 && !destroyed) requestAnimationFrame(fade);
-      else { cleanup(); opts.onStartBoard(); }
-    };
-    requestAnimationFrame(fade);
+    scheduleGracefulExit({
+      durationMs: 380,
+      onFade: (p) => { audio.volume = Math.max(0, startVol * (1 - p)); },
+      onFinish: () => {
+        try { cleanup(); } finally { root.remove(); opts.onStartBoard(); }
+      },
+    });
   }
 
   function tick(now: number): void {
@@ -1112,14 +1143,15 @@ export function renderOpeningCutscene(
     exiting = true;
     veil.classList.add('is-closing');
     const startVol = video.volume;
-    const t0 = performance.now();
-    const fade = (now: number): void => {
-      const p = Math.min(1, (now - t0) / 380);
-      video.volume = Math.max(0, startVol * (1 - p));
-      if (p < 1 && !destroyed) requestAnimationFrame(fade);
-      else { cleanup(); opts.onStartBoard(); }
-    };
-    requestAnimationFrame(fade);
+    scheduleGracefulExit({
+      durationMs: 380,
+      onFade: (p) => { video.volume = Math.max(0, startVol * (1 - p)); },
+      onFinish: () => {
+        // Remove the fixed intro (veil included) before revealing the
+        // homepage, even if cleanup throws — never blank cream.
+        try { cleanup(); } finally { root.remove(); opts.onStartBoard(); }
+      },
+    });
   }
 
   function syncHud(): void {
