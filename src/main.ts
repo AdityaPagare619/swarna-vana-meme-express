@@ -39,6 +39,7 @@ import type { AddaArcadeHandle, AddaTab } from './ui/addaArcade';
 import { renderByokModal, getStoredApiKey, sarvamAuthHeaders, BYOK_CHANGED_EVENT } from './ui/byok';
 import { startPreload, prefetchTier } from './game/preload';
 import { renderOpeningCutscene } from './ui/openingCutscene';
+import { homeButtonAction, isSveHistoryState, popAction, type SveView } from './ui/homeNav';
 import { renderColdOpen } from './ui/coldOpen';
 import { RADIO_STATIONS, stationIdForRoute, TrainRadio } from './audio/radio';
 import type { KhidkiWindowHandle } from './ui/khidkiWindow';
@@ -1689,7 +1690,36 @@ function showOpeningStory(): void {
   });
 }
 
+// ── Home navigation + browser history ───────────────────────────────────
+// Homepage = base history entry; boarding pushes a train entry, so
+// browser Back (and the 🏠 Home button) return to the route board
+// instead of exiting the site. Progress is saved before leaving and
+// restored on re-board. Back from homepage stays normal.
+let currentView: SveView = 'home';
+function goHome(): void {
+  if (started && state) saveState(state);
+  showDeparture();
+}
+let homeNavPending = false;
+function onHomeButton(): void {
+  if (currentView !== 'train' || homeNavPending) return;
+  if (homeButtonAction(history.state) === 'history-back') {
+    homeNavPending = true; // one Back only — never double-pop out of the site
+    history.back();
+  } else goHome();
+}
+window.addEventListener('popstate', (ev) => {
+  const action = popAction(currentView, ev.state);
+  if (action === 'go-home') goHome();
+  else if (action === 'reboard' && isSveHistoryState(ev.state)) {
+    // Browser Forward into the train entry: re-board, progress intact.
+    boardRoute(ev.state.routeId ?? route.id, state?.nativeTongue ?? loadState()?.nativeTongue ?? 'en-IN');
+  }
+});
+
 function showDeparture(): void {
+  currentView = 'home';
+  homeNavPending = false;
   started = false;
   dialogueOpen = false;
   skillsOpen = false;
@@ -1752,6 +1782,13 @@ function showDeparture(): void {
 function startGame(): void {
   destroyGame();
   started = true;
+  currentView = 'train';
+  // Push a train history entry (unless Forward already landed us on one)
+  // so browser Back returns to the homepage instead of exiting the site.
+  const hs = history.state;
+  if (!(isSveHistoryState(hs) && hs.sveView === 'train' && hs.routeId === route.id)) {
+    try { history.pushState({ sveView: 'train', routeId: route.id }, ''); } catch { /* sandboxed */ }
+  }
   haltDone = false;
   dialogueOpen = false;
   skillsOpen = false;
@@ -1787,6 +1824,7 @@ function startGame(): void {
       </nav>
 
       <div class="sve-topbtns">
+        <button type="button" id="btn-home" class="sve-rail-btn sve-rail-btn--home" title="Home — back to the route board (progress saved)" aria-label="Home — back to the main page">🏠 Home</button>
         <button type="button" id="btn-wordpowers" class="sve-rail-btn" title="Word Powers — gates, Vanu, Conductor [V]">🚪 Word Powers</button>
         <button type="button" id="btn-adhuri" class="sve-rail-btn" title="Adhuri Baat — carry a sentence for someone">💌 Adhuri Baat</button>
         <button type="button" id="btn-diary" class="sve-rail-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein">📔 Diary</button>
@@ -1817,6 +1855,7 @@ function startGame(): void {
             <button type="button" id="btn-postcard" class="sve-rail-btn" title="Download souvenir PNG Journey Postcard">🖼️ Postcard</button>
             <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box (Debug)</button>
             <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑 Sarvam API Key</button>
+            <button type="button" id="btn-home-tools" class="sve-rail-btn" title="Home — back to the route board (progress saved)">🏠 Home</button>
             <button type="button" id="btn-switch" class="sve-rail-btn" title="Switch Express" aria-label="Switch Express">⇄ Switch Express</button>
           </div>
         </div>
@@ -1977,6 +2016,8 @@ function startGame(): void {
     saveState(state);
     showDeparture();
   };
+  document.getElementById('btn-home')!.onclick = onHomeButton;
+  document.getElementById('btn-home-tools')!.onclick = onHomeButton;
 
   document.getElementById('btn-zoom')!.onclick = (e) => {
     zoomMode = zoomMode === 'close' ? 'fit' : 'close';
@@ -3238,4 +3279,7 @@ try {
   if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 6000 });
   else setTimeout(warm, 4000);
 } catch { /* preload is an optimisation, never a gate */ }
+// Base history entry = homepage (intro overlays it; Skip lands here).
+// Boarding pushes a train entry on top, so Back returns home.
+try { if (!isSveHistoryState(history.state)) history.replaceState({ sveView: 'home' }, ''); } catch { /* sandboxed */ }
 showOpeningStory();
