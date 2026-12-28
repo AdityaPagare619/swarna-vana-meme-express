@@ -75,6 +75,8 @@ describe('PRELOAD_MANIFEST vs public/ (lazy-by-default)', () => {
     '/audio/radio/ta.mp3',
     '/images/opening_hero.jpg',
     '/images/vanu/media-generation-nani-home-0-fcf9c93d-8da3-42a6-a8dd-4a79e3cd5541.webp',
+    '/opening_seq/intro-film.mp4',
+    '/opening_seq/intro-film-poster.jpg',
     '/opening_seq/morph_hero_outro.mp4',
     '/opening_seq/morph_souls_chorus.mp4',
     '/opening_seq/opening_remix.mp3',

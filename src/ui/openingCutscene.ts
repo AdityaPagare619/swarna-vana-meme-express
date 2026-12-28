@@ -285,7 +285,7 @@ function lyricAt(sec: number): LyricCue {
   return LYRIC_CUES[0];
 }
 
-export function renderOpeningCutscene(
+function renderLegacyOpeningCutscene(
   container: HTMLElement,
   opts: OpeningCutsceneOptions,
 ): () => void {
@@ -935,4 +935,317 @@ export function renderOpeningCutscene(
   updateHudAndLyrics(0);
   rafId = requestAnimationFrame(tick);
   return cleanup;
+}
+
+/* ------------------------------------------------------------------ */
+/* 75s animated intro film (Aditya's generated film, 28 Dec 2026).    */
+/* Optimized: 720p VP9 WebM + H.264 MP4 fallback (<8MB each vs 99MB   */
+/* source), poster + metadata first, buffer on intent/idle only.      */
+/* Any failure falls back to the legacy sketchbook intro above.       */
+/* ------------------------------------------------------------------ */
+
+export const INTRO_FILM = {
+  webm: '/opening_seq/intro-film.webm',
+  mp4: '/opening_seq/intro-film.mp4',
+  poster: '/opening_seq/intro-film-poster.jpg',
+  duration: 75,
+} as const;
+
+export const INTRO_CHAPTERS = [
+  { t: 0, label: 'Childhood' },
+  { t: 10, label: 'Voicemail' },
+  { t: 20, label: 'Boarding' },
+  { t: 30, label: 'Vanu' },
+  { t: 44, label: 'Deepa' },
+  { t: 54, label: 'Envelope' },
+  { t: 66, label: 'Sunrise' },
+] as const;
+
+export function introChapterAt(sec: number): number {
+  let idx = 0;
+  INTRO_CHAPTERS.forEach((c, i) => { if (sec >= c.t) idx = i; });
+  return idx;
+}
+
+/** Data-saver / slow-2g / reduced-motion: poster + Play only, no idle buffer. */
+export function introShouldIdleBuffer(env: {
+  saveData?: boolean; effectiveType?: string; reducedMotion?: boolean;
+}): boolean {
+  if (env.saveData || env.reducedMotion) return false;
+  if (env.effectiveType === '2g' || env.effectiveType === 'slow-2g') return false;
+  return true;
+}
+
+export function renderOpeningCutscene(
+  container: HTMLElement,
+  opts: OpeningCutsceneOptions,
+): () => void {
+  // No playable source at all → legacy intro, untouched.
+  const probe = document.createElement('video');
+  const canPlay = probe.canPlayType('video/webm; codecs="vp9,opus"')
+    || probe.canPlayType('video/mp4; codecs="avc1.640028,mp4a.40.2"');
+  if (!canPlay) return renderLegacyOpeningCutscene(container, opts);
+
+  let destroyed = false;
+  let started = false;
+  let exiting = false;
+  let fellBack = false;
+  let legacyCleanup: (() => void) | null = null;
+  let idleTimer = 0;
+  let endTimer = 0;
+
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const conn = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  const idleBufferOk = introShouldIdleBuffer({
+    saveData: conn?.saveData, effectiveType: conn?.effectiveType, reducedMotion,
+  });
+
+  container.innerHTML = `
+    <section class="sve-introfilm" id="sve-introfilm" aria-label="Swarna Vana Express — Amit's story, opening film">
+      <div class="sve-introfilm-frame" aria-hidden="true"></div>
+      <video class="sve-introfilm-video" id="intro-video" playsinline
+        preload="metadata" poster="${INTRO_FILM.poster}"
+        aria-label="Animated opening film: Amit's story">
+        <source src="${INTRO_FILM.webm}" type='video/webm; codecs="vp9,opus"' />
+        <source src="${INTRO_FILM.mp4}" type='video/mp4; codecs="avc1.640028,mp4a.40.2"' />
+      </video>
+      <div class="sve-introfilm-shade" aria-hidden="true"></div>
+
+      <header class="sve-introfilm-top">
+        <div class="sve-introfilm-brand">
+          <span class="sve-introfilm-eyebrow">12904 · SWARNA VANA EXPRESS</span>
+          <strong id="intro-chapter-label">Childhood</strong>
+        </div>
+        <div class="sve-introfilm-top-actions">
+          ${opts.onOpenByok ? '<button type="button" class="sve-introfilm-chip" id="intro-key">🔑 API Key</button>' : ''}
+          <button type="button" class="sve-introfilm-chip is-skip" id="film-skip">Skip intro ›</button>
+        </div>
+      </header>
+
+      <div class="sve-introfilm-cover" id="intro-cover">
+        <span class="sve-introfilm-eyebrow is-light">THE UNFINISHED CONVERSATION</span>
+        <h1>Amit&rsquo;s Story</h1>
+        <p>One voicemail he cannot understand.<br />One train that teaches him to listen.</p>
+        <button type="button" class="sve-introfilm-play" id="intro-play">
+          <span class="sve-introfilm-play-icon">▶</span><span>Play opening film</span>
+        </button>
+        <small>1:15 · sound on · skip anytime${idleBufferOk ? '' : ' · data-saver: loads on play'}</small>
+        <div class="sve-introfilm-chapters" aria-hidden="true">
+          ${INTRO_CHAPTERS.map((c) => `<span>${c.label}</span>`).join('<i>·</i>')}
+        </div>
+      </div>
+
+      <div class="sve-introfilm-buffering" id="intro-buffering" hidden>
+        <span class="sve-introfilm-ring" aria-hidden="true"></span> Buffering the Express…
+      </div>
+
+      <footer class="sve-introfilm-hud" id="intro-hud">
+        <button type="button" class="sve-introfilm-btn is-main" id="intro-toggle" title="Play / Pause (Space)" aria-label="Play or pause">▶</button>
+        <span class="sve-introfilm-time" id="intro-time">0:00</span>
+        <div class="sve-introfilm-scrub">
+          <div class="sve-introfilm-buffered" id="intro-buffered"></div>
+          <div class="sve-introfilm-fill" id="intro-fill"></div>
+          <input type="range" id="intro-scrub" min="0" max="${INTRO_FILM.duration}" step="0.1" value="0" aria-label="Film timeline" />
+          <div class="sve-introfilm-dots">
+            ${INTRO_CHAPTERS.map((c) => `<button type="button" class="sve-introfilm-dot" data-jump="${c.t}" style="left:${((c.t / INTRO_FILM.duration) * 100).toFixed(2)}%" title="${c.label} (${fmtTime(c.t)})" aria-label="Jump to ${c.label}"></button>`).join('')}
+          </div>
+        </div>
+        <span class="sve-introfilm-time" id="intro-dur">1:15</span>
+        <button type="button" class="sve-introfilm-btn" id="film-master-mute" title="Mute / unmute song (M)" aria-label="Mute or unmute">🔊</button>
+        <button type="button" class="sve-introfilm-btn" id="intro-replay" title="Replay (R)" aria-label="Replay film">↺</button>
+        <button type="button" class="sve-introfilm-btn" id="intro-full" title="Fullscreen (F)" aria-label="Fullscreen">⛶</button>
+      </footer>
+      <div class="sve-introfilm-veil" id="intro-veil" aria-hidden="true"></div>
+    </section>`;
+
+  const root = container.querySelector<HTMLElement>('#sve-introfilm')!;
+  const video = container.querySelector<HTMLVideoElement>('#intro-video')!;
+  const cover = container.querySelector<HTMLElement>('#intro-cover')!;
+  const playBtn = container.querySelector<HTMLButtonElement>('#intro-play')!;
+  const toggleBtn = container.querySelector<HTMLButtonElement>('#intro-toggle')!;
+  const muteBtn = container.querySelector<HTMLButtonElement>('#film-master-mute')!;
+  const timeEl = container.querySelector<HTMLElement>('#intro-time')!;
+  const durEl = container.querySelector<HTMLElement>('#intro-dur')!;
+  const fill = container.querySelector<HTMLElement>('#intro-fill')!;
+  const bufferedEl = container.querySelector<HTMLElement>('#intro-buffered')!;
+  const scrub = container.querySelector<HTMLInputElement>('#intro-scrub')!;
+  const chapterLabel = container.querySelector<HTMLElement>('#intro-chapter-label')!;
+  const buffering = container.querySelector<HTMLElement>('#intro-buffering')!;
+  const veil = container.querySelector<HTMLElement>('#intro-veil')!;
+
+  const applyMute = (): void => {
+    const muted = bgmGate.isMuted || bgmGate.isMasterMuted;
+    video.muted = muted;
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+    muteBtn.setAttribute('aria-pressed', String(muted));
+  };
+  applyMute();
+  const unsubscribeBgm = bgmGate.subscribe(applyMute);
+
+  const warmBuffer = (): void => {
+    if (destroyed || video.preload === 'auto') return;
+    video.preload = 'auto';
+    if (!started) video.load();
+  };
+  // Predictive: hover/focus intent always; idle only when network/motion allow.
+  playBtn.addEventListener('pointerenter', warmBuffer);
+  playBtn.addEventListener('focus', warmBuffer);
+  if (idleBufferOk) {
+    const schedule = (): void => { idleTimer = window.setTimeout(warmBuffer, 600); };
+    if ('requestIdleCallback' in window) {
+      (window as Window & { requestIdleCallback: (cb: () => void, o?: object) => void })
+        .requestIdleCallback(schedule, { timeout: 2500 });
+    } else schedule();
+  }
+
+  function fallbackToLegacy(): void {
+    if (destroyed || fellBack || exiting) return;
+    fellBack = true;
+    cleanup(false);
+    legacyCleanup = renderLegacyOpeningCutscene(container, opts);
+  }
+
+  function exitGracefully(): void {
+    if (exiting || destroyed) return;
+    exiting = true;
+    veil.classList.add('is-closing');
+    const startVol = video.volume;
+    const t0 = performance.now();
+    const fade = (now: number): void => {
+      const p = Math.min(1, (now - t0) / 380);
+      video.volume = Math.max(0, startVol * (1 - p));
+      if (p < 1 && !destroyed) requestAnimationFrame(fade);
+      else { cleanup(); opts.onStartBoard(); }
+    };
+    requestAnimationFrame(fade);
+  }
+
+  function syncHud(): void {
+    const dur = Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration : INTRO_FILM.duration;
+    const t = video.currentTime || 0;
+    timeEl.textContent = fmtTime(t);
+    durEl.textContent = fmtTime(dur);
+    scrub.max = String(dur);
+    if (document.activeElement !== scrub) scrub.value = String(t);
+    fill.style.width = `${Math.min(100, (t / dur) * 100).toFixed(2)}%`;
+    try {
+      if (video.buffered.length) {
+        const end = video.buffered.end(video.buffered.length - 1);
+        bufferedEl.style.width = `${Math.min(100, (end / dur) * 100).toFixed(2)}%`;
+      }
+    } catch { /* buffered ranges can throw mid-seek */ }
+    const idx = introChapterAt(t);
+    chapterLabel.textContent = INTRO_CHAPTERS[idx].label;
+    container.querySelectorAll<HTMLButtonElement>('.sve-introfilm-dot').forEach((d, i) => {
+      d.classList.toggle('is-active', i === idx);
+    });
+    toggleBtn.textContent = video.paused ? '▶' : '⏸';
+    root.classList.toggle('is-playing', !video.paused);
+  }
+
+  function startFilm(): void {
+    started = true;
+    root.classList.add('is-started');
+    cover.classList.add('is-gone');
+    warmBuffer();
+    applyMute();
+    video.play().catch(() => { buffering.hidden = true; syncHud(); });
+    syncHud();
+  }
+
+  function togglePlay(): void {
+    if (!started) { startFilm(); return; }
+    if (video.paused) video.play().catch(() => syncHud());
+    else video.pause();
+    syncHud();
+  }
+
+  function seekTo(sec: number): void {
+    if (!started) startFilm();
+    try { video.currentTime = Math.max(0, Math.min(INTRO_FILM.duration, sec)); } catch { /* metadata pending */ }
+    syncHud();
+  }
+
+  const onError = (): void => fallbackToLegacy();
+  video.addEventListener('error', onError);
+  video.querySelectorAll('source').forEach((s) => s.addEventListener('error', onError));
+  video.addEventListener('loadedmetadata', syncHud);
+  video.addEventListener('timeupdate', syncHud);
+  video.addEventListener('progress', syncHud);
+  video.addEventListener('play', syncHud);
+  video.addEventListener('pause', syncHud);
+  video.addEventListener('waiting', () => { if (started) buffering.hidden = false; });
+  video.addEventListener('playing', () => { buffering.hidden = true; syncHud(); });
+  video.addEventListener('canplay', () => { buffering.hidden = true; });
+  video.addEventListener('ended', () => {
+    syncHud();
+    // End → homepage (same graceful exit as Skip/Esc), brief beat first.
+    endTimer = window.setTimeout(exitGracefully, 900);
+  });
+  video.addEventListener('click', togglePlay);
+
+  playBtn.addEventListener('click', startFilm);
+  toggleBtn.addEventListener('click', togglePlay);
+  container.querySelector('#film-skip')?.addEventListener('click', exitGracefully);
+  container.querySelector('#intro-key')?.addEventListener('click', () => opts.onOpenByok?.());
+  muteBtn.addEventListener('click', () => {
+    if (bgmGate.isMuted || bgmGate.isMasterMuted) {
+      bgmGate.setMuted(false); bgmGate.setMasterMuted(false);
+    } else bgmGate.setMuted(true);
+    applyMute();
+  });
+  container.querySelector('#intro-replay')?.addEventListener('click', () => {
+    window.clearTimeout(endTimer);
+    seekTo(0);
+    if (video.paused) video.play().catch(() => syncHud());
+  });
+  container.querySelector('#intro-full')?.addEventListener('click', () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void root.requestFullscreen?.().catch(() => {});
+  });
+  scrub.addEventListener('input', () => seekTo(Number(scrub.value)));
+  container.querySelectorAll<HTMLButtonElement>('.sve-introfilm-dot').forEach((d) => {
+    d.addEventListener('click', () => seekTo(Number(d.dataset.jump || 0)));
+  });
+
+  const onKey = (e: KeyboardEvent): void => {
+    if (destroyed || fellBack) return;
+    if (e.key === 'Escape') exitGracefully();
+    else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
+      e.preventDefault(); togglePlay();
+    } else if (e.key === 'ArrowRight') {
+      seekTo(INTRO_CHAPTERS[Math.min(INTRO_CHAPTERS.length - 1, introChapterAt(video.currentTime) + 1)].t);
+    } else if (e.key === 'ArrowLeft') {
+      seekTo(INTRO_CHAPTERS[Math.max(0, introChapterAt(video.currentTime) - 1)].t);
+    } else if (e.key.toLowerCase() === 'm') muteBtn.click();
+    else if (e.key.toLowerCase() === 'r') seekTo(0);
+    else if (e.key.toLowerCase() === 'f') {
+      container.querySelector<HTMLButtonElement>('#intro-full')?.click();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+
+  function cleanup(markDestroyed = true): void {
+    if (markDestroyed) {
+      if (destroyed) return;
+      destroyed = true;
+    }
+    window.clearTimeout(idleTimer);
+    window.clearTimeout(endTimer);
+    window.removeEventListener('keydown', onKey);
+    unsubscribeBgm();
+    video.pause();
+    video.removeAttribute('src');
+    video.querySelectorAll('source').forEach((s) => s.removeAttribute('src'));
+    video.load();
+  }
+
+  syncHud();
+  return () => {
+    if (legacyCleanup) { legacyCleanup(); legacyCleanup = null; }
+    cleanup();
+  };
 }
