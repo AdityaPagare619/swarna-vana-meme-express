@@ -41,9 +41,9 @@ function injectStyles(): void {
   if (typeof document === 'undefined') return;
   const css = `
 .sve-sk-backdrop{position:fixed;inset:0;z-index:94;background:rgba(15,28,42,.42);backdrop-filter:blur(2px)}
-.sve-sk-sheet{position:fixed;top:0;right:0;bottom:0;z-index:95;width:min(440px,94vw);display:flex;flex-direction:column;background:linear-gradient(180deg,#fdf8ec,#f6ecd9);border-left:3px solid #c9973f;box-shadow:-20px 0 56px rgba(15,28,42,.38);color:#22303f;font-family:"Inter","Noto Sans",system-ui,sans-serif;animation:sve-sk-in .22s cubic-bezier(.16,1,.3,1)}
+.sve-sk-sheet{position:fixed;top:0;right:0;bottom:0;z-index:95;width:min(440px,94vw);display:flex;flex-direction:column;background:linear-gradient(180deg,#fdf8ec,#f6ecd9);border-left:3px solid #c9973f;box-shadow:inset 4px 0 0 rgba(201,151,63,.16),inset 5px 0 0 rgba(247,220,154,.7),-20px 0 56px rgba(15,28,42,.38);color:#22303f;font-family:"Inter","Noto Sans",system-ui,sans-serif;animation:sve-sk-in .22s cubic-bezier(.16,1,.3,1)}
 @keyframes sve-sk-in{from{transform:translateX(100%)}to{transform:none}}
-.sve-sk-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;background:linear-gradient(180deg,#1f3a56,#16283c);color:#f3e7cf;border-bottom:2px solid #c9973f}
+.sve-sk-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;background:linear-gradient(180deg,rgba(247,220,154,.14),transparent 45%),linear-gradient(180deg,#1d3a5c,#12253c);color:#f3e7cf;border-bottom:3px solid #c9973f;box-shadow:inset 0 -1px 0 #f7dc9a}
 .sve-sk-head h2{font-family:"Fraunces",Georgia,serif;margin:0;font-size:1.25rem;line-height:1.15}
 .sve-sk-head small{display:block;color:#c3cfdb;font-size:.76rem;margin-top:2px}
 .sve-sk-close{width:34px;height:34px;border-radius:50%;border:1px solid #496786;background:#1f3a56;color:#f3e7cf;font-size:1rem;cursor:pointer;display:grid;place-items:center}
@@ -58,12 +58,12 @@ function injectStyles(): void {
 .sve-sk-route strong{color:#16283c}
 .sve-sk-stamps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 0;padding:0;list-style:none}
 .sve-sk-stamp{border:1.5px dashed #c4ab77;border-radius:8px;padding:8px 5px;text-align:center;color:#7d6640;background:rgba(255,255,255,.45);display:flex;flex-direction:column;align-items:center;gap:3px}
-.sve-sk-stamp--earned{border:2px solid #c93e16;color:#a52f0e;background:rgba(201,62,22,.08);transform:rotate(-2deg);animation:sve-sk-pop .48s cubic-bezier(.2,1.9,.35,1)}
+.sve-sk-stamp--earned{border:2px solid #c93e16;color:#a52f0e;background:linear-gradient(rgba(253,248,236,.78),rgba(253,248,236,.78)),url("/images/ui/seal-ticket-bell.webp") center/52px auto no-repeat,rgba(201,62,22,.08);transform:rotate(-2deg);animation:sve-sk-pop .48s cubic-bezier(.2,1.9,.35,1)}
 @keyframes sve-sk-pop{0%{transform:scale(1.6) rotate(-10deg);opacity:.3}100%{transform:scale(1) rotate(-2deg);opacity:1}}
 .sve-sk-stamp b{font-family:"Fraunces",Georgia,serif;font-size:1.1rem;line-height:1}
 .sve-sk-stamp span{font-size:.62rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;line-height:1.2}
 
-.sve-sk-section{background:#fffaf0;border:1px solid #e4d2ab;border-radius:12px;padding:12px 14px}
+.sve-sk-section{background:#fffaf0;border:1px solid #e4d2ab;border-left:3px solid #c9973f;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1px rgba(247,220,154,.55)}
 .sve-sk-section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .sve-sk-count{font-size:.72rem;font-weight:700;color:#4c5a68}
 .sve-sk-quests{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}

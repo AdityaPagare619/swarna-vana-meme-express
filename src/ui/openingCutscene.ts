@@ -11,6 +11,8 @@
  *  - Full 2:59 `Har_Dibbe_Mein.mp3` remains untouched in `/audio/radio/hi.mp3` for the in-train FM Radio!
  */
 
+import { bgmGate } from '../audio/bgmGate';
+
 export interface OpeningCutsceneOptions {
   onStartBoard: () => void;
   onOpenByok?: () => void;
@@ -269,6 +271,38 @@ function fmtTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/**
+ * Graceful-exit scheduler. Completion must NEVER depend on
+ * requestAnimationFrame alone: rAF is throttled/paused in background,
+ * occluded or automated tabs, while the CSS veil still fades to cream —
+ * leaving a blank cream screen with the homepage never revealed
+ * (browser bug, 28 Dec). A timer guarantees onFinish; rAF only drives
+ * the volume fade. Idempotent: finish fires exactly once.
+ */
+export function scheduleGracefulExit(opts: {
+  durationMs: number;
+  onFade: (p: number) => void;
+  onFinish: () => void;
+}): void {
+  let done = false;
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    window.clearTimeout(timer);
+    opts.onFinish();
+  };
+  const timer = window.setTimeout(finish, opts.durationMs + 80);
+  const t0 = performance.now();
+  const step = (now: number): void => {
+    if (done) return;
+    const p = Math.min(1, Math.max(0, (now - t0) / opts.durationMs));
+    opts.onFade(p);
+    if (p >= 1) finish();
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function sceneIndexAt(sec: number): number {
   for (let i = SCENES.length - 1; i >= 0; i--) {
     if (sec >= SCENES[i].startSec) return i;
@@ -283,7 +317,7 @@ function lyricAt(sec: number): LyricCue {
   return LYRIC_CUES[0];
 }
 
-export function renderOpeningCutscene(
+function renderLegacyOpeningCutscene(
   container: HTMLElement,
   opts: OpeningCutsceneOptions,
 ): () => void {
@@ -311,6 +345,25 @@ export function renderOpeningCutscene(
   const audio = new Audio(REMIX_URL);
   audio.preload = 'auto';
   audio.volume = 0.84;
+  // Intro film is a song: it obeys the shared persisted song mute
+  // (bgmGate), including changes while the film is up. Foley follows
+  // the same gate, ANDed with the viewer's own FX toggle.
+  let fxOn = true;
+  const applySongMute = (muted: boolean): void => {
+    const silenced = muted || bgmGate.isMasterMuted;
+    audio.muted = silenced;
+    foley.enabled = fxOn && !silenced;
+    const btn = container.querySelector<HTMLButtonElement>('#film-master-mute');
+    if (btn) {
+      btn.textContent = bgmGate.isMasterMuted ? '🔇' : '🔊';
+      btn.setAttribute('aria-pressed', String(bgmGate.isMasterMuted));
+      btn.classList.toggle('is-active', !bgmGate.isMasterMuted);
+    }
+    const hint = container.querySelector<HTMLElement>('#film-sound-hint');
+    if (hint) hint.textContent = introCoverSoundHint(silenced, 'legacy');
+  };
+  applySongMute(bgmGate.isMuted);
+  const unsubscribeBgm = bgmGate.subscribe((st) => applySongMute(st.muted));
 
   SCENES.forEach((s) => { const im = new Image(); im.src = s.image; });
   void fetch(ENERGY_URL)
@@ -346,7 +399,7 @@ export function renderOpeningCutscene(
           <span class="sve-film-play-icon">▶</span>
           <span>Play Opening Film</span>
         </button>
-        <small class="sve-film-sound-hint">♪ 0:53 remixed cut · sound + foley on</small>
+        <small class="sve-film-sound-hint" id="film-sound-hint">${introCoverSoundHint(bgmGate.isMuted || bgmGate.isMasterMuted, 'legacy')}</small>
       </div>
 
       <header class="sve-film-corner-bar">
@@ -371,6 +424,7 @@ export function renderOpeningCutscene(
             </div>
           </div>
           <span class="sve-film-hud-time" id="film-dur">${fmtTime(DURATION_FALLBACK)}</span>
+          <button type="button" class="sve-film-hud-btn is-active" id="film-master-mute" title="Master mute — silence everything" aria-pressed="false">🔊</button>
           <button type="button" class="sve-film-hud-btn is-active" id="film-fx-btn" title="Toggle paper-turn & chime foley">FX</button>
           <button type="button" class="sve-film-hud-btn is-active" id="film-cc" title="Toggle lyric captions">CC</button>
           <button type="button" class="sve-film-hud-btn" id="film-restart" title="Replay">↺</button>
@@ -393,6 +447,7 @@ export function renderOpeningCutscene(
   const subGloss = container.querySelector<HTMLElement>('#film-sub-gloss')!;
   const toggleBtn = container.querySelector<HTMLButtonElement>('#film-toggle')!;
   const fxBtn = container.querySelector<HTMLButtonElement>('#film-fx-btn')!;
+  applySongMute(bgmGate.isMuted); // sync master-mute glyph with persisted state
   const ccBtn = container.querySelector<HTMLButtonElement>('#film-cc')!;
   const timeEl = container.querySelector<HTMLElement>('#film-time')!;
   const durEl = container.querySelector<HTMLElement>('#film-dur')!;
@@ -730,7 +785,7 @@ export function renderOpeningCutscene(
     durEl.textContent = fmtTime(duration);
     toggleBtn.textContent = isPlaying ? '⏸' : '▶';
     ccBtn.classList.toggle('is-active', showLyrics);
-    fxBtn.classList.toggle('is-active', foley.enabled);
+    fxBtn.classList.toggle('is-active', fxOn);
 
     container.querySelectorAll<HTMLButtonElement>('.sve-film-dot').forEach((d) => {
       d.classList.toggle('is-active', sceneIndexAt(Number(d.dataset.jump || 0)) === activeSceneIdx);
@@ -749,6 +804,13 @@ export function renderOpeningCutscene(
   }
 
   function startFilm(): void {
+    // Pressing Play is explicit intent to hear the film: clear persisted
+    // song + master mute (cover hint promised sound). Mute button during
+    // the film still silences via the gate subscription.
+    bgmGate.setMuted(false);
+    bgmGate.setMasterMuted(false);
+    audio.muted = false;
+    applySongMute(false);
     started = true;
     root.classList.add('is-started');
     cover.classList.add('is-gone');
@@ -808,14 +870,13 @@ export function renderOpeningCutscene(
     foley.pageTurn();
     exitVeil.classList.add('is-closing');
     const startVol = audio.volume;
-    const t0 = performance.now();
-    const fade = (now: number) => {
-      const p = Math.min(1, (now - t0) / 380);
-      audio.volume = Math.max(0, startVol * (1 - p));
-      if (p < 1 && !destroyed) requestAnimationFrame(fade);
-      else { cleanup(); opts.onStartBoard(); }
-    };
-    requestAnimationFrame(fade);
+    scheduleGracefulExit({
+      durationMs: 380,
+      onFade: (p) => { audio.volume = Math.max(0, startVol * (1 - p)); },
+      onFinish: () => {
+        try { cleanup(); } finally { root.remove(); opts.onStartBoard(); }
+      },
+    });
   }
 
   function tick(now: number): void {
@@ -841,6 +902,15 @@ export function renderOpeningCutscene(
         updateDynamicBeats(virtualTime);
       }
       updateHudAndLyrics(virtualTime);
+
+      // Remix audio failed/blocked: virtualTime advanced on dt alone and
+      // 'ended' will never fire — reaching the end must still
+      // auto-advance to the homepage, not freeze on the last frame.
+      // (exitGracefully is idempotent, so racing a real 'ended' is safe.)
+      if (virtualTime >= duration) {
+        isPlaying = false;
+        exitGracefully();
+      }
     }
 
     rafId = requestAnimationFrame(tick);
@@ -857,6 +927,8 @@ export function renderOpeningCutscene(
     virtualTime = duration;
     updateDynamicBeats(duration);
     updateHudAndLyrics(duration);
+    // Film finished → homepage, same graceful exit as Skip/Esc.
+    exitGracefully();
   };
   audio.addEventListener('loadedmetadata', onMeta);
   audio.addEventListener('ended', onEnded);
@@ -865,7 +937,8 @@ export function renderOpeningCutscene(
   container.querySelector('#film-skip')?.addEventListener('click', exitGracefully);
   container.querySelector('#film-key')?.addEventListener('click', () => opts.onOpenByok?.());
   toggleBtn.addEventListener('click', togglePlay);
-  fxBtn.addEventListener('click', () => { foley.enabled = !foley.enabled; updateHudAndLyrics(virtualTime); });
+  container.querySelector('#film-master-mute')?.addEventListener('click', () => bgmGate.toggleMasterMuted());
+  fxBtn.addEventListener('click', () => { fxOn = !fxOn; applySongMute(bgmGate.isMuted); updateHudAndLyrics(virtualTime); });
   ccBtn.addEventListener('click', () => { showLyrics = !showLyrics; updateHudAndLyrics(virtualTime); });
   container.querySelector('#film-restart')?.addEventListener('click', restartFilm);
   scrubInput.addEventListener('input', () => seekTo(Number(scrubInput.value)));
@@ -889,6 +962,7 @@ export function renderOpeningCutscene(
     cancelAnimationFrame(rafId);
     window.removeEventListener('resize', resizeFx);
     window.removeEventListener('keydown', onKey);
+    unsubscribeBgm();
     audio.removeEventListener('loadedmetadata', onMeta);
     audio.removeEventListener('ended', onEnded);
     audio.pause();
@@ -901,4 +975,342 @@ export function renderOpeningCutscene(
   updateHudAndLyrics(0);
   rafId = requestAnimationFrame(tick);
   return cleanup;
+}
+
+/* ------------------------------------------------------------------ */
+/* 75s animated intro film (Aditya's generated film, 28 Dec 2026).    */
+/* Optimized: 720p VP9 WebM + H.264 MP4 fallback (<8MB each vs 99MB   */
+/* source), poster + metadata first, buffer on intent/idle only.      */
+/* Any failure falls back to the legacy sketchbook intro above.       */
+/* ------------------------------------------------------------------ */
+
+export const INTRO_FILM = {
+  webm: '/opening_seq/intro-film.webm',
+  mp4: '/opening_seq/intro-film.mp4',
+  poster: '/opening_seq/intro-film-poster.jpg',
+  duration: 75,
+} as const;
+
+export const INTRO_CHAPTERS = [
+  { t: 0, label: 'Childhood' },
+  { t: 10, label: 'Voicemail' },
+  { t: 20, label: 'Boarding' },
+  { t: 30, label: 'Vanu' },
+  { t: 44, label: 'Deepa' },
+  { t: 54, label: 'Envelope' },
+  { t: 66, label: 'Sunrise' },
+] as const;
+
+export function introChapterAt(sec: number): number {
+  let idx = 0;
+  INTRO_CHAPTERS.forEach((c, i) => { if (sec >= c.t) idx = i; });
+  return idx;
+}
+
+/** Data-saver / slow-2g / reduced-motion: poster + Play only, no idle buffer. */
+export function introShouldIdleBuffer(env: {
+  saveData?: boolean; effectiveType?: string; reducedMotion?: boolean;
+}): boolean {
+  if (env.saveData || env.reducedMotion) return false;
+  if (env.effectiveType === '2g' || env.effectiveType === 'slow-2g') return false;
+  return true;
+}
+
+/** Cover hint must reflect actual mute state, never promise silent sound. */
+export function introCoverSoundHint(muted: boolean, variant: 'film' | 'legacy' = 'film', suffix = ''): string {
+  if (variant === 'legacy') {
+    return muted
+      ? '♪ 0:53 remixed cut · currently muted — Play turns sound on'
+      : '♪ 0:53 remixed cut · sound + foley on';
+  }
+  return muted
+    ? `1:15 · currently muted — Play turns sound on · skip anytime${suffix}`
+    : `1:15 · sound on · skip anytime${suffix}`;
+}
+
+export function renderOpeningCutscene(
+  container: HTMLElement,
+  opts: OpeningCutsceneOptions,
+): () => void {
+  // No playable source at all → legacy intro, untouched.
+  const probe = document.createElement('video');
+  const canPlay = probe.canPlayType('video/webm; codecs="vp9,opus"')
+    || probe.canPlayType('video/mp4; codecs="avc1.640028,mp4a.40.2"');
+  if (!canPlay) return renderLegacyOpeningCutscene(container, opts);
+
+  let destroyed = false;
+  let started = false;
+  let exiting = false;
+  let fellBack = false;
+  let legacyCleanup: (() => void) | null = null;
+  let idleTimer = 0;
+  let endTimer = 0;
+
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const conn = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  const idleBufferOk = introShouldIdleBuffer({
+    saveData: conn?.saveData, effectiveType: conn?.effectiveType, reducedMotion,
+  });
+
+  container.innerHTML = `
+    <section class="sve-introfilm" id="sve-introfilm" aria-label="Swarna Vana Express — Amit's story, opening film">
+      <div class="sve-introfilm-frame" aria-hidden="true"></div>
+      <video class="sve-introfilm-video" id="intro-video" playsinline
+        preload="metadata" poster="${INTRO_FILM.poster}"
+        aria-label="Animated opening film: Amit's story">
+        <source src="${INTRO_FILM.webm}" type='video/webm; codecs="vp9,opus"' />
+        <source src="${INTRO_FILM.mp4}" type='video/mp4; codecs="avc1.640028,mp4a.40.2"' />
+      </video>
+      <div class="sve-introfilm-shade" aria-hidden="true"></div>
+
+      <header class="sve-introfilm-top">
+        <div class="sve-introfilm-brand">
+          <span class="sve-introfilm-eyebrow">12904 · SWARNA VANA EXPRESS</span>
+          <strong id="intro-chapter-label">Childhood</strong>
+        </div>
+        <div class="sve-introfilm-top-actions">
+          ${opts.onOpenByok ? '<button type="button" class="sve-introfilm-chip" id="intro-key">🔑 API Key</button>' : ''}
+          <button type="button" class="sve-introfilm-chip is-skip" id="film-skip">Skip intro ›</button>
+        </div>
+      </header>
+
+      <div class="sve-introfilm-cover" id="intro-cover">
+        <span class="sve-introfilm-eyebrow is-light">THE UNFINISHED CONVERSATION</span>
+        <h1>Amit&rsquo;s Story</h1>
+        <p>One voicemail he cannot understand.<br />One train that teaches him to listen.</p>
+        <button type="button" class="sve-introfilm-play" id="intro-play">
+          <span class="sve-introfilm-play-icon">▶</span><span>Play opening film</span>
+        </button>
+        <small id="intro-sound-hint">${introCoverSoundHint(bgmGate.isMuted || bgmGate.isMasterMuted, 'film', idleBufferOk ? '' : ' · data-saver: loads on play')}</small>
+        <div class="sve-introfilm-chapters" aria-hidden="true">
+          ${INTRO_CHAPTERS.map((c) => `<span>${c.label}</span>`).join('<i>·</i>')}
+        </div>
+      </div>
+
+      <div class="sve-introfilm-buffering" id="intro-buffering" hidden>
+        <span class="sve-introfilm-ring" aria-hidden="true"></span> Buffering the Express…
+      </div>
+
+      <footer class="sve-introfilm-hud" id="intro-hud">
+        <button type="button" class="sve-introfilm-btn is-main" id="intro-toggle" title="Play / Pause (Space)" aria-label="Play or pause">▶</button>
+        <span class="sve-introfilm-time" id="intro-time">0:00</span>
+        <div class="sve-introfilm-scrub">
+          <div class="sve-introfilm-buffered" id="intro-buffered"></div>
+          <div class="sve-introfilm-fill" id="intro-fill"></div>
+          <input type="range" id="intro-scrub" min="0" max="${INTRO_FILM.duration}" step="0.1" value="0" aria-label="Film timeline" />
+          <div class="sve-introfilm-dots">
+            ${INTRO_CHAPTERS.map((c) => `<button type="button" class="sve-introfilm-dot" data-jump="${c.t}" style="left:${((c.t / INTRO_FILM.duration) * 100).toFixed(2)}%" title="${c.label} (${fmtTime(c.t)})" aria-label="Jump to ${c.label}"></button>`).join('')}
+          </div>
+        </div>
+        <span class="sve-introfilm-time" id="intro-dur">1:15</span>
+        <button type="button" class="sve-introfilm-btn" id="film-master-mute" title="Mute / unmute song (M)" aria-label="Mute or unmute">🔊</button>
+        <button type="button" class="sve-introfilm-btn" id="intro-replay" title="Replay (R)" aria-label="Replay film">↺</button>
+        <button type="button" class="sve-introfilm-btn" id="intro-full" title="Fullscreen (F)" aria-label="Fullscreen">⛶</button>
+      </footer>
+      <div class="sve-introfilm-veil" id="intro-veil" aria-hidden="true"></div>
+    </section>`;
+
+  const root = container.querySelector<HTMLElement>('#sve-introfilm')!;
+  const video = container.querySelector<HTMLVideoElement>('#intro-video')!;
+  const cover = container.querySelector<HTMLElement>('#intro-cover')!;
+  const playBtn = container.querySelector<HTMLButtonElement>('#intro-play')!;
+  const toggleBtn = container.querySelector<HTMLButtonElement>('#intro-toggle')!;
+  const muteBtn = container.querySelector<HTMLButtonElement>('#film-master-mute')!;
+  const timeEl = container.querySelector<HTMLElement>('#intro-time')!;
+  const durEl = container.querySelector<HTMLElement>('#intro-dur')!;
+  const fill = container.querySelector<HTMLElement>('#intro-fill')!;
+  const bufferedEl = container.querySelector<HTMLElement>('#intro-buffered')!;
+  const scrub = container.querySelector<HTMLInputElement>('#intro-scrub')!;
+  const chapterLabel = container.querySelector<HTMLElement>('#intro-chapter-label')!;
+  const buffering = container.querySelector<HTMLElement>('#intro-buffering')!;
+  const veil = container.querySelector<HTMLElement>('#intro-veil')!;
+  const soundHint = container.querySelector<HTMLElement>('#intro-sound-hint')!;
+
+  const applyMute = (): void => {
+    const muted = bgmGate.isMuted || bgmGate.isMasterMuted;
+    video.muted = muted;
+    muteBtn.textContent = muted ? '🔇' : '🔊';
+    muteBtn.setAttribute('aria-pressed', String(muted));
+    soundHint.textContent = introCoverSoundHint(muted, 'film',
+      idleBufferOk ? '' : ' · data-saver: loads on play');
+  };
+  applyMute();
+  const unsubscribeBgm = bgmGate.subscribe(applyMute);
+
+  const warmBuffer = (): void => {
+    if (destroyed || video.preload === 'auto') return;
+    video.preload = 'auto';
+    if (!started) video.load();
+  };
+  // Predictive: hover/focus intent always; idle only when network/motion allow.
+  playBtn.addEventListener('pointerenter', warmBuffer);
+  playBtn.addEventListener('focus', warmBuffer);
+  if (idleBufferOk) {
+    const schedule = (): void => { idleTimer = window.setTimeout(warmBuffer, 600); };
+    if ('requestIdleCallback' in window) {
+      (window as Window & { requestIdleCallback: (cb: () => void, o?: object) => void })
+        .requestIdleCallback(schedule, { timeout: 2500 });
+    } else schedule();
+  }
+
+  function fallbackToLegacy(): void {
+    if (destroyed || fellBack || exiting) return;
+    fellBack = true;
+    cleanup(false);
+    legacyCleanup = renderLegacyOpeningCutscene(container, opts);
+  }
+
+  function exitGracefully(): void {
+    if (exiting || destroyed) return;
+    exiting = true;
+    veil.classList.add('is-closing');
+    const startVol = video.volume;
+    scheduleGracefulExit({
+      durationMs: 380,
+      onFade: (p) => { video.volume = Math.max(0, startVol * (1 - p)); },
+      onFinish: () => {
+        // Remove the fixed intro (veil included) before revealing the
+        // homepage, even if cleanup throws — never blank cream.
+        try { cleanup(); } finally { root.remove(); opts.onStartBoard(); }
+      },
+    });
+  }
+
+  function syncHud(): void {
+    const dur = Number.isFinite(video.duration) && video.duration > 0
+      ? video.duration : INTRO_FILM.duration;
+    const t = video.currentTime || 0;
+    timeEl.textContent = fmtTime(t);
+    durEl.textContent = fmtTime(dur);
+    scrub.max = String(dur);
+    if (document.activeElement !== scrub) scrub.value = String(t);
+    fill.style.width = `${Math.min(100, (t / dur) * 100).toFixed(2)}%`;
+    try {
+      if (video.buffered.length) {
+        const end = video.buffered.end(video.buffered.length - 1);
+        bufferedEl.style.width = `${Math.min(100, (end / dur) * 100).toFixed(2)}%`;
+      }
+    } catch { /* buffered ranges can throw mid-seek */ }
+    const idx = introChapterAt(t);
+    chapterLabel.textContent = INTRO_CHAPTERS[idx].label;
+    container.querySelectorAll<HTMLButtonElement>('.sve-introfilm-dot').forEach((d, i) => {
+      d.classList.toggle('is-active', i === idx);
+    });
+    toggleBtn.textContent = video.paused ? '▶' : '⏸';
+    root.classList.toggle('is-playing', !video.paused);
+  }
+
+  function startFilm(): void {
+    // Pressing Play is explicit intent to hear the film: clear persisted
+    // song + master mute before play() so it never starts silent while
+    // the cover says sound on. Only on initial start — pausing/resuming
+    // or replaying after muting mid-film respects that mute, and the
+    // mute button keeps working during the film via the gate.
+    bgmGate.setMuted(false);
+    bgmGate.setMasterMuted(false);
+    video.muted = false;
+    if (video.volume === 0) video.volume = 1;
+    started = true;
+    root.classList.add('is-started');
+    cover.classList.add('is-gone');
+    warmBuffer();
+    applyMute();
+    video.play().catch(() => { buffering.hidden = true; syncHud(); });
+    syncHud();
+  }
+
+  function togglePlay(): void {
+    if (!started) { startFilm(); return; }
+    if (video.paused) video.play().catch(() => syncHud());
+    else video.pause();
+    syncHud();
+  }
+
+  function seekTo(sec: number): void {
+    if (!started) startFilm();
+    try { video.currentTime = Math.max(0, Math.min(INTRO_FILM.duration, sec)); } catch { /* metadata pending */ }
+    syncHud();
+  }
+
+  const onError = (): void => fallbackToLegacy();
+  video.addEventListener('error', onError);
+  video.querySelectorAll('source').forEach((s) => s.addEventListener('error', onError));
+  video.addEventListener('loadedmetadata', syncHud);
+  video.addEventListener('timeupdate', syncHud);
+  video.addEventListener('progress', syncHud);
+  video.addEventListener('play', syncHud);
+  video.addEventListener('pause', syncHud);
+  video.addEventListener('waiting', () => { if (started) buffering.hidden = false; });
+  video.addEventListener('playing', () => { buffering.hidden = true; syncHud(); });
+  video.addEventListener('canplay', () => { buffering.hidden = true; });
+  video.addEventListener('ended', () => {
+    syncHud();
+    // End → homepage (same graceful exit as Skip/Esc), brief beat first.
+    endTimer = window.setTimeout(exitGracefully, 900);
+  });
+  video.addEventListener('click', togglePlay);
+
+  playBtn.addEventListener('click', startFilm);
+  toggleBtn.addEventListener('click', togglePlay);
+  container.querySelector('#film-skip')?.addEventListener('click', exitGracefully);
+  container.querySelector('#intro-key')?.addEventListener('click', () => opts.onOpenByok?.());
+  muteBtn.addEventListener('click', () => {
+    if (bgmGate.isMuted || bgmGate.isMasterMuted) {
+      bgmGate.setMuted(false); bgmGate.setMasterMuted(false);
+    } else bgmGate.setMuted(true);
+    applyMute();
+  });
+  container.querySelector('#intro-replay')?.addEventListener('click', () => {
+    window.clearTimeout(endTimer);
+    seekTo(0);
+    if (video.paused) video.play().catch(() => syncHud());
+  });
+  container.querySelector('#intro-full')?.addEventListener('click', () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void root.requestFullscreen?.().catch(() => {});
+  });
+  scrub.addEventListener('input', () => seekTo(Number(scrub.value)));
+  container.querySelectorAll<HTMLButtonElement>('.sve-introfilm-dot').forEach((d) => {
+    d.addEventListener('click', () => seekTo(Number(d.dataset.jump || 0)));
+  });
+
+  const onKey = (e: KeyboardEvent): void => {
+    if (destroyed || fellBack) return;
+    if (e.key === 'Escape') exitGracefully();
+    else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
+      e.preventDefault(); togglePlay();
+    } else if (e.key === 'ArrowRight') {
+      seekTo(INTRO_CHAPTERS[Math.min(INTRO_CHAPTERS.length - 1, introChapterAt(video.currentTime) + 1)].t);
+    } else if (e.key === 'ArrowLeft') {
+      seekTo(INTRO_CHAPTERS[Math.max(0, introChapterAt(video.currentTime) - 1)].t);
+    } else if (e.key.toLowerCase() === 'm') muteBtn.click();
+    else if (e.key.toLowerCase() === 'r') seekTo(0);
+    else if (e.key.toLowerCase() === 'f') {
+      container.querySelector<HTMLButtonElement>('#intro-full')?.click();
+    }
+  };
+  window.addEventListener('keydown', onKey);
+
+  function cleanup(markDestroyed = true): void {
+    if (markDestroyed) {
+      if (destroyed) return;
+      destroyed = true;
+    }
+    window.clearTimeout(idleTimer);
+    window.clearTimeout(endTimer);
+    window.removeEventListener('keydown', onKey);
+    unsubscribeBgm();
+    video.pause();
+    video.removeAttribute('src');
+    video.querySelectorAll('source').forEach((s) => s.removeAttribute('src'));
+    video.load();
+  }
+
+  syncHud();
+  return () => {
+    if (legacyCleanup) { legacyCleanup(); legacyCleanup = null; }
+    cleanup();
+  };
 }

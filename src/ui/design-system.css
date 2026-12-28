@@ -1,0 +1,789 @@
+/* ==========================================================================
+   SWARNA VANA EXPRESS — design-system.css
+   The reference identity layer: cream paper, deep navy, brass/gold, teal,
+   vermilion. Brass double frames with corner ornaments, navy panel heads,
+   bevelled buttons, folder tabs, perforated stamps & ticket rows, wax
+   seals, mandala watermarks, rail progress. Pure CSS — no image assets.
+
+   Load order (src/main.ts): theme.css first, this file second. This layer
+   only ADDS tokens/components and gently refines .sve-btn/.sve-chip/
+   .sve-stamp/.sve-ticket toward the references; it never removes theme
+   behaviour. Full guidance: docs/DESIGN_SYSTEM.md.
+   ========================================================================== */
+
+/* ---------- Tokens ---------- */
+:root {
+  /* Core five (reference palette; values kept near theme.css so existing
+     surfaces shift in hue, never in layout or contrast class). */
+  --sve-paper: #f9efdb;          /* cream paper — panel & card face */
+  --sve-navy: #15304f;           /* deep coach navy — heads, primary */
+  --sve-brass: #bd8c3e;          /* brass — frames, rules, ornaments */
+  --sve-teal: #14665f;           /* teal — listen / window / go actions */
+  --sve-vermilion: #c2431d;      /* vermilion — stamps, alerts, quest pin */
+
+  /* Supporting scale */
+  --sve-paper-2: #f3e5c8;        /* aged paper, inactive tab, stub */
+  --sve-paper-3: #e9d5ab;        /* deep paper edge */
+  --sve-navy-deep: #0e2238;      /* navy gradient foot / bevel shadow */
+  --sve-navy-soft: #24486e;      /* navy gradient head / raised navy */
+  --sve-gold: #e0a83e;           /* gold — active tab, reward, CTA fill */
+  --sve-gold-bright: #f0c268;    /* gold gradient head */
+  --sve-gold-deep: #9a6b1c;      /* gold bevel edge; text on cream */
+  --sve-brass-deep: #8a6425;     /* brass frame line / text on cream */
+  --sve-brass-line: rgb(189 140 62 / 0.55); /* hairline frame on cream */
+  --sve-teal-deep: #0d4a45;      /* teal bevel edge / gradient foot */
+  --sve-teal-bright: #1d857b;    /* teal gradient head */
+  --sve-teal-wash: #dcebe4;      /* teal tint surface on cream */
+  --sve-vermilion-deep: #9c3312; /* vermilion text on cream */
+  --sve-vermilion-wash: #f6ddcb; /* vermilion tint surface on cream */
+  --sve-ink-brown: #3d2b18;      /* warm brown-black body ink on paper */
+  --sve-ink-brown-soft: #6b543a; /* secondary ink on paper */
+  --sve-on-navy: #f6ecd4;        /* cream text on navy */
+  --sve-on-gold: #3a2a10;        /* ink text on gold */
+
+  /* Shape & depth */
+  --sve-frame-radius: 12px;
+  --sve-btn-radius: 9px;
+  --sve-shadow-panel: 0 2px 6px rgb(20 32 48 / 0.18),
+    0 24px 48px -16px rgb(20 32 48 / 0.45);
+  --sve-shadow-card: 0 1px 2px rgb(61 43 24 / 0.14),
+    0 8px 20px -10px rgb(61 43 24 / 0.35);
+  --sve-paper-face: linear-gradient(180deg, #fdf6e3 0%, var(--sve-paper) 55%, #f5e7c9 100%);
+  --sve-navy-face: linear-gradient(180deg, var(--sve-navy-soft) 0%, var(--sve-navy) 58%, var(--sve-navy-deep) 100%);
+  --sve-gold-face: linear-gradient(180deg, var(--sve-gold-bright) 0%, var(--sve-gold) 55%, #cf942f 100%);
+  --sve-teal-face: linear-gradient(180deg, var(--sve-teal-bright) 0%, var(--sve-teal) 55%, var(--sve-teal-deep) 100%);
+
+  /* Perforation (stamp / ticket edge holes) */
+  --sve-perf-r: 5px;             /* hole radius */
+  --sve-perf-step: 18px;         /* hole spacing */
+}
+
+/* ==========================================================================
+   Panel — cream paper, brass double frame, corner ornaments
+   Markup: <section class="sve-panel sve-mandala">…</section>
+   ========================================================================== */
+.sve-panel {
+  position: relative;
+  isolation: isolate;
+  background: var(--sve-paper-face);
+  color: var(--sve-ink-brown);
+  border: 2px solid var(--sve-brass);
+  border-radius: var(--sve-frame-radius);
+  /* double frame: paper gap, then inner brass hairline */
+  box-shadow:
+    inset 0 0 0 5px rgb(253 246 227 / 0.9),
+    inset 0 0 0 6.5px var(--sve-brass-line),
+    var(--sve-shadow-panel);
+  padding: clamp(16px, 2.6vw, 28px);
+}
+/* Corner ornaments: brass ring + dot rivet in each corner, drawn with
+   radial gradients — no image, scales with the panel. */
+.sve-panel::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at center, var(--sve-brass) 0 2px, transparent 2.5px),
+    radial-gradient(circle at center, transparent 0 6px, var(--sve-brass-line) 6px 7.5px, transparent 8px),
+    radial-gradient(circle at center, var(--sve-brass) 0 2px, transparent 2.5px),
+    radial-gradient(circle at center, transparent 0 6px, var(--sve-brass-line) 6px 7.5px, transparent 8px),
+    radial-gradient(circle at center, var(--sve-brass) 0 2px, transparent 2.5px),
+    radial-gradient(circle at center, transparent 0 6px, var(--sve-brass-line) 6px 7.5px, transparent 8px),
+    radial-gradient(circle at center, var(--sve-brass) 0 2px, transparent 2.5px),
+    radial-gradient(circle at center, transparent 0 6px, var(--sve-brass-line) 6px 7.5px, transparent 8px);
+  background-size: 20px 20px;
+  background-repeat: no-repeat;
+  background-position:
+    0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  opacity: 0.85;
+}
+/* Content sits above ornaments/watermark but below nothing interactive. */
+.sve-panel > * { position: relative; z-index: 1; }
+
+/* ---------- Panel head — navy band (Akshara style) ---------- */
+/* Use as first child of .sve-panel; bleeds to the inner frame. For the
+   cream notebook head, skip this and use .sve-eyebrow + title instead. */
+.sve-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: calc(-1 * clamp(16px, 2.6vw, 28px) + 7px)
+          calc(-1 * clamp(16px, 2.6vw, 28px) + 7px) 18px;
+  padding: 16px 20px 18px;
+  background: var(--sve-navy-face);
+  color: var(--sve-on-navy);
+  border-radius: calc(var(--sve-frame-radius) - 5px) calc(var(--sve-frame-radius) - 5px) 4px 4px;
+  /* brass rule + diamond trim along the foot of the band */
+  box-shadow: inset 0 -2px 0 var(--sve-brass);
+  background-image:
+    repeating-linear-gradient(45deg, rgb(224 168 62 / 0.5) 0 2px, transparent 2px 9px),
+    var(--sve-navy-face);
+  background-size: 100% 7px, 100% 100%;
+  background-position: 0 100%, 0 0;
+  background-repeat: repeat-x, no-repeat;
+}
+.sve-panel-head h1, .sve-panel-head h2, .sve-panel-head h3 {
+  margin: 0;
+  font-family: var(--sve-font-display, Georgia, serif);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  color: #fdf6e3;
+}
+.sve-panel-head .sve-panel-sub {
+  margin: 2px 0 0;
+  color: rgb(246 236 212 / 0.82);
+  font-size: 0.92rem;
+}
+.sve-panel-head .sve-panel-head-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Eyebrow — vermilion letterspaced kicker above a cream-head title,
+   e.g. "12904 · CONDUCTOR'S NOTEBOOK". */
+.sve-eyebrow {
+  margin: 0 0 2px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sve-vermilion-deep);
+}
+.sve-panel-head .sve-eyebrow { color: var(--sve-gold-bright); }
+
+/* Ornamental section rule: label + fading brass line (breakdown heads). */
+.sve-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 10px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sve-vermilion-deep);
+}
+.sve-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--sve-brass-line), transparent);
+}
+
+/* Brass round close button (panel corner ✕ in every reference). */
+.sve-close {
+  flex: 0 0 auto;
+  width: 44px; height: 44px;
+  display: inline-grid; place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--sve-brass-deep);
+  background: radial-gradient(circle at 35% 30%, #f4d488, var(--sve-gold) 55%, #b57f27);
+  color: var(--sve-on-gold);
+  font-size: 1.05rem; font-weight: 900; line-height: 1;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 0 0 0 3px rgb(253 246 227 / 0.35), 0 2px 5px rgb(61 43 24 / 0.35);
+}
+.sve-close:hover { filter: brightness(1.06); }
+.sve-close:active { transform: translateY(1px); }
+
+/* ==========================================================================
+   Mandala watermark — CSS radial/conic pattern, no asset.
+   Add to a positioned host: class="sve-panel sve-mandala".
+   Variants: --tr (default) --br --tl --bl --center; size via
+   --sve-mandala-size, strength via --sve-mandala-alpha.
+   ========================================================================== */
+.sve-mandala { --sve-mandala-size: 340px; --sve-mandala-alpha: 0.16; }
+.sve-mandala::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  width: var(--sve-mandala-size);
+  height: var(--sve-mandala-size);
+  top: calc(var(--sve-mandala-size) * -0.38);
+  right: calc(var(--sve-mandala-size) * -0.30);
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    repeating-conic-gradient(from 0deg,
+      rgb(189 140 62 / var(--sve-mandala-alpha)) 0deg 2deg,
+      transparent 2deg 15deg),
+    repeating-radial-gradient(circle,
+      transparent 0 16px,
+      rgb(189 140 62 / calc(var(--sve-mandala-alpha) * 0.9)) 16px 17.5px,
+      transparent 17.5px 34px),
+    radial-gradient(circle,
+      transparent 0 30%,
+      rgb(189 140 62 / calc(var(--sve-mandala-alpha) * 0.55)) 62%,
+      transparent 78%);
+  /* fade the rim so it reads as printed watermark, not a sticker */
+  -webkit-mask-image: radial-gradient(circle, #000 52%, transparent 72%);
+          mask-image: radial-gradient(circle, #000 52%, transparent 72%);
+}
+.sve-mandala--br::after { top: auto; bottom: calc(var(--sve-mandala-size) * -0.38); }
+.sve-mandala--tl::after { right: auto; left: calc(var(--sve-mandala-size) * -0.30); }
+.sve-mandala--bl::after {
+  top: auto; right: auto;
+  bottom: calc(var(--sve-mandala-size) * -0.38);
+  left: calc(var(--sve-mandala-size) * -0.30);
+}
+.sve-mandala--center::after {
+  top: 50%; right: auto; left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* ==========================================================================
+   Buttons — bevelled, inner pinstripe, hard shadow that presses.
+   Variants: --navy (primary) --gold (reward/CTA) --teal (listen/go)
+             --vermilion (alert/quest) ; sizes --sm --lg.
+   Bare .sve-btn stays paper (theme behaviour), now with the bevel.
+   ========================================================================== */
+.sve-btn {
+  border-radius: var(--sve-btn-radius);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 0 0 2.5px rgb(253 246 227 / 0.55),
+    inset 0 0 0 3.5px var(--sve-brass-line),
+    0 2px 0 var(--sve-brass-deep),
+    0 8px 16px -8px rgb(61 43 24 / 0.5);
+}
+.sve-btn:hover { box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6),
+    inset 0 0 0 2.5px rgb(253 246 227 / 0.55),
+    inset 0 0 0 3.5px var(--sve-brass-line),
+    0 3px 0 var(--sve-brass-deep),
+    0 10px 18px -8px rgb(61 43 24 / 0.5);
+}
+.sve-btn:active { box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 0 0 2.5px rgb(253 246 227 / 0.4),
+    inset 0 0 0 3.5px var(--sve-brass-line),
+    0 0 0 var(--sve-brass-deep);
+}
+.sve-btn--navy, .sve-btn--gold, .sve-btn--teal, .sve-btn--vermilion {
+  border: 1.5px solid;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.18);
+}
+.sve-btn--navy {
+  background: var(--sve-navy-face);
+  border-color: var(--sve-navy-deep);
+  color: var(--sve-on-navy);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 0 0 2.5px rgb(21 48 79 / 0.9),
+    inset 0 0 0 3.5px rgb(224 168 62 / 0.55),
+    0 2px 0 var(--sve-navy-deep), 0 8px 16px -8px rgb(14 34 56 / 0.65);
+}
+.sve-btn--gold {
+  background: var(--sve-gold-face);
+  border-color: var(--sve-gold-deep);
+  color: var(--sve-on-gold);
+  text-shadow: 0 1px 0 rgb(255 244 214 / 0.55);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65),
+    inset 0 0 0 2.5px rgb(224 168 62 / 0.85),
+    inset 0 0 0 3.5px rgb(122 82 18 / 0.5),
+    0 2px 0 var(--sve-gold-deep), 0 8px 16px -8px rgb(122 82 18 / 0.6);
+}
+.sve-btn--teal {
+  background: var(--sve-teal-face);
+  border-color: var(--sve-teal-deep);
+  color: #eef7f1;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 2.5px rgb(20 102 95 / 0.9),
+    inset 0 0 0 3.5px rgb(190 230 216 / 0.45),
+    0 2px 0 var(--sve-teal-deep), 0 8px 16px -8px rgb(13 74 69 / 0.6);
+}
+.sve-btn--vermilion {
+  background: linear-gradient(180deg, #d3542c, var(--sve-vermilion) 55%, var(--sve-vermilion-deep));
+  border-color: #7e2a0d;
+  color: #fff3e6;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 2.5px rgb(194 67 29 / 0.9),
+    inset 0 0 0 3.5px rgb(255 214 180 / 0.45),
+    0 2px 0 #7e2a0d, 0 8px 16px -8px rgb(126 42 13 / 0.6);
+}
+.sve-btn--navy:hover, .sve-btn--gold:hover,
+.sve-btn--teal:hover, .sve-btn--vermilion:hover { filter: brightness(1.05); }
+.sve-btn[disabled], .sve-btn[aria-disabled="true"] {
+  filter: saturate(0.35) opacity(0.65);
+  cursor: not-allowed;
+  transform: none;
+}
+.sve-btn:focus-visible, .sve-close:focus-visible,
+.sve-tab:focus-visible, .sve-chip:focus-visible {
+  outline: 3px solid var(--sve-vermilion);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   Tabs — folder tabs. Default (Akshara): cream inactive, navy active.
+   .sve-tabs--notebook (Journey): navy inactive, gold active.
+   Markup: <div class="sve-tabs" role="tablist">
+             <button class="sve-tab" role="tab" aria-selected="true">…</button>
+   ========================================================================== */
+.sve-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 4px;
+  border-bottom: 2px solid var(--sve-brass-line);
+}
+.sve-tab {
+  appearance: none;
+  min-height: 44px;
+  padding: 9px 18px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--sve-ink-brown);
+  background: linear-gradient(180deg, #f7ead0, var(--sve-paper-2));
+  border: 1.5px solid var(--sve-brass);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7),
+    inset 0 0 0 2.5px rgb(253 246 227 / 0.5);
+  transition: filter 140ms ease, transform 140ms ease;
+}
+.sve-tab:hover { filter: brightness(1.04); }
+.sve-tab[aria-selected="true"], .sve-tab.is-active {
+  background: var(--sve-navy-face);
+  border-color: var(--sve-navy-deep);
+  color: var(--sve-on-navy);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 0 0 2.5px rgb(21 48 79 / 0.9),
+    inset 0 0 0 3.5px rgb(224 168 62 / 0.5);
+}
+.sve-tabs--notebook .sve-tab {
+  background: var(--sve-navy-face);
+  border-color: var(--sve-navy-deep);
+  color: var(--sve-on-navy);
+  flex: 1 1 0;
+  text-align: center;
+}
+.sve-tabs--notebook .sve-tab[aria-selected="true"],
+.sve-tabs--notebook .sve-tab.is-active {
+  background: var(--sve-gold-face);
+  border-color: var(--sve-gold-deep);
+  color: var(--sve-on-gold);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65),
+    inset 0 0 0 2.5px rgb(224 168 62 / 0.85),
+    inset 0 0 0 3.5px rgb(122 82 18 / 0.45);
+}
+.sve-tab .sve-tab-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+  font-weight: 800;
+}
+
+/* ==========================================================================
+   Chips — pill labels & quick-pick words.
+   Variants: --gold --teal --vermilion --navy. Button chips get
+   aria-pressed state (navy when on).
+   ========================================================================== */
+.sve-chip {
+  background: linear-gradient(180deg, #fdf6e3, var(--sve-paper));
+  border: 1px solid var(--sve-brass-line);
+  color: var(--sve-ink-brown);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: 0.86rem;
+  padding: 5px 13px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 2px rgb(61 43 24 / 0.12);
+}
+.sve-chip--gold { background: linear-gradient(180deg, #f7e3b2, #f0d48e); border-color: var(--sve-gold-deep); color: var(--sve-on-gold); }
+.sve-chip--teal { background: var(--sve-teal-wash); border-color: var(--sve-teal); color: var(--sve-teal-deep); }
+.sve-chip--vermilion { background: var(--sve-vermilion-wash); border-color: var(--sve-vermilion); color: var(--sve-vermilion-deep); }
+.sve-chip--navy { background: var(--sve-navy-face); border-color: var(--sve-navy-deep); color: var(--sve-gold-bright); }
+button.sve-chip:hover { filter: brightness(1.04); border-color: var(--sve-brass); }
+button.sve-chip[aria-pressed="true"] {
+  background: var(--sve-navy-face);
+  border-color: var(--sve-navy-deep);
+  color: var(--sve-on-navy);
+}
+
+/* ==========================================================================
+   Stamp — perforated paper stamp card (Achievements / Journey Stamps).
+   Perforation is a 4-edge mask intersection; unsupported engines degrade
+   to a plain card. Outer shadow is masked too — put drop-shadow on a
+   parent if a lifted look is needed. Earned state: .is-earned.
+   Ink-stamp look (theme's rotated vermilion mark): .sve-stamp--ink.
+   ========================================================================== */
+.sve-stamp {
+  position: relative;
+  display: block;
+  padding: 18px 20px;
+  text-align: center;
+  transform: none;
+  mix-blend-mode: normal;
+  border: none;
+  border-radius: 2px;
+  background: var(--sve-paper-face);
+  color: var(--sve-ink-brown);
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+  box-shadow: inset 0 0 0 1.5px var(--sve-brass-line),
+    inset 0 0 24px rgb(189 140 62 / 0.14);
+  -webkit-mask:
+    radial-gradient(circle var(--sve-perf-r) at calc(var(--sve-perf-step) / 2) 0,
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / var(--sve-perf-step) 100% repeat-x,
+    radial-gradient(circle var(--sve-perf-r) at calc(var(--sve-perf-step) / 2) 100%,
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / var(--sve-perf-step) 100% repeat-x,
+    radial-gradient(circle var(--sve-perf-r) at 0 calc(var(--sve-perf-step) / 2),
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / 100% var(--sve-perf-step) repeat-y,
+    radial-gradient(circle var(--sve-perf-r) at 100% calc(var(--sve-perf-step) / 2),
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / 100% var(--sve-perf-step) repeat-y;
+  -webkit-mask-composite: source-in;
+          mask:
+    radial-gradient(circle var(--sve-perf-r) at calc(var(--sve-perf-step) / 2) 0,
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / var(--sve-perf-step) 100% repeat-x,
+    radial-gradient(circle var(--sve-perf-r) at calc(var(--sve-perf-step) / 2) 100%,
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / var(--sve-perf-step) 100% repeat-x,
+    radial-gradient(circle var(--sve-perf-r) at 0 calc(var(--sve-perf-step) / 2),
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / 100% var(--sve-perf-step) repeat-y,
+    radial-gradient(circle var(--sve-perf-r) at 100% calc(var(--sve-perf-step) / 2),
+      transparent calc(var(--sve-perf-r) - 0.5px), #000 var(--sve-perf-r))
+      0 0 / 100% var(--sve-perf-step) repeat-y;
+          mask-composite: intersect;
+}
+.sve-stamp.is-earned {
+  background: linear-gradient(180deg, #fbf0d2, #f3dfae);
+  box-shadow: inset 0 0 0 1.5px var(--sve-gold-deep),
+    inset 0 0 28px rgb(224 168 62 / 0.35);
+}
+.sve-stamp.is-locked { filter: saturate(0.45); color: var(--sve-ink-brown-soft); }
+.sve-stamp .sve-stamp-num {
+  display: block;
+  font-family: var(--sve-font-display, Georgia, serif);
+  font-size: 1.9rem; font-weight: 900; line-height: 1.05;
+}
+.sve-stamp--ink {
+  display: inline-grid; place-items: center;
+  padding: 6px 12px;
+  background: transparent;
+  border: 2.5px solid var(--sve-vermilion);
+  border-radius: 5px;
+  color: var(--sve-vermilion-deep);
+  font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase;
+  transform: rotate(-4deg);
+  box-shadow: inset 0 0 0 1px rgb(194 67 29 / 0.35);
+  -webkit-mask: none; mask: none;
+}
+
+/* ==========================================================================
+   Ticket row — quest/ledger row with perforated stub (Main Quests).
+   Markup: <article class="sve-ticket-row">
+             <div class="sve-ticket-stub">seal/icon</div>
+             <div class="sve-ticket-main">title + hint</div>
+             <div class="sve-ticket-side">count + button</div>
+           </article>
+   --sve-ticket-notch must match the backdrop behind the row so the
+   punched semicircles read as holes (default: panel paper).
+   ========================================================================== */
+.sve-ticket-row {
+  --sve-ticket-notch: var(--sve-paper);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px 14px 14px;
+  background: linear-gradient(180deg, #fdf8ea, var(--sve-paper));
+  border: 1.5px solid var(--sve-brass-line);
+  border-radius: 10px;
+  color: var(--sve-ink-brown);
+  box-shadow: var(--sve-shadow-card);
+}
+.sve-ticket-row.is-current {
+  border-color: var(--sve-gold-deep);
+  background: linear-gradient(180deg, #fdf3d8, #f7e7bf);
+  box-shadow: inset 0 0 0 1px rgb(224 168 62 / 0.5),
+    0 0 0 3px rgb(224 168 62 / 0.22), var(--sve-shadow-card);
+}
+.sve-ticket-row.is-done { filter: saturate(0.7); }
+.sve-ticket-stub {
+  position: relative;
+  align-self: stretch;
+  display: grid; place-items: center;
+  padding-inline-end: 16px;
+  border-inline-end: 2px dashed var(--sve-brass-line);
+}
+/* punched notches where the dashed tear-line meets the row edge */
+.sve-ticket-stub::before, .sve-ticket-stub::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -11px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: var(--sve-ticket-notch);
+  box-shadow: inset 0 0 0 1.5px var(--sve-brass-line);
+}
+.sve-ticket-stub::before { top: -24px; }
+.sve-ticket-stub::after { bottom: -24px; }
+.sve-ticket-main { min-width: 0; }
+.sve-ticket-main h3, .sve-ticket-main h4 {
+  margin: 0 0 2px;
+  font-size: 1.05rem; font-weight: 800;
+}
+.sve-ticket-main p { margin: 0; color: var(--sve-ink-brown-soft); font-size: 0.93rem; }
+.sve-ticket-main .sve-ticket-hint {
+  margin-top: 3px;
+  color: var(--sve-brass-deep);
+  font-size: 0.88rem;
+}
+.sve-ticket-side {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.sve-ticket-count {
+  font-family: var(--sve-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--sve-ink-brown-soft);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Seal — wax/brass medallion. Ridged rim via repeating conic gradient,
+   domed face via radial gradient, inner ring via inset shadows.
+   Variants: default brass · --vermilion (wax) · --teal · --navy.
+   Put a glyph/emoji-free inline SVG or 1–2 letters inside.
+   ========================================================================== */
+.sve-seal {
+  --sve-seal-size: 72px;
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--sve-seal-size); height: var(--sve-seal-size);
+  display: inline-grid; place-items: center;
+  border-radius: 50%;
+  transform: rotate(-3deg);
+  color: var(--sve-on-gold);
+  font-family: var(--sve-font-display, Georgia, serif);
+  font-weight: 900;
+  font-size: calc(var(--sve-seal-size) * 0.34);
+  background:
+    radial-gradient(circle at 35% 28%, rgb(255 255 255 / 0.55), transparent 46%),
+    radial-gradient(circle, #f0c268 0 58%, #d99a35 78%, #a8741f 100%);
+  box-shadow:
+    inset 0 0 0 3px rgb(253 246 227 / 0.5),
+    inset 0 0 0 5px rgb(122 82 18 / 0.55),
+    inset 0 -6px 12px rgb(122 82 18 / 0.45),
+    0 3px 8px rgb(61 43 24 / 0.4);
+}
+.sve-seal::before {
+  content: "";
+  position: absolute; inset: -4px;
+  border-radius: 50%;
+  z-index: -1;
+  background: repeating-conic-gradient(from 0deg,
+    #c9973f 0deg 7deg, #9a6b1c 7deg 14deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 62%, #000 63%);
+          mask-image: radial-gradient(circle, transparent 62%, #000 63%);
+}
+.sve-seal--vermilion {
+  color: #ffe9d6;
+  background:
+    radial-gradient(circle at 35% 28%, rgb(255 255 255 / 0.4), transparent 46%),
+    radial-gradient(circle, #d3542c 0 58%, var(--sve-vermilion) 78%, #8a2c0e 100%);
+  box-shadow:
+    inset 0 0 0 3px rgb(255 233 214 / 0.45),
+    inset 0 0 0 5px rgb(110 36 10 / 0.55),
+    inset 0 -6px 12px rgb(110 36 10 / 0.5),
+    0 3px 8px rgb(61 43 24 / 0.4);
+}
+.sve-seal--vermilion::before {
+  background: repeating-conic-gradient(from 0deg, #c2431d 0deg 7deg, #8a2c0e 7deg 14deg);
+}
+.sve-seal--teal {
+  color: #eef7f1;
+  background:
+    radial-gradient(circle at 35% 28%, rgb(255 255 255 / 0.4), transparent 46%),
+    radial-gradient(circle, var(--sve-teal-bright) 0 58%, var(--sve-teal) 78%, var(--sve-teal-deep) 100%);
+  box-shadow:
+    inset 0 0 0 3px rgb(238 247 241 / 0.4),
+    inset 0 0 0 5px rgb(9 54 50 / 0.55),
+    inset 0 -6px 12px rgb(9 54 50 / 0.5),
+    0 3px 8px rgb(61 43 24 / 0.4);
+}
+.sve-seal--teal::before {
+  background: repeating-conic-gradient(from 0deg, #1d857b 0deg 7deg, #0d4a45 7deg 14deg);
+}
+.sve-seal--navy {
+  color: var(--sve-gold-bright);
+  background:
+    radial-gradient(circle at 35% 28%, rgb(255 255 255 / 0.3), transparent 46%),
+    radial-gradient(circle, var(--sve-navy-soft) 0 58%, var(--sve-navy) 78%, var(--sve-navy-deep) 100%);
+  box-shadow:
+    inset 0 0 0 3px rgb(224 168 62 / 0.5),
+    inset 0 0 0 5px rgb(10 26 44 / 0.6),
+    inset 0 -6px 12px rgb(10 26 44 / 0.55),
+    0 3px 8px rgb(61 43 24 / 0.4);
+}
+.sve-seal--navy::before {
+  background: repeating-conic-gradient(from 0deg, #24486e 0deg 7deg, #0e2238 7deg 14deg);
+}
+.sve-seal.is-locked { filter: saturate(0.3) opacity(0.75); }
+
+/* ==========================================================================
+   Progress — rail track with sleeper ticks and station nodes.
+   Markup: <div class="sve-progress" style="--sve-progress:40"  (number 0–100)>
+             <span class="sve-progress-node is-done"></span> …
+             <span class="sve-progress-node is-current"></span> …
+           </div>
+   Nodes are spaced by flex; fill width follows --sve-progress.
+   Add aria: role="progressbar" aria-valuenow on the container.
+   ========================================================================== */
+.sve-progress {
+  --sve-progress: 0; /* number 0–100 */
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 4px;
+}
+/* rails + sleepers */
+.sve-progress::before {
+  content: "";
+  position: absolute;
+  left: 14px; right: 14px; top: 50%;
+  height: 12px;
+  transform: translateY(-50%);
+  background:
+    linear-gradient(180deg,
+      transparent 0 2px, var(--sve-brass-deep) 2px 3.5px,
+      transparent 3.5px 8.5px, var(--sve-brass-deep) 8.5px 10px,
+      transparent 10px),
+    repeating-linear-gradient(90deg,
+      rgb(138 100 37 / 0.55) 0 2.5px, transparent 2.5px 11px);
+}
+/* travelled fill */
+.sve-progress::after {
+  content: "";
+  position: absolute;
+  left: 14px; top: 50%;
+  width: calc((100% - 28px) * var(--sve-progress) * 0.01);
+  height: 5px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--sve-gold), var(--sve-vermilion));
+  box-shadow: 0 0 8px rgb(224 168 62 / 0.65);
+  transition: width 600ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sve-progress-node {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: 26px; height: 26px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 2.5px solid var(--sve-brass-deep);
+  background: radial-gradient(circle at 38% 32%, #fdf6e3, var(--sve-paper-2) 70%);
+  color: var(--sve-ink-brown-soft);
+  font-size: 0.72rem; font-weight: 900;
+  box-shadow: 0 1px 3px rgb(61 43 24 / 0.35);
+}
+.sve-progress-node.is-done {
+  background: radial-gradient(circle at 38% 32%, #f7dd9a, var(--sve-gold) 72%);
+  color: var(--sve-on-gold);
+  border-color: var(--sve-gold-deep);
+}
+.sve-progress-node.is-current {
+  width: 32px; height: 32px;
+  background: radial-gradient(circle at 38% 32%, #ffe9b0, var(--sve-gold) 70%);
+  color: var(--sve-on-gold);
+  border-color: var(--sve-vermilion);
+  box-shadow: 0 0 0 4px rgb(224 168 62 / 0.3), 0 0 16px rgb(224 168 62 / 0.8);
+  animation: sve-node-pulse 1.8s ease-in-out infinite;
+}
+@keyframes sve-node-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgb(224 168 62 / 0.35), 0 0 12px rgb(224 168 62 / 0.65); }
+  50% { box-shadow: 0 0 0 6px rgb(224 168 62 / 0.18), 0 0 20px rgb(224 168 62 / 0.9); }
+}
+
+/* XP / fare ticket pill (navy perforated mini-ticket, quest head). */
+.sve-xp-ticket {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 16px;
+  background: var(--sve-navy-face);
+  color: var(--sve-gold-bright);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  border: 1.5px solid var(--sve-navy-deep);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2.5px rgb(21 48 79 / 0.9),
+    inset 0 0 0 3.5px rgb(224 168 62 / 0.5);
+}
+
+/* Kbd hint chip (WASD / E / F footer in the references). */
+.sve-kbd {
+  display: inline-block;
+  padding: 2px 9px;
+  border: 1.5px solid var(--sve-brass-line);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #fdf8ea, var(--sve-paper-2));
+  color: var(--sve-ink-brown);
+  font-family: var(--sve-font-ui, system-ui, sans-serif);
+  font-size: 0.85rem; font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Mobile — panels go near-full-bleed, tabs scroll, rows stack.
+   ========================================================================== */
+@media (max-width: 640px) {
+  .sve-panel { padding: 16px 14px; border-radius: 10px; }
+  .sve-panel-head {
+    margin: -9px -7px 14px;
+    padding: 13px 14px 15px;
+  }
+  .sve-panel::before { inset: 6px; opacity: 0.6; }
+  .sve-mandala { --sve-mandala-size: 220px; --sve-mandala-alpha: 0.11; }
+  .sve-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sve-tabs::-webkit-scrollbar { display: none; }
+  .sve-tab { flex: 0 0 auto; padding: 9px 14px; }
+  .sve-tabs--notebook .sve-tab { flex: 1 0 auto; }
+  .sve-ticket-row {
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    padding: 12px 14px 12px 12px;
+  }
+  .sve-ticket-side {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .sve-ticket-stub { padding-inline-end: 12px; }
+  .sve-seal { --sve-seal-size: 56px; }
+  .sve-stamp { padding: 14px 12px; }
+  .sve-btn { min-height: 44px; }
+  .sve-progress-node { width: 22px; height: 22px; }
+  .sve-progress-node.is-current { width: 28px; height: 28px; }
+}
+
+/* ==========================================================================
+   Reduced motion — no pulse, no press travel, no fill sweep.
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .sve-progress-node.is-current { animation: none; }
+  .sve-progress::after { transition: none; }
+  .sve-tab, .sve-btn, .sve-close { transition: none; }
+  .sve-btn:hover, .sve-btn:active,
+  .sve-close:active { transform: none; }
+}

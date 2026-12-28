@@ -9,6 +9,20 @@
 
 const INK = '#33241a';
 
+/** Code-drawn figures that live on the station platform, never in a coach.
+ *  The renderer gates these (and every coach==='PLATFORM' NPC) on the halt:
+ *  a moving train must never have people standing beside its coaches. */
+export const PLATFORM_CROWD_SPRITES = [
+  'balloon_kid_mom',
+  'station_coolie',
+  'book_vendor',
+  'jhalmuri_seller',
+] as const;
+
+export function isPlatformCrowdSprite(spriteKey: string): boolean {
+  return (PLATFORM_CROWD_SPRITES as readonly string[]).includes(spriteKey);
+}
+
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -39,6 +53,9 @@ function drawPerson(
     pigtails?: boolean;
     mustache?: boolean;
     smile?: number;
+    bun?: boolean;
+    dress?: boolean;
+    lower?: string;
   },
 ): void {
   const s = opts.scale ?? 1;
@@ -50,9 +67,92 @@ function drawPerson(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
+  // Lower body: saree/dress skirt with hem, or trouser legs + shoes.
+  // Baseline is y=0 (the NPC anchor / ground shadow), so figures stand
+  // on the platform instead of floating as a torso-and-head bust.
+  if (opts.saree || opts.dress) {
+    ctx.fillStyle = opts.torso;
+    ctx.beginPath();
+    ctx.moveTo(-13, -22);
+    ctx.lineTo(13, -22);
+    ctx.lineTo(18, -2);
+    ctx.lineTo(-18, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Pleat lines + contrast hem border
+    ctx.strokeStyle = 'rgba(51,36,26,0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (const px of [-9, -3, 3, 9]) {
+      ctx.moveTo(px * 0.7, -20);
+      ctx.lineTo(px, -4);
+    }
+    ctx.stroke();
+    ctx.fillStyle = opts.accent ?? '#e3b95c';
+    ctx.fillRect(-17, -6, 34, 3.5);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4 / Math.max(0.75, s);
+  } else {
+    ctx.fillStyle = opts.lower ?? '#4a4238';
+    rr(ctx, -14, -20, 12, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+    rr(ctx, 2, -20, 12, 18, 4);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // Shoes / sandals peeking under the hem
+  ctx.fillStyle = '#5a3a22';
+  ctx.beginPath();
+  ctx.ellipse(-8, -1, 6, 2.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(8, -1, 6, 2.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Arms: sleeves angled down from the shoulders, skin hands.
+  const skinArm = opts.skin ?? '#d49a6d';
+  for (const side of [-1, 1] as const) {
+    ctx.strokeStyle = opts.torso;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(side * 15, -44);
+    ctx.quadraticCurveTo(side * 21, -32, side * 19, -19);
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(side * 18.5, -45);
+    ctx.quadraticCurveTo(side * 24, -32, side * 22, -20);
+    ctx.stroke();
+    ctx.fillStyle = skinArm;
+    ctx.beginPath();
+    ctx.arc(side * 19, -16.5, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.lineWidth = 2.4 / Math.max(0.75, s);
+
   // Torso
   ctx.fillStyle = opts.torso;
   rr(ctx, -18, -50, 36, 44, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cel shade down one side + collar notch so the torso reads as cloth,
+  // not a flat rounded rectangle.
+  ctx.fillStyle = 'rgba(51,36,26,0.16)';
+  rr(ctx, 7, -48, 10, 40, 6);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,248,225,0.20)';
+  rr(ctx, -15, -48, 6, 38, 4);
+  ctx.fill();
+  ctx.fillStyle = opts.skin ?? '#d49a6d';
+  ctx.beginPath();
+  ctx.moveTo(-5, -50);
+  ctx.lineTo(5, -50);
+  ctx.lineTo(0, -43);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
@@ -81,6 +181,31 @@ function drawPerson(
   ctx.arc(0, -64, 15, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  // Ears (+ tiny gold studs when a bindi is worn)
+  for (const side of [-1, 1] as const) {
+    ctx.beginPath();
+    ctx.arc(side * 15, -63, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (opts.bindi) {
+      ctx.fillStyle = '#e8a91c';
+      ctx.beginPath();
+      ctx.arc(side * 15.5, -59.5, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = skin;
+    }
+  }
+  if (opts.bun) {
+    ctx.fillStyle = opts.hair ?? '#261c17';
+    ctx.beginPath();
+    ctx.arc(13, -76, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f0a61a'; // marigold tucked in the bun
+    ctx.beginPath();
+    ctx.arc(16.5, -79, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Hair / cap / pigtails
   const hair = opts.hair ?? '#261c17';
@@ -134,6 +259,22 @@ function drawPerson(
     ctx.ellipse(3, -58, 3.8, 1.6, 0.15, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Brows, nose tick, warm cheeks
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(-7.5, -68.5);
+  ctx.quadraticCurveTo(-5, -69.8, -2.5, -68.5);
+  ctx.moveTo(2.5, -68.5);
+  ctx.quadraticCurveTo(5, -69.8, 7.5, -68.5);
+  ctx.moveTo(0.8, -63);
+  ctx.quadraticCurveTo(1.8, -61, 0.4, -60.2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(224,110,80,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(-9, -59, 3.2, 2, 0, 0, Math.PI * 2);
+  ctx.ellipse(9, -59, 3.2, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.7;
   ctx.beginPath();
@@ -374,28 +515,92 @@ export function drawCustomCrowdNpc(
       return true;
     }
     case 'balloon_kid_mom': {
-      drawPerson(ctx, -16, 0, { torso: '#5a8f5e', accent: '#e3b95c', saree: true, bindi: true, scale: 0.92 });
-      drawPerson(ctx, 16, 6, { torso: '#f07167', accent: '#f7d774', pigtails: true, scale: 0.64, smile: 5.5 });
-      // Floating balloons!
-      const sw = Math.sin(t * 2.2) * 5;
+      // Platform mother + son, drawn as full vector puppets in the
+      // same hand-inked style as every coach NPC: saree with pleats/hem,
+      // hair bun with marigold, handbag, joined hands, and three oval
+      // balloons on strings tied to the child's raised hand. Only ever
+      // rendered at a halt (renderer gates coach==='PLATFORM').
+      const sway = Math.sin(t * 1.9) * 4;
+      const handX = 34;
+      const handY = -46 + Math.sin(t * 2.6) * 1.6;
+      const balloons = [
+        { x: 30 + sway, y: -92, rx: 10.5, ry: 13, col: '#e04f3e', hi: '#ffb3a0' },
+        { x: 12 - sway * 0.6, y: -86, rx: 9.5, ry: 12, col: '#f5c842', hi: '#fff0b8' },
+        { x: 46 + sway * 0.8, y: -80, rx: 8.5, ry: 11, col: '#2f9fb0', hi: '#b8ecf4' },
+      ];
+      // Strings first (behind figures), converging on the child's hand
+      ctx.strokeStyle = 'rgba(51,36,26,0.75)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const b of balloons) {
+        ctx.moveTo(handX, handY);
+        ctx.quadraticCurveTo((handX + b.x) / 2 + sway * 0.4, (handY + b.y) / 2, b.x, b.y + b.ry + 3);
+      }
+      ctx.stroke();
+
+      drawPerson(ctx, -19, 0, {
+        torso: '#3e7a5e', accent: '#e3b95c', saree: true, bindi: true, bun: true, scale: 0.94,
+      });
+      // Mother's handbag on her free arm
+      ctx.fillStyle = '#8c4b34';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(24, -36);
-      ctx.lineTo(30 + sw, -84);
-      ctx.moveTo(24, -36);
-      ctx.lineTo(14 - sw * 0.6, -78);
-      ctx.stroke();
-      ctx.fillStyle = '#e04f3e';
-      ctx.beginPath();
-      ctx.arc(30 + sw, -88, 9, 0, Math.PI * 2);
+      ctx.lineWidth = 1.8;
+      rr(ctx, -44, -26, 15, 13, 3);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#f5c842';
       ctx.beginPath();
-      ctx.arc(14 - sw * 0.6, -82, 8, 0, Math.PI * 2);
+      ctx.arc(-36.5, -26, 5, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#e3b95c';
+      ctx.fillRect(-44, -21, 15, 2.6);
+
+      drawPerson(ctx, 17, 2, {
+        torso: '#f07167', accent: '#f7d774', lower: '#2c5f7c', cap: '#f5c842', scale: 0.66, smile: 5.5,
+      });
+      // Joined hands: mother's hand reaching to the child's shoulder hand
+      ctx.strokeStyle = '#d49a6d';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-2, -30);
+      ctx.quadraticCurveTo(4, -26, 8, -24);
+      ctx.stroke();
+      // Child's raised arm holding the balloon strings
+      ctx.strokeStyle = '#f07167';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(27, -34);
+      ctx.quadraticCurveTo(33, -41, handX, handY);
+      ctx.stroke();
+      ctx.fillStyle = '#d49a6d';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(handX, handY, 3.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      // Balloons last: oval body, knot, specular highlight
+      for (const b of balloons) {
+        ctx.fillStyle = b.col;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y, b.rx, b.ry, sway * 0.012, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(b.x - 2.6, b.y + b.ry - 0.5);
+        ctx.lineTo(b.x + 2.6, b.y + b.ry - 0.5);
+        ctx.lineTo(b.x, b.y + b.ry + 3.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = b.hi;
+        ctx.beginPath();
+        ctx.ellipse(b.x - b.rx * 0.36, b.y - b.ry * 0.38, b.rx * 0.26, b.ry * 0.34, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
       return true;
     }
@@ -403,18 +608,48 @@ export function drawCustomCrowdNpc(
       drawPerson(ctx, 0, 0, { torso: '#c9382a', accent: '#e8d9bd', mustache: true, cap: '#f2c14e', scale: 0.98, skin: '#b3794e' });
       // Brass arm badge
       ctx.fillStyle = '#f5c842';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
       ctx.fillRect(10, -40, 8, 7);
+      ctx.strokeRect(10, -40, 8, 7);
+      // Steel trunk waiting at his feet, rope handle on top
+      ctx.fillStyle = '#7d8a94';
+      ctx.lineWidth = 2;
+      rr(ctx, 20, -18, 30, 17, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#5c6670';
+      ctx.fillRect(20, -11, 30, 3);
+      ctx.strokeStyle = '#8c6a3d';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(35, -18, 6, Math.PI, 0);
+      ctx.stroke();
       ctx.restore();
       return true;
     }
     case 'book_vendor': {
       drawPerson(ctx, 0, 0, { torso: '#4c7e8c', accent: '#f6ecd9', glasses: true, mustache: true, scale: 0.94 });
+      // Fanned comic + a leaning stack of paperbacks at his feet
+      const stack: Array<[number, string]> = [[0, '#c9432b'], [7, '#2f6f8f'], [14, '#e8a91c']];
+      for (const [dy, col] of stack) {
+        ctx.fillStyle = col;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        rr(ctx, 16 + dy * 0.4, -20 + dy, 24, 7, 2);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.fillStyle = '#e8c488';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.8;
-      rr(ctx, -28, -22, 18, 16, 2);
+      rr(ctx, -32, -30, 18, 22, 2);
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#c93e16';
+      ctx.font = '800 9px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('कॉमिक', -23, -16);
       ctx.restore();
       return true;
     }
@@ -422,105 +657,4 @@ export function drawCustomCrowdNpc(
       ctx.restore();
       return false;
   }
-}
-
-/**
- * Draws the adorable imaginary floating spirit "Sarvi · Akshara-Mitra"
- * hovering gently above Amit's shoulder/head with orbiting Indic glyph sparks!
- */
-export function drawSarviCompanion(
-  ctx: CanvasRenderingContext2D,
-  playerX: number,
-  playerY: number,
-  t: number,
-): void {
-  const hoverX = playerX + 34 + Math.sin(t * 1.9) * 5;
-  const hoverY = playerY - 122 + Math.sin(t * 3.1) * 5.5;
-
-  ctx.save();
-  ctx.translate(hoverX, hoverY);
-
-  // Soft golden aura halo
-  const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, 26);
-  glow.addColorStop(0, 'rgba(255, 224, 118, 0.72)');
-  glow.addColorStop(0.55, 'rgba(232, 169, 28, 0.25)');
-  glow.addColorStop(1, 'rgba(232, 169, 28, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, 26, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tiny fluttering brass origami wings
-  const flap = Math.sin(t * 9.5) * 0.35;
-  ctx.fillStyle = '#f5d061';
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.6;
-  ctx.save();
-  ctx.rotate(-0.2 + flap);
-  ctx.beginPath();
-  ctx.moveTo(-10, -1);
-  ctx.quadraticCurveTo(-24, -12, -19, 6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-  ctx.save();
-  ctx.rotate(0.2 - flap);
-  ctx.beginPath();
-  ctx.moveTo(10, -1);
-  ctx.quadraticCurveTo(24, -12, 19, 6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  // Cream-and-brass miniature ticket/diya body
-  ctx.fillStyle = '#fdf4d8';
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  rr(ctx, -11, -11, 22, 22, 9);
-  ctx.fill();
-  ctx.stroke();
-
-  // Tiny vermilion bindi spark / crown flame
-  ctx.fillStyle = '#e05a2b';
-  ctx.beginPath();
-  ctx.moveTo(0, -19);
-  ctx.quadraticCurveTo(4.5, -13, 0, -10);
-  ctx.quadraticCurveTo(-4.5, -13, 0, -19);
-  ctx.fill();
-  ctx.stroke();
-
-  // Expressive smiling eyes
-  ctx.fillStyle = INK;
-  ctx.beginPath();
-  ctx.arc(-4, -1, 1.8, 0, Math.PI * 2);
-  ctx.arc(4, -1, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(0, 2, 3.2, 0.1 * Math.PI, 0.9 * Math.PI);
-  ctx.stroke();
-
-  // Tiny orbiting script spark glyph!
-  const orbAng = t * 2.2;
-  ctx.font = '800 9px "Noto Sans Devanagari", "Noto Sans Kannada", sans-serif';
-  ctx.fillStyle = '#16283c';
-  ctx.textAlign = 'center';
-  ctx.fillText('क', Math.cos(orbAng) * 20, Math.sin(orbAng) * 11 - 6);
-  ctx.fillStyle = '#c93e16';
-  ctx.fillText('A', Math.cos(orbAng + Math.PI) * 20, Math.sin(orbAng + Math.PI) * 11 + 6);
-
-  ctx.restore();
-}
-
-/** Hit-test whether a canvas click landed directly on hovering Sarvi. */
-export function isClickOnSarvi(
-  wx: number,
-  wy: number,
-  playerX: number,
-  playerY: number,
-): boolean {
-  const hoverX = playerX + 34;
-  const hoverY = playerY - 122;
-  return Math.hypot(wx - hoverX, wy - hoverY) <= 30;
 }

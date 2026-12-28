@@ -13,6 +13,7 @@ import {
   type HeritageStation,
 } from '../content/heritageWorld';
 import { BOGIE_MYSTERIES } from '../content/mysteries';
+import { bgmGate } from '../audio/bgmGate';
 
 export interface JourneyProgress {
   stationIdx: number;
@@ -84,6 +85,7 @@ function injectHubStyles(): void {
 
 /** Play a brief nostalgic Indian Railways station chime via WebAudio. */
 function playPaChime(): void {
+  if (bgmGate.isMasterMuted) return;
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;

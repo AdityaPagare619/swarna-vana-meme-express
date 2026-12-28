@@ -14,7 +14,9 @@ import {
   buildWorldGeometry,
   buildNpcs,
   coachAtPos,
+  frameCoachCamera,
   ambientLineForRoute,
+  bubbleCoachMatches,
 } from './topdownLayout';
 import type {
   CoachZoneId,
@@ -29,7 +31,7 @@ import type { AtmosphereState, BiomeKind } from './topdownAtmosphere';
 import { TrainRenderer } from './topdownRenderer';
 import type { CameraState, HawkerState, PlayerState } from './topdownRenderer';
 import type { VoiceLangCode } from '../content/voices';
-import { isClickOnSarvi } from './crowdArt';
+import { isClickOnVanu } from './vanuCanvas';
 
 export type { CoachZoneId, CoachZoneInfo, BiomeKind, NpcPlacement };
 
@@ -332,6 +334,7 @@ export class TopDownGame {
   }
 
   public start(): void {
+    if (this.paused) return;
     if (this.rafId !== null || this.destroyed) return;
 
     this.canvas.style.touchAction = 'manipulation';
@@ -670,9 +673,8 @@ export class TopDownGame {
     this.canvas.height = Math.round(this.vpH * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const verticalSpan = this.haltActive ? 780 : 680;
-    const fitZoom = Math.max(0.72, Math.min(1.36, this.vpH / verticalSpan));
-    this.camera.targetZoom = this.zoomMode === 'close' ? fitZoom * 1.28 : fitZoom;
+    // Both exterior strips framed HUD-safe in fit AND close modes.
+    this.camera.targetZoom = frameCoachCamera(this.vpH, this.zoomMode, this.haltActive).zoom;
   }
 
   private clearInput(): void {
@@ -729,8 +731,8 @@ export class TopDownGame {
     const wx = (sx - this.vpW / 2) / this.camera.zoom + this.camera.x;
     const wy = (sy - this.vpH / 2) / this.camera.zoom + this.camera.y;
 
-    // Click on floating "Sarvi · Akshara-Mitra" above Amit's head!
-    if (this.opts.onSarviClick && isClickOnSarvi(wx, wy, this.player.x, this.player.y)) {
+    // Tap Vanu above Amit's head → Word Powers panel
+    if (this.opts.onSarviClick && isClickOnVanu(wx, wy, this.player.x, this.player.y)) {
       this.walkTarget = null;
       this.walkStallSec = 0;
       this.opts.onSarviClick();
@@ -793,9 +795,30 @@ export class TopDownGame {
     return null;
   }
 
+  /**
+   * Clear any proximity speech bubble / overheard-phrase lens NOW
+   * (bug 4). Canvas bubbles are coach-gated per frame in the renderer,
+   * so they already vanish on coach change; this drops the DOM-side
+   * nearest-NPC state immediately. Safe to call from main.ts
+   * onCoachChange (see report) — the next frame re-emits the nearest
+   * NPC of the NEW coach only.
+   */
+  public clearSpeechBubbles(): void {
+    if (this.lastNearestId !== '') {
+      this.lastNearestId = '';
+      this.opts.onNearestNpcChange?.(null);
+    }
+  }
+
   private computeNearestNpc(): NearestNpcInfo | null {
+    // Same-coach gate (bug 4): nearest/lens/proximity-voice must clear
+    // when the player crosses into another coach, even if the previous
+    // coach's NPC is still within radius through the vestibule.
+    const playerCoach = coachAtPos(this.player.x, this.player.y).id;
     let best: NearestNpcInfo | null = null;
     for (const n of this.npcs) {
+      if (!bubbleCoachMatches(playerCoach, n.coach)) continue;
+      if (n.coach === 'PLATFORM' && !this.haltActive) continue; // crowd only at halt
       const dist = Math.hypot(this.player.x - n.x, this.player.y - n.y);
       if (dist < n.radius && (!best || dist < best.dist)) {
         best = {
@@ -816,7 +839,11 @@ export class TopDownGame {
       }
     }
     const hd = Math.hypot(this.player.x - this.hawker.x, this.player.y - this.hawker.y);
-    if (hd < 170 && (!best || hd < best.dist)) {
+    const hawkerSameCoach = bubbleCoachMatches(
+      playerCoach,
+      coachAtPos(this.hawker.x, this.hawker.y).id,
+    );
+    if (hawkerSameCoach && hd < 170 && (!best || hd < best.dist)) {
       best = {
         id: 'hawker',
         archetypeId: 'chai-wallah',
@@ -839,6 +866,7 @@ export class TopDownGame {
     const coach = coachAtPos(this.player.x, this.player.y);
     if (coach.id !== this.lastCoachId) {
       this.lastCoachId = coach.id;
+      this.clearSpeechBubbles();
       this.opts.onCoachChange?.(coach);
     }
     const nearest = this.computeNearestNpc();
@@ -1007,10 +1035,9 @@ export class TopDownGame {
       : WORLD.width / 2;
     this.camera.x += (desiredX - this.camera.x) * Math.min(1, 7.5 * dt);
 
-    const baseCenterY = this.haltActive ? 418 : 362;
-    const desiredY = this.zoomMode === 'close'
-      ? Math.max(296, Math.min(this.haltActive ? 540 : 410, this.player.y))
-      : baseCenterY;
+    const frame = frameCoachCamera(this.vpH, this.zoomMode, this.haltActive, this.player.y);
+    this.camera.targetZoom = frame.zoom; // halt toggles reframe without a resize
+    const desiredY = frame.centerY;
     this.camera.y += (desiredY - this.camera.y) * Math.min(1, 6.5 * dt);
 
     this.emitCoachAndNearest();

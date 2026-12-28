@@ -3,11 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>12904 · Swarna Vana Express — Learn a language by living on the train</title>
+  <title>12904 · Swarna Express — Learn a language by living on the train</title>
   <meta name="description" content="Walk a living top-down Indian express train. Overhear gossip, wipe fogged words, order chai, learn grammar & culture in real two-way conversation. No flashcards." />
+  <!-- First paint = homepage hero /opening_seq/hero.jpg. That one image is
+       the ONLY asset preloaded here (Vite injects the hashed JS/CSS bundle
+       tags at build; no manual modulepreload — a /src/main.ts preload would
+       404 in production). Loading is lazy-by-default (src/game/preload.ts):
+       startPreload() auto-warms only the critical tier after first paint
+       (15 assets, ~0.52 MB — hero, departure, Vanu idle, core sprites);
+       near tier idle-warms predictively after homepage (skipped on Save-Data/2g); idle + audio/video load on demand via
+       prefetchTier()/prefetchUrls() when their feature opens. Do not add
+       preloads here: each one competes with the hero + JS bundle. -->
+  <link rel="preload" as="image" href="/opening_seq/hero.jpg" fetchpriority="high" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Caveat:wght@600;700&family=Fraunces:opsz,wght@9..144,600;9..144,900&family=Inter:wght@400;500;600;700;800;900&family=Noto+Sans:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Malayalam:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&family=Noto+Sans+Gurmukhi:wght@400;600;700&family=Noto+Sans+Oriya:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Bangers&family=Caveat:wght@600;700&family=Fraunces:opsz,wght@9..144,600;9..144,900&family=Inter:wght@400;600;700;900&family=Noto+Sans+Devanagari:wght@400;700&family=Noto+Sans+Kannada:wght@400;700&family=Noto+Sans+Tamil:wght@400;700&family=Noto+Sans+Malayalam:wght@400;700&family=Noto+Sans+Bengali:wght@400;700&family=Noto+Sans+Telugu:wght@400;700&family=Noto+Sans+Gujarati:wght@400;700&family=Noto+Sans+Gurmukhi:wght@400;700&family=Noto+Sans+Oriya:wght@400;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet" /></noscript>
 </head>
 <body>
   <div id="app"></div>

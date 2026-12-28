@@ -1,4 +1,5 @@
 import './ui/theme.css';
+import './ui/design-system.css';
 import {
   COACHES,
   type CoachId,
@@ -12,6 +13,7 @@ import {
 import { ROUTES, routeById } from './content/index';
 import { CULTURAL_GUESTS, lessonForPhrase, type CulturalGuest } from './content/lessons';
 import { Soundscape } from './audio/soundscape';
+import { bgmGate } from './audio/bgmGate';
 import {
   BogieChatterBed,
   ProximityVoiceEngine,
@@ -30,20 +32,21 @@ import {
 } from './ui/dialogue';
 import { renderSkillsDrawer, computeSpeechActStats } from './ui/skillsDrawer';
 import { renderJourneyHub, type JourneyProgress } from './ui/worldActivities';
-import { renderLogbook, type LogbookHandle } from './ui/logbook';
-import { renderRhymeClash, type RhymeClashHandle } from './ui/rhymeClash';
-import { renderAksharaCompanion, type AksharaCompanionHandle, type AksharaTab } from './ui/aksharaCompanion';
-import { renderAddaArcade, type AddaArcadeHandle, type AddaTab } from './ui/addaArcade';
-import { renderByokModal, getStoredApiKey, sarvamAuthHeaders } from './ui/byok';
+import type { LogbookHandle } from './ui/logbook';
+import type { RhymeClashHandle } from './ui/rhymeClash';
+import type { AksharaCompanionHandle, AksharaTab } from './ui/aksharaCompanion';
+import type { AddaArcadeHandle, AddaTab } from './ui/addaArcade';
+import { renderByokModal, getStoredApiKey, sarvamAuthHeaders, BYOK_CHANGED_EVENT } from './ui/byok';
+import { startPreload, prefetchTier } from './game/preload';
 import { renderOpeningCutscene } from './ui/openingCutscene';
+import { homeButtonAction, isSveHistoryState, popAction, type SveView } from './ui/homeNav';
+import { renderColdOpen } from './ui/coldOpen';
 import { RADIO_STATIONS, stationIdForRoute, TrainRadio } from './audio/radio';
-import { renderKhidkiWindow, type KhidkiWindowHandle } from './ui/khidkiWindow';
+import type { KhidkiWindowHandle } from './ui/khidkiWindow';
 import {
   checkDialogueAppliesKhidkiWord, KHIDKI_SONGS, khidkiSongForRouteOrCoach, loadKhidkiProgress,
 } from './content/khidkiSongs';
-import {
-  mainQuestProgressCount, renderQuestNotebook, type NotebookTab, type QuestNotebookHandle,
-} from './ui/questNotebook';
+import type { NotebookTab, QuestNotebookHandle } from './ui/questNotebook';
 import {
   mountFlightRecorder,
   recordSarvamCall,
@@ -68,11 +71,6 @@ import { openVoiceLabModal, playCoachDrama } from './ui/voiceLab';
 import type { ScriptLangCode } from './content/aksharaData';
 import { BOGIE_MYSTERIES } from './content/mysteries';
 import {
-  logbookWordsForRoute,
-  rhymeClashForNpc,
-  telegramsForRoute,
-} from './content/rhymeClashes';
-import {
   JOURNEY_OBJECTIVES,
   phraseForRole,
   officerOpenerForRole,
@@ -88,7 +86,7 @@ import {
   renderChaiRushGame,
 } from './ui/miniGames';
 import { resolveBulbulTransportLang, voiceForNpc } from './content/voices';
-import { createState, applyAction, type GameAction } from './game/quests';
+import { createState, applyAction, currentObjective, type GameAction } from './game/quests';
 import { saveState, loadState } from './state/store';
 import {
   addBadge,
@@ -104,6 +102,7 @@ import {
 } from './state/apnaState';
 import { hawkerOrder, tteCheck, dilemmaChoice } from './game/events';
 import { announce, isTypingTarget } from './ui/access';
+import { registerPanel, openPanelExclusive, closeAllPanels } from './ui/panelManager';
 import {
   TopDownGame,
   type BiomeKind,
@@ -155,6 +154,7 @@ let voicesOn = true;
 let serverKeyAvailable = false;
 let requireKeyMode = false;
 let liveMode = false;
+let liveCapped = false;
 let zoomMode: 'close' | 'fit' = 'close';
 let debugOn = false;
 let started = false;
@@ -168,6 +168,14 @@ let nearestNpcInfo: NearestNpcInfo | null = null;
 let activeCoachZone: CoachZoneId = 'S2';
 let currentPhrase: Phrase | null = null;
 let currentAudio: HTMLAudioElement | null = null;
+// Master mute silences live voices/chatter instantly, not just BGM layers.
+bgmGate.subscribe((gate) => {
+  if (!gate.masterMuted) { syncPauseState(); return; }
+  try { window.speechSynthesis?.cancel(); } catch { /* no synth */ }
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  proximityVoices?.setPaused(true);
+  chatterBed?.setPaused(true);
+});
 let dialogueOpen = false;
 let skillsOpen = false;
 let modalOpen = false;
@@ -179,6 +187,72 @@ let activeAdda: AddaArcadeHandle | null = null;
 let activeKhidki: KhidkiWindowHandle | null = null;
 let activeNotebook: QuestNotebookHandle | null = null;
 let flightRecorder: FlightRecorderHandle | null = null;
+
+// Code-splitting (PERF lane C): heavy panels dynamic-import() at first open
+// instead of riding the initial bundle. overlayGen invalidates a pending
+// panel load whenever another overlay opens/closes first, so a slow chunk
+// can never render over whatever superseded it.
+let overlayGen = 0;
+const PANEL_LOADING_HTML =
+  '<div role="status" style="padding:28px 36px;border-radius:16px;background:#f6ecd9;color:#3d2c17;font:600 15px system-ui,sans-serif">Loading…</div>';
+function lazyPanel<T>(
+  load: () => Promise<T>,
+  render: (mod: T) => void,
+  onDrop?: () => void,
+): void {
+  const gen = ++overlayGen;
+  const host = document.getElementById('modal')!;
+  host.innerHTML = PANEL_LOADING_HTML;
+  load().then(
+    (mod) => {
+      if (gen !== overlayGen) { onDrop?.(); return; }
+      host.innerHTML = ''; // logbook/rhymeClash appendChild without clearing
+      render(mod);
+    },
+    () => {
+      if (gen !== overlayGen) { onDrop?.(); return; }
+      host.innerHTML = '';
+      modalOpen = false;
+      onDrop?.();
+      syncPauseState();
+      toast('That panel could not load — check your connection and tap again.');
+    },
+  );
+}
+
+// bolIntegration (Vanu + word powers + Conductor) loads at first boarding,
+// not on the homepage. Coach entries before it lands queue in order and
+// replay after mount (the module dedupes seen coaches itself).
+type BolModule = typeof import('./ui/bolIntegration');
+let bolModule: BolModule | null = null;
+let bolLoad: Promise<BolModule> | null = null;
+let bolMountGen = 0;
+const bolCoachQueue: string[] = [];
+function loadBol(): Promise<BolModule> {
+  bolLoad ??= import('./ui/bolIntegration').then(
+    (m) => { bolModule = m; return m; },
+    (e: unknown) => { bolLoad = null; throw e; },
+  );
+  return bolLoad;
+}
+function bolCoachEnteredLazy(zone: string): void {
+  if (bolModule) bolModule.bolCoachEntered(zone);
+  else bolCoachQueue.push(zone);
+}
+
+// Quest HUD counter lives in the lazy questNotebook chunk; the button keeps
+// its default label until the chunk lands, then updateSkillsBtn re-runs.
+type QuestCountFn = typeof import('./ui/questNotebook')['mainQuestProgressCount'];
+let questCountFn: QuestCountFn | null = null;
+let questCountLoading = false;
+function ensureQuestCount(): void {
+  if (questCountFn || questCountLoading) return;
+  questCountLoading = true;
+  void import('./ui/questNotebook').then(
+    (m) => { questCountFn = m.mainQuestProgressCount; questCountLoading = false; updateSkillsBtn(); },
+    () => { questCountLoading = false; },
+  );
+}
 let activeDramaStop: (() => void) | null = null;
 let lastRepairNotice: RepairNotice | undefined;
 let lastPronunciation: { heard: string; target: string; ratio: number; slowText?: string; product?: 'dictate' | 'saaras' } | undefined;
@@ -198,26 +272,35 @@ const hist = (npcName: string): DialogueHistoryEntry[] => {
 const litKeys = new Set<string>();
 
 // Check server mode honestly on load (zero credits spent)
+let healthSeq = 0;
 function refreshServerHealth(): void {
+  // BYOK save fires the changed event twice (clear, then set): only the
+  // latest request may write liveMode, so a stale no-key reply landing
+  // last cannot clobber the truth.
+  const seq = ++healthSeq;
   fetch('/api/turn', { headers: { ...sarvamAuthHeaders() } })
     .then((r) => r.json())
     .then((j) => {
+      if (seq !== healthSeq) return;
       liveMode = !!(j?.live ?? j?.mode === 'live');
+      liveCapped = !!j?.capped;
       serverKeyAvailable = !!j?.hasServerKey;
       requireKeyMode = !!j?.requireKey;
       updateModePill();
       if (liveMode && started && voicesOn && state) {
         void warmAmbientVoices(state.coach, route.halt);
       }
-      if (!started && requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
-        openByokGate(true);
-      }
     })
     .catch(() => {
+      if (seq !== healthSeq) return;
       liveMode = false;
+      updateModePill();
     });
 }
 refreshServerHealth();
+// Key saved/removed anywhere (modal, other tab flow) → re-ask the server
+// with the new header state; liveMode is only ever what health reports.
+window.addEventListener(BYOK_CHANGED_EVENT, () => refreshServerHealth());
 
 function coachIndex(c: CoachId): number {
   return Math.max(0, COACHES.findIndex((k) => k.id === c));
@@ -299,79 +382,46 @@ function getActiveObjective(): JourneyObjective | null {
   return JOURNEY_OBJECTIVES.find((o) => !done.has(o.id)) ?? null;
 }
 
-function markObjectiveComplete(gameKind: MiniGameKind): void {
-  const obj = JOURNEY_OBJECTIVES.find((o) => o.gameKind === gameKind);
-  if (!obj) return;
-  const done = getCompletedObjectives();
-  const wasNew = !done.has(obj.id);
-  done.add(obj.id);
-  saveCompletedObjectives();
+function markObjectiveComplete(_gameKind: MiniGameKind): void {
   updateObjectiveUi();
-  if (wasNew) {
-    const next = getActiveObjective();
-    if (next) {
-      toast(`Step ${obj.stepNo}/4 complete! Next: ${next.stepNo}/4 · ${next.shortTitle}`);
-    } else {
-      toast('🎉 All 4 Golden Journey objectives complete! Keep riding ∞');
-    }
-  }
+  if (state) toast(`Next: ${currentObjective(state).label}`);
 }
 
 function objectivePillLabel(obj: JourneyObjective): string {
   switch (obj.gameKind) {
     case 'card-duel': return 'Beat Card Squad (S2)';
     case 'tiffin': return "Ajji's Tiffin Feast (B2)";
-    case 'chai-rush': return 'Chai Rush Haggle (Aisle)';
+    case 'chai-rush': return 'Hawker Haggle (Aisle)';
     case 'tte-check': return 'TTE Ticket Stamp (PC)';
     default: return obj.shortTitle;
   }
 }
 
 function updateObjectiveUi(): void {
-  const active = getActiveObjective();
+  const obj = state ? currentObjective(state) : null;
+  const active = obj && !obj.complete
+    ? JOURNEY_OBJECTIVES.find((o) => o.stampIndex === obj.stampIndex) ?? null : null;
   game?.setObjectiveNpc(active ? active.npcMatch[0] : null);
   const pausedOverlay = dialogueOpen || skillsOpen || modalOpen;
   game?.setSarviHint(pausedOverlay || !state ? null : sarviNextStepText(state, route, normalizeCoach(activeCoachZone)));
-
   const el = document.getElementById('objective-pill');
-  if (!el) return;
-
-  const done = getCompletedObjectives();
-  const pips = JOURNEY_OBJECTIVES.map(
-    (o) => `<span class="sve-objective-pip${done.has(o.id) ? ' is-done' : ''}" title="${o.shortTitle}"></span>`,
-  ).join('');
-
-  if (!active) {
+  if (!el || !obj) return;
+  const pips = [0,1,2].map((i) =>
+    `<span class="sve-objective-pip${state.stamps[i] ? ' is-done' : ''}"></span>`).join('');
+  if (obj.complete) {
     el.classList.add('is-complete');
-    el.innerHTML = `
-      <span class="sve-objective-dot" aria-hidden="true"></span>
-      <span class="sve-objective-pips" aria-hidden="true">${pips}</span>
-      <span class="sve-objective-text"><strong>All 4 Complete!</strong> Keep riding ∞</span>
-    `;
+    el.innerHTML = `<span class="sve-objective-dot" aria-hidden="true"></span><span class="sve-objective-pips" aria-hidden="true">${pips}</span><span class="sve-objective-text"><strong>${obj.label}</strong></span>`;
     return;
   }
-
   el.classList.remove('is-complete');
-  el.innerHTML = `
-    <span class="sve-objective-dot" aria-hidden="true"></span>
-    <span class="sve-objective-pips" aria-hidden="true">${pips}</span>
-    <span class="sve-objective-text"><strong>${active.stepNo}/4</strong> · ${objectivePillLabel(active)}</span>
-    <button type="button" class="sve-objective-go" id="btn-objective-go">Go →</button>
-  `;
-
+  el.innerHTML = `<span class="sve-objective-dot" aria-hidden="true"></span><span class="sve-objective-pips" aria-hidden="true">${pips}</span><span class="sve-objective-text">${obj.label}</span>${active ? '<button type="button" class="sve-objective-go" id="btn-objective-go">Go →</button>' : ''}`;
   const goBtn = document.getElementById('btn-objective-go');
-  if (goBtn) {
+  if (goBtn && active) {
     goBtn.onclick = () => {
       if (!game) return;
       const focused = game.focusNpc(active.npcMatch[0]);
-      if (focused) {
-        nearestNpcInfo = focused;
-        updateLens(focused);
-        openMiniGame(active.gameKind, focused);
-      } else {
-        game.jumpToCoach(active.coach === 'AISLE' ? 'S2' : active.coach);
-        toast(`Head to Coach ${active.coach} to find ${active.npcName}!`);
-      }
+      if (focused) { updateLens(nearestNpcInfo); openMiniGame(active.gameKind, focused); }
+      else { game.jumpToCoach(active.coach === 'AISLE' ? 'S2' : active.coach); toast(`Head to Coach ${active.coach} to find ${active.npcName}!`); }
     };
   }
 }
@@ -398,6 +448,7 @@ function fallbackSpeechSynth(
   npcName?: string,
   langOverride?: ScriptLangCode,
 ): void {
+  if (!voicesOn || bgmGate.isMasterMuted) return;
   try {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const targetLang: ScriptLangCode = langOverride ?? route.lang;
@@ -413,15 +464,37 @@ function fallbackSpeechSynth(
   }
 }
 
+// rhymeClashes content loads lazily (seeding + rhyme panel only). The seed
+// callback is registered on the shared promise before any panel open can
+// register its render, so logbook/rhyme always see seeded state; the ref
+// guard drops a seed whose route was already switched away from.
+type RhymeContent = typeof import('./content/rhymeClashes');
+let rhymeContentLoad: Promise<RhymeContent> | null = null;
+function loadRhymeContent(): Promise<RhymeContent> {
+  rhymeContentLoad ??= import('./content/rhymeClashes').catch((e: unknown) => {
+    rhymeContentLoad = null;
+    throw e;
+  });
+  return rhymeContentLoad;
+}
+
 function initApnaStateForRoute(routeId: string): void {
   apnaState = loadApnaState(routeId);
-  seedLogbookWords(apnaState, logbookWordsForRoute(routeId));
-  if (apnaState.telegrams.length === 0) {
-    const seeded = telegramsForRoute(routeId);
-    for (let i = seeded.length - 1; i >= 0; i--) {
-      addTelegram(apnaState, seeded[i]);
-    }
-  }
+  const seededState = apnaState;
+  void loadRhymeContent().then(
+    ({ logbookWordsForRoute, telegramsForRoute }) => {
+      if (apnaState !== seededState) return; // route switched while loading
+      seedLogbookWords(apnaState, logbookWordsForRoute(routeId));
+      if (apnaState.telegrams.length === 0) {
+        const seeded = telegramsForRoute(routeId);
+        for (let i = seeded.length - 1; i >= 0; i--) {
+          addTelegram(apnaState, seeded[i]);
+        }
+      }
+      saveApnaState(routeId, apnaState);
+    },
+    () => { /* seeding retries on next board; panels surface load errors */ },
+  );
   saveApnaState(routeId, apnaState);
 }
 
@@ -442,20 +515,11 @@ function openByokGate(required: boolean, reason?: string, onReady?: () => void):
       modalOpen = false;
       if (started) syncPauseState();
       if (key) {
-        liveMode = true;
-        updateModePill();
-        toast('🔑 Sarvam API key verified! Live express unlocked.');
-        if (started && voicesOn && state) {
-          void warmAmbientVoices(state.coach, route.halt);
-        }
-        onReady?.();
-      } else {
+        // Honest: liveMode comes from /api/turn health with the new key
+        // header, never assumed from validation alone.
         refreshServerHealth();
-        if (requireKeyMode && !serverKeyAvailable) {
-          liveMode = false;
-          updateModePill();
-          showDeparture();
-        }
+        toast('🔑 Sarvam API key verified! Live express unlocked.');
+        onReady?.();
       }
     },
     onClose: () => {
@@ -477,7 +541,9 @@ async function postTurnApi(payload: Record<string, unknown>): Promise<Response> 
   const latencyMs = Math.round(performance.now() - t0);
   if (res.status === 401) {
     recordSarvamCall({ kind, models: ['auth'], npc, source: 'error', latencyMs, creditsSpent: 0, note: 'API key required' });
-    openByokGate(requireKeyMode, 'Your Sarvam API key is missing or rejected — import a valid key to continue.');
+    // Background kinds never wall the player; only explicit live actions prompt.
+    const background = ['apna_state','ambient','ambient_voices','generate_event','models'].includes(kind);
+    if (!background) openByokGate(false, 'That live conversation needs your Sarvam key — the scripted journey keeps running without it.');
     return res;
   }
   void res.clone().json().then((j: Record<string, unknown>) => {
@@ -497,7 +563,7 @@ async function postTurnApi(payload: Record<string, unknown>): Promise<Response> 
     } else if (kind === 'ivc_clone' || kind === 'ivc_speak' || kind === 'ivc_delete') {
       models.add('ivc');
     }
-    const rawSrc = j.cached === true ? 'cache' : j.source === 'live' ? 'live' : j.source === 'mock' ? 'mock' : res.ok ? 'mock' : 'error';
+    const rawSrc = j.capped === true ? 'mock' : j.cached === true ? 'cache' : j.source === 'live' ? 'live' : j.source === 'mock' ? 'mock' : res.ok ? 'mock' : 'error';
     const speaker = typeof j.speakerUsed === 'string' ? j.speakerUsed : undefined;
     const creditsSpent = typeof j.creditsSpent === 'number' ? j.creditsSpent : 0;
     recordSarvamCall({
@@ -534,6 +600,12 @@ async function auditionVoiceLine(input: {
   speaker?: string;
   pace?: number;
   pitch?: number;
+  /**
+   * Default true: play the synthesized line here. Callers that play the
+   * returned audioUrl themselves (Coach Drama's panned player) pass
+   * false — otherwise the line sounds twice, overlapping (fix round 2).
+   */
+  play?: boolean;
 }): Promise<{ audioUrl?: string; speakerUsed?: string; latencyMs: number; source: string } | null> {
   const t0 = performance.now();
   try {
@@ -549,7 +621,7 @@ async function auditionVoiceLine(input: {
     });
     if (!res.ok) return null;
     const j = (await res.json()) as { audioUrl?: string; speakerUsed?: string; source?: string; cached?: boolean };
-    if (j.audioUrl) playAudio(j.audioUrl, 1);
+    if (j.audioUrl && input.play !== false) playAudio(j.audioUrl, 1);
     return {
       audioUrl: j.audioUrl,
       speakerUsed: j.speakerUsed,
@@ -670,12 +742,19 @@ function toggleCoachDrama(): void {
     host: stage,
     route,
     coach,
+    voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,
     fetchAudioUrl: async (line) => {
+      // Voices-off: don't synthesize (or spend) for a line that must
+      // stay silent; the drama bar still shows the line as text.
+      if (!voicesOn || bgmGate.isMasterMuted) return {};
       const res = await auditionVoiceLine({
         text: line.native,
         lang: route.lang,
         npc: line.npc,
         coach,
+        // Drama plays the returned URL through its panned player;
+        // audition must not also play it here (double-play).
+        play: false,
       });
       return { audioUrl: res?.audioUrl, speakerUsed: res?.speakerUsed };
     },
@@ -771,6 +850,14 @@ function markSealedWordInApna(word: string): void {
   saveApnaState(route.id, apnaState);
 }
 
+function updateSoundBtn(): void {
+  const btn = document.getElementById('btn-sound');
+  if (!btn) return;
+  btn.textContent = soundOn ? '🔊 Sound' : '🔇 Sound';
+  btn.classList.toggle('is-on', soundOn);
+  btn.setAttribute('aria-pressed', String(soundOn));
+}
+
 function updateVoiceBtn(): void {
   const btn = document.getElementById('btn-voice');
   if (!btn) return;
@@ -785,7 +872,7 @@ async function speakForNpc(
   langOverride?: ScriptLangCode,
 ): Promise<void> {
   const clean = text.trim();
-  if (!clean) return;
+  if (!clean || !voicesOn || bgmGate.isMasterMuted) return;
 
   const requestedLang: ScriptLangCode = langOverride ?? route.lang;
   const transportLang = resolveBulbulTransportLang(requestedLang);
@@ -804,11 +891,13 @@ async function speakForNpc(
     );
     if (ok) return;
   }
-
+  if (bgmGate.isMasterMuted) return; // muted mid-fetch: stay silent
   fallbackSpeechSynth(clean, npcName, requestedLang);
 }
 
 function closeActiveOverlays(): void {
+  closeAllPanels();
+  overlayGen++; // a panel chunk still in flight must not render after this
   if (activeLogbook) {
     const handle = activeLogbook;
     activeLogbook = null;
@@ -843,6 +932,13 @@ function closeActiveOverlays(): void {
   if (activeMiniGameCleanup) {
     activeMiniGameCleanup();
     activeMiniGameCleanup = null;
+  }
+  if (relayCleanup) {
+    // Esc during Adhuri relay: remove the full-screen host too, or the
+    // player is trapped under an empty cream sheet with modalOpen=false.
+    const cleanup = relayCleanup;
+    relayCleanup = null;
+    cleanup();
   }
   const modal = document.getElementById('modal');
   if (modal) modal.innerHTML = '';
@@ -958,20 +1054,19 @@ function openMiniGame(kind: MiniGameKind, npc?: NearestNpcInfo): void {
         const phrase = phraseForRole(route, 'chai-wallah');
         if (!state.stamps[0]) {
           act({ type: 'order', item: route.foods[0].name, price: res.total, coach: 'S2', word: phrase.word });
-          if (res.saved > 0) {
-            act({ type: 'negotiate', coach: 'S2', word: phrase.word, saved: res.saved });
-          }
+          act({ type: 'negotiate', coach: 'S2', word: phrase.word, saved: res.saved });
         }
         checkMysteryAdvance(targetNpc.name);
         saveState(state);
         updateSkillsBtn();
         markObjectiveComplete('chai-rush');
-        toast(`☕ Chai Rush won! Saved ₹${res.saved} · +${res.xp} XP`);
+        toast(`☕ Haggle won! Saved ₹${res.saved} · +${res.xp} XP`);
       },
     });
   } else if (kind === 'tte-check') {
     activeMiniGameCleanup = renderTteCheckGame(host, {
       ...baseOpts,
+      coach: 'PC',
       onComplete: (res) => {
         if (!res.won) return;
         state.xp = (state.xp ?? 0) + res.xp;
@@ -1002,45 +1097,46 @@ function openLogbook(): void {
   modalOpen = true;
   syncPauseState();
 
-  const host = document.getElementById('modal')!;
-  activeLogbook = renderLogbook(host, {
-    state: apnaState,
-    route,
-    lang: route.lang,
-    knownNpcs: game?.getProximityNpcs().map((n) => n.name),
-    onSpeak: (text, npcName) => speakForNpc(text, npcName),
-    onGuessChange: () => saveApnaState(route.id, apnaState),
-    onGenerateTelegram: async () => {
-      const res = await postTurnApi({
-        kind: 'generate_event',
-        routeId: route.id,
-        lang: route.lang,
-        stationName: route.halt,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = await res.json();
-      if (j?.apna) {
-        mergeServerApna(apnaState, j.apna);
-        saveApnaState(route.id, apnaState);
-      }
-      sound?.telegramChime();
-      if (j?.telegram) {
-        return { telegram: j.telegram, rumor: j.rumor, apna: j.apna };
-      }
-      return null;
-    },
-    onClose: () => {
-      activeLogbook = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => Promise.all([import('./ui/logbook'), loadRhymeContent()]), ([{ renderLogbook }]) => {
+    const host = document.getElementById('modal')!;
+    activeLogbook = renderLogbook(host, {
+      state: apnaState,
+      route,
+      lang: route.lang,
+      knownNpcs: game?.getProximityNpcs().map((n) => n.name),
+      onSpeak: (text, npcName) => speakForNpc(text, npcName),
+      onGuessChange: () => saveApnaState(route.id, apnaState),
+      onGenerateTelegram: async () => {
+        const res = await postTurnApi({
+          kind: 'generate_event',
+          routeId: route.id,
+          lang: route.lang,
+          stationName: route.halt,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const j = await res.json();
+        if (j?.apna) {
+          mergeServerApna(apnaState, j.apna);
+          saveApnaState(route.id, apnaState);
+        }
+        sound?.telegramChime();
+        if (j?.telegram) {
+          return { telegram: j.telegram, rumor: j.rumor, apna: j.apna };
+        }
+        return null;
+      },
+      onClose: () => {
+        activeLogbook = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
 function openRhymeClash(npc?: NearestNpcInfo): void {
   if (!started) return;
   const target = npc ?? nearestNpcInfo ?? syntheticNpcForKind('card-duel');
-  const clash = rhymeClashForNpc(route.id, target.archetypeId || target.id || target.name);
 
   closeDialogue();
   closeActiveOverlays();
@@ -1053,122 +1149,128 @@ function openRhymeClash(npc?: NearestNpcInfo): void {
   modalOpen = true;
   syncPauseState();
 
-  const matchingEntry = Object.values(apnaState.logbook).find((entry) =>
-    clash.acceptedTerms.some(
-      (term) =>
-        term.trim() &&
-        (entry.native === term.trim() || entry.phonetic.toLowerCase() === term.trim().toLowerCase()),
-    ),
-  );
-  const targetWordId = matchingEntry?.wordId;
+  lazyPanel(
+    () => Promise.all([import('./ui/rhymeClash'), loadRhymeContent()]),
+    ([{ renderRhymeClash }, { rhymeClashForNpc }]) => {
+      const clash = rhymeClashForNpc(route.id, target.archetypeId || target.id || target.name);
+    const matchingEntry = Object.values(apnaState.logbook).find((entry) =>
+      clash.acceptedTerms.some(
+        (term) =>
+          term.trim() &&
+          (entry.native === term.trim() || entry.phonetic.toLowerCase() === term.trim().toLowerCase()),
+      ),
+    );
+    const targetWordId = matchingEntry?.wordId;
 
-  const slipPairs: RhymeClashSlipPair[] = [];
-  const seenHeard = new Set<string>();
-  for (const p of clash.slipPairs) {
-    for (const candidate of [p.slipNative, p.slipPhonetic]) {
-      const heard = candidate?.trim();
-      if (!heard || seenHeard.has(heard) || slipPairs.length >= 20) continue;
-      seenHeard.add(heard);
-      slipPairs.push({
-        heard,
-        intended: heard === p.slipNative ? p.intendedNative : p.intendedPhonetic,
-        badgeTitle: p.badgeTitle,
-        badgeIcon: p.badgeIcon,
-        rumorText: p.rumorLine,
-      });
+    const slipPairs: RhymeClashSlipPair[] = [];
+    const seenHeard = new Set<string>();
+    for (const p of clash.slipPairs) {
+      for (const candidate of [p.slipNative, p.slipPhonetic]) {
+        const heard = candidate?.trim();
+        if (!heard || seenHeard.has(heard) || slipPairs.length >= 20) continue;
+        seenHeard.add(heard);
+        slipPairs.push({
+          heard,
+          intended: heard === p.slipNative ? p.intendedNative : p.intendedPhonetic,
+          badgeTitle: p.badgeTitle,
+          badgeIcon: p.badgeIcon,
+          rumorText: p.rumorLine,
+        });
+      }
     }
-  }
 
-  let chorusPlayedForVerdict = false;
-  const host = document.getElementById('modal')!;
-  activeRhymeClash = renderRhymeClash(host, {
-    clash: {
-      id: clash.id,
-      title: clash.title,
-      npcKey: clash.npcKey,
-      npcName: clash.npcName,
-      coach: clash.coach,
-      setupNative: clash.setupNative,
-      setupPhonetic: clash.setupPhonetic,
-      setupContext: `${clash.npcName} · Coach ${clash.coach} — finish the beat!`,
-      blankLineNative: clash.blankLineNative,
-      blankLinePhonetic: clash.blankLinePhonetic,
-      blankSlotHint: clash.blankSlotHint,
-      jugaadBluff: clash.jugaadBluff,
-      targetWordId,
-      targetNative: matchingEntry?.native ?? clash.acceptedTerms[0],
-    },
-    route,
-    lang: route.lang,
-    apnaState,
-    onSubmit: async (text, mode) => {
-      chorusPlayedForVerdict = false;
-      const hintStripped = Boolean(targetWordId && apnaState.logbook[targetWordId]?.hintStripped);
-      const res = await postTurnApi({
-        kind: 'rhyme_clash',
-        routeId: route.id,
-        lang: route.lang,
-        coach: normalizeCoach(clash.coach),
-        npc: clash.npcName,
-        hookPrompt: `${clash.setupNative}\n${clash.blankLineNative}`,
-        expectedHint: clash.blankSlotHint,
-        acceptedTerms: clash.acceptedTerms,
-        slipPairs,
-        playerText: text,
-        mode,
-        hintStripped,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = (await res.json()) as RhymeClashResult;
+    let chorusPlayedForVerdict = false;
+    const host = document.getElementById('modal')!;
+    activeRhymeClash = renderRhymeClash(host, {
+      clash: {
+        id: clash.id,
+        title: clash.title,
+        npcKey: clash.npcKey,
+        npcName: clash.npcName,
+        coach: clash.coach,
+        setupNative: clash.setupNative,
+        setupPhonetic: clash.setupPhonetic,
+        setupContext: `${clash.npcName} · Coach ${clash.coach} — finish the beat!`,
+        blankLineNative: clash.blankLineNative,
+        blankLinePhonetic: clash.blankLinePhonetic,
+        blankSlotHint: clash.blankSlotHint,
+        jugaadBluff: clash.jugaadBluff,
+        targetWordId,
+        targetNative: matchingEntry?.native ?? clash.acceptedTerms[0],
+      },
+      route,
+      lang: route.lang,
+      apnaState,
+      onSubmit: async (text, mode) => {
+        chorusPlayedForVerdict = false;
+        const hintStripped = Boolean(targetWordId && apnaState.logbook[targetWordId]?.hintStripped);
+        const res = await postTurnApi({
+          kind: 'rhyme_clash',
+          routeId: route.id,
+          lang: route.lang,
+          coach: normalizeCoach(clash.coach),
+          npc: clash.npcName,
+          hookPrompt: `${clash.setupNative}\n${clash.blankLineNative}`,
+          expectedHint: clash.blankSlotHint,
+          acceptedTerms: clash.acceptedTerms,
+          slipPairs,
+          playerText: text,
+          mode,
+          hintStripped,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const j = (await res.json()) as RhymeClashResult;
 
-      if (j.apna) {
-        mergeServerApna(apnaState, j.apna);
-      }
-      if (j.sealedWord) {
-        markSealedWordInApna(j.sealedWord);
-        toast(`✨ Sealed in gold! "${j.sealedWord}"`);
-      }
-      saveApnaState(route.id, apnaState);
+        if (j.apna) {
+          mergeServerApna(apnaState, j.apna);
+        }
+        if (j.sealedWord) {
+          markSealedWordInApna(j.sealedWord);
+          toast(`✨ Sealed in gold! "${j.sealedWord}"`);
+        }
+        saveApnaState(route.id, apnaState);
 
-      if (j.newBadge) {
-        toast(`🏷️ Gossip Badge: ${j.newBadge.icon ? `${j.newBadge.icon} ` : ''}${j.newBadge.title}`);
-      }
-      if (j.newRumor) {
-        toast(`🗣️ Rumor spread: ${j.newRumor}`);
-      }
+        if (j.newBadge) {
+          toast(`🏷️ Gossip Badge: ${j.newBadge.icon ? `${j.newBadge.icon} ` : ''}${j.newBadge.title}`);
+        }
+        if (j.newRumor) {
+          toast(`🗣️ Rumor spread: ${j.newRumor}`);
+        }
 
-      if (
-        j.chorusEvent === 'cheer' ||
-        j.chorusEvent === 'laugh' ||
-        j.chorusEvent === 'gasp' ||
-        j.chorusEvent === 'snap'
-      ) {
-        chorusPlayedForVerdict = true;
-        proximityVoices?.playChorus(j.chorusEvent as ChorusKind);
-        if (j.chorusEvent === 'snap' || j.sealedWord) {
+        if (
+          j.chorusEvent === 'cheer' ||
+          j.chorusEvent === 'laugh' ||
+          j.chorusEvent === 'gasp' ||
+          j.chorusEvent === 'snap'
+        ) {
+          chorusPlayedForVerdict = true;
+          proximityVoices?.playChorus(j.chorusEvent as ChorusKind);
+          if (j.chorusEvent === 'snap' || j.sealedWord) {
+            sound?.epiphanySnap();
+          } else if (j.chorusEvent === 'cheer') {
+            sound?.chorusClap();
+          }
+        } else if (j.sealedWord) {
           sound?.epiphanySnap();
-        } else if (j.chorusEvent === 'cheer') {
+        }
+
+        return j;
+      },
+      onSpeak: (text) => speakForNpc(text, clash.npcName),
+      voicesEnabled: () => voicesOn && !bgmGate.isMasterMuted,
+      onWahWah: () => {
+        if (!chorusPlayedForVerdict) {
+          proximityVoices?.playChorus('cheer');
           sound?.chorusClap();
         }
-      } else if (j.sealedWord) {
-        sound?.epiphanySnap();
-      }
-
-      return j;
-    },
-    onSpeak: (text) => speakForNpc(text, clash.npcName),
-    onWahWah: () => {
-      if (!chorusPlayedForVerdict) {
-        proximityVoices?.playChorus('cheer');
-        sound?.chorusClap();
-      }
-    },
-    onSwitchToChat: () => openDialogue(target),
-    onClose: () => {
-      activeRhymeClash = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+      },
+      onSwitchToChat: () => openDialogue(target),
+      onClose: () => {
+        activeRhymeClash = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1187,36 +1289,38 @@ function openAksharaLab(
   }
   modalOpen = true;
   syncPauseState();
-  const host = document.getElementById('modal')!;
-  activeAkshara = renderAksharaCompanion(host, {
-    route,
-    initialTab: initialTab ?? 'decoder',
-    initialScript,
-    initialWord: initialWord ?? (initialScript ? undefined : currentPhrase?.native),
-    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Sarvi', lang),
-    onQuizComplete: (score, total) => {
-      const gained = score * 12;
-      state.xp = (state.xp ?? 0) + gained;
-      saveState(state);
-      updateSkillsBtn();
-      sound?.epiphanySnap();
-      proximityVoices?.playChorus(score >= total - 1 ? 'snap' : 'cheer');
-      toast(`✨ Sarvi cheers! ${score}/${total} Aksharas decoded (+${gained} XP)!`);
-    },
-    onForgeComplete: (score, total, scriptId) => {
-      const gained = score * 15;
-      state.xp = (state.xp ?? 0) + gained;
-      saveState(state);
-      updateSkillsBtn();
-      sound?.epiphanySnap();
-      proximityVoices?.playChorus('snap');
-      toast(`🧩 Shabd Forge cleared (${scriptId.toUpperCase()})! ${score}/${total} built (+${gained} XP)!`);
-    },
-    onClose: () => {
-      activeAkshara = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => import('./ui/aksharaCompanion'), ({ renderAksharaCompanion }) => {
+    const host = document.getElementById('modal')!;
+    activeAkshara = renderAksharaCompanion(host, {
+      route,
+      initialTab: initialTab ?? 'decoder',
+      initialScript,
+      initialWord: initialWord ?? (initialScript ? undefined : currentPhrase?.native),
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Vanu', lang),
+      onQuizComplete: (score, total) => {
+        const gained = score * 12;
+        state.xp = (state.xp ?? 0) + gained;
+        saveState(state);
+        updateSkillsBtn();
+        sound?.epiphanySnap();
+        proximityVoices?.playChorus(score >= total - 1 ? 'snap' : 'cheer');
+        toast(`✨ Sarvi cheers! ${score}/${total} Aksharas decoded (+${gained} XP)!`);
+      },
+      onForgeComplete: (score, total, scriptId) => {
+        const gained = score * 15;
+        state.xp = (state.xp ?? 0) + gained;
+        saveState(state);
+        updateSkillsBtn();
+        sound?.epiphanySnap();
+        proximityVoices?.playChorus('snap');
+        toast(`🧩 Shabd Forge cleared (${scriptId.toUpperCase()})! ${score}/${total} built (+${gained} XP)!`);
+      },
+      onClose: () => {
+        activeAkshara = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1231,43 +1335,45 @@ function openAddaArcade(initialTab: AddaTab = 'meme-battle', initialMemeId?: str
   }
   modalOpen = true;
   syncPauseState();
-  const host = document.getElementById('modal')!;
-  activeAdda = renderAddaArcade(host, {
-    route,
-    initialTab,
-    initialMemeId,
-    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Card Squad', lang),
-    onCheer: (kind) => {
-      proximityVoices?.playChorus(kind);
-      if (kind === 'snap') sound?.epiphanySnap();
-      else if (kind === 'cheer') sound?.chorusClap();
-    },
-    onAwardXp: (xp, label) => {
-      state.xp = (state.xp ?? 0) + xp;
-      saveState(state);
-      updateSkillsBtn();
-      toast(`🎪 ${label} +${xp} XP`);
-    },
-    onOpenAkshara: (word, scriptKey) => openAksharaLab(word, scriptKey, 'decoder'),
-    onMemeVictory: (meme) => {
-      addBadge(apnaState, {
-        id: `meme-${meme.id}`,
-        title: meme.badgeTitle,
-        icon: meme.badgeIcon,
-        story: meme.gossipSeed,
-        triggeredBy: meme.name,
-      });
-      addRumor(apnaState, meme.gossipSeed);
-      saveApnaState(route.id, apnaState);
-      sound?.epiphanySnap();
-      proximityVoices?.playChorus('snap');
-      toast(`🏆 Meme Legend Cleared! ${meme.badgeIcon} ${meme.badgeTitle}`);
-    },
-    onClose: () => {
-      activeAdda = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => import('./ui/addaArcade'), ({ renderAddaArcade }) => {
+    const host = document.getElementById('modal')!;
+    activeAdda = renderAddaArcade(host, {
+      route,
+      initialTab,
+      initialMemeId,
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName ?? 'Card Squad', lang),
+      onCheer: (kind) => {
+        proximityVoices?.playChorus(kind);
+        if (kind === 'snap') sound?.epiphanySnap();
+        else if (kind === 'cheer') sound?.chorusClap();
+      },
+      onAwardXp: (xp, label) => {
+        state.xp = (state.xp ?? 0) + xp;
+        saveState(state);
+        updateSkillsBtn();
+        toast(`🎪 ${label} +${xp} XP`);
+      },
+      onOpenAkshara: (word, scriptKey) => openAksharaLab(word, scriptKey, 'decoder'),
+      onMemeVictory: (meme) => {
+        addBadge(apnaState, {
+          id: `meme-${meme.id}`,
+          title: meme.badgeTitle,
+          icon: meme.badgeIcon,
+          story: meme.gossipSeed,
+          triggeredBy: meme.name,
+        });
+        addRumor(apnaState, meme.gossipSeed);
+        saveApnaState(route.id, apnaState);
+        sound?.epiphanySnap();
+        proximityVoices?.playChorus('snap');
+        toast(`🏆 Meme Legend Cleared! ${meme.badgeIcon} ${meme.badgeTitle}`);
+      },
+      onClose: () => {
+        activeAdda = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1283,37 +1389,41 @@ function openKhidkiWindow(): void {
   modalOpen = true;
   syncPauseState();
   trainRadio?.duck(true);
-  const host = document.getElementById('modal')!;
   const initialSongId = khidkiSongForRouteOrCoach(route.id, activeCoachZone);
-  activeKhidki = renderKhidkiWindow(host, {
-    initialSongId,
-    sessionId,
-    onSpeak: (text, npcName, lang) => speakForNpc(text, npcName, lang),
-    onOpenAkshara: (word, lang) => {
-      activeKhidki = null;
-      trainRadio?.duck(false);
-      openAksharaLab(word, lang, 'decoder');
-    },
-    onAwardXp: (xp, msg) => {
-      state.xp = (state.xp ?? 0) + xp;
-      saveState(state);
-      updateSkillsBtn();
-      sound?.epiphanySnap();
-      toast(msg);
-    },
-    onSongUnlocked: (id, title) => {
-      void trainRadio?.setStation(id, false);
-      addRumor(apnaState, `Amit hummed "${title}" by the window — the whole coach is smiling!`);
-      saveApnaState(route.id, apnaState);
-      toast(`📻 Vinyl unlocked! "${title}" added to Train FM!`);
-    },
-    onClose: () => {
-      activeKhidki = null;
-      modalOpen = false;
-      trainRadio?.duck(false);
-      syncPauseState();
-    },
-  });
+  lazyPanel(() => import('./ui/khidkiWindow'), ({ renderKhidkiWindow }) => {
+    const host = document.getElementById('modal')!;
+    activeKhidki = renderKhidkiWindow(host, {
+      initialSongId,
+      sessionId,
+      onSpeak: (text, npcName, lang) => speakForNpc(text, npcName, lang),
+      onOpenAkshara: (word, lang) => {
+        // Keep the activeKhidki handle: openAksharaLab → closeActiveOverlays
+        // destroys it (releasing the bgmGate suspend hold + un-ducking the
+        // radio exactly once). Nulling the handle here leaked the suspend
+        // hold, so radio BGM never restored after Khidki → Akshara.
+        openAksharaLab(word, lang, 'decoder');
+      },
+      onAwardXp: (xp, msg) => {
+        state.xp = (state.xp ?? 0) + xp;
+        saveState(state);
+        updateSkillsBtn();
+        sound?.epiphanySnap();
+        toast(msg);
+      },
+      onSongUnlocked: (id, title) => {
+        void trainRadio?.setStation(id, false);
+        addRumor(apnaState, `Amit hummed "${title}" by the window — the whole coach is smiling!`);
+        saveApnaState(route.id, apnaState);
+        toast(`📻 Vinyl unlocked! "${title}" added to Train FM!`);
+      },
+      onClose: () => {
+        activeKhidki = null;
+        modalOpen = false;
+        trainRadio?.duck(false);
+        syncPauseState();
+      },
+    });
+  }, () => trainRadio?.duck(false));
 }
 
 function openQuestNotebook(initialTab: NotebookTab = 'quests'): void {
@@ -1327,32 +1437,34 @@ function openQuestNotebook(initialTab: NotebookTab = 'quests'): void {
   }
   modalOpen = true;
   syncPauseState();
-  const host = document.getElementById('modal')!;
-  activeNotebook = renderQuestNotebook(host, {
-    state,
-    apnaState,
-    route,
-    activeCoach: activeCoachZone,
-    initialTab,
-    onJumpCoach: (zone) => {
-      game?.jumpToCoach(zone);
-      toast(`Jumped to ${zone === 'PLATFORM' ? 'Platform Halt' : `Coach ${zone}`}`);
-    },
-    onOpenKhidki: () => openKhidkiWindow(),
-    onOpenSarvi: () => openAksharaLab(),
-    onOpenAdda: () => openAddaArcade(),
-    onOpenHalt: () => openJourneyHub(),
-    onAuditionNpc: (npcName, text) => {
-      void auditionVoiceLine({ text, lang: route.lang, npc: npcName, coach: normalizeCoach(activeCoachZone) }).then((r) => {
-        if (r?.speakerUsed) toast(`🔊 ${npcName} · bulbul:v4-flash (${r.speakerUsed}) · ${r.latencyMs}ms`);
-      });
-    },
-    onOpenPostcard: () => openPostcard(),
-    onClose: () => {
-      activeNotebook = null;
-      modalOpen = false;
-      syncPauseState();
-    },
+  lazyPanel(() => import('./ui/questNotebook'), ({ renderQuestNotebook }) => {
+    const host = document.getElementById('modal')!;
+    activeNotebook = renderQuestNotebook(host, {
+      state,
+      apnaState,
+      route,
+      activeCoach: activeCoachZone,
+      initialTab,
+      onJumpCoach: (zone) => {
+        game?.jumpToCoach(zone);
+        toast(`Jumped to ${zone === 'PLATFORM' ? 'Platform Halt' : `Coach ${zone}`}`);
+      },
+      onOpenKhidki: () => openKhidkiWindow(),
+      onOpenSarvi: () => openAksharaLab(),
+      onOpenAdda: () => openAddaArcade(),
+      onOpenHalt: () => openJourneyHub(),
+      onAuditionNpc: (npcName, text) => {
+        void auditionVoiceLine({ text, lang: route.lang, npc: npcName, coach: normalizeCoach(activeCoachZone) }).then((r) => {
+          if (r?.speakerUsed) toast(`🔊 ${npcName} · bulbul:v4-flash (${r.speakerUsed}) · ${r.latencyMs}ms`);
+        });
+      },
+      onOpenPostcard: () => openPostcard(),
+      onClose: () => {
+        activeNotebook = null;
+        modalOpen = false;
+        syncPauseState();
+      },
+    });
   });
 }
 
@@ -1361,11 +1473,7 @@ function handleNpcInteract(npc: NearestNpcInfo): void {
     openAddaArcade('meme-battle', npc.memeId);
     return;
   }
-  const gameKind = miniGameKindForNpc(npc);
-  if (gameKind) {
-    openMiniGame(gameKind, npc);
-    return;
-  }
+  // Talk defaults to chat; mini-game is the dialogue's Play Game tab.
   openDialogue(npc);
 }
 
@@ -1382,17 +1490,20 @@ function toast(msg: string): void {
 
 function syncPauseState(): void {
   const paused = dialogueOpen || skillsOpen || modalOpen;
+  const voicePaused = paused || bgmGate.isMasterMuted;
   game?.setPaused(paused);
   game?.setSarviHint(paused || !state ? null : sarviNextStepText(state, route, normalizeCoach(activeCoachZone)));
-  proximityVoices?.setPaused(paused);
-  chatterBed?.setPaused(paused);
+  proximityVoices?.setPaused(voicePaused);
+  chatterBed?.setPaused(voicePaused);
 }
 
 function updateModePill(): void {
   const pill = document.getElementById('mode-pill');
   if (!pill) return;
-  pill.textContent = liveMode ? '● Live Sarvam' : 'Mock Rehearsal (₹0)';
-  pill.classList.toggle('is-live', liveMode);
+  // One truth with the bottom status bar (deriveLiveStatus capped rule).
+  pill.textContent = liveCapped ? 'Live limit reached — add your key for unlimited'
+    : liveMode ? '● Live Sarvam' : 'Mock Rehearsal (₹0)';
+  pill.classList.toggle('is-live', liveMode && !liveCapped);
 }
 
 function updateSkillsBtn(): void {
@@ -1403,8 +1514,12 @@ function updateSkillsBtn(): void {
   }
   const qbtn = document.getElementById('btn-quests');
   if (qbtn && state) {
-    const qp = mainQuestProgressCount(state, apnaState);
-    qbtn.textContent = `📓 Quests (${qp.done}/${qp.total})`;
+    if (questCountFn) {
+      const qp = questCountFn(state, apnaState);
+      qbtn.textContent = `📓 Quests (${qp.done}/${qp.total})`;
+    } else {
+      ensureQuestCount();
+    }
   }
 }
 
@@ -1464,7 +1579,9 @@ function act(action: GameAction): void {
 }
 
 function playAudio(url: string, rate = 1): void {
-  if (!url) return;
+  // All playAudio callers are voice lines (dialogue replies, audition,
+  // twin/voice-lab playback): Voices-off silences them too.
+  if (!url || !voicesOn || bgmGate.isMasterMuted) return;
   try {
     if (currentAudio) {
       currentAudio.pause();
@@ -1481,13 +1598,7 @@ function playAudio(url: string, rate = 1): void {
   }
 }
 
-function questText(): string {
-  const s = state.stamps;
-  if (!s[0]) return `Stamp 1 · Hawker Fluency — flag Chai Wallah (F), order + bargain in ${route.language}`;
-  if (!s[1]) return `Stamp 2 · Coach Diplomacy — ${route.dilemma.title} (talk in B2)`;
-  if (!s[2]) return `Stamp 3 · Show the TTE your ${route.language} — or dash for the ${route.halt} halt specialty`;
-  return 'Journey complete — all 3 stamps punched!';
-}
+function questText(): string { return currentObjective(state).label; }
 
 function startHaltCountdown(): void {
   if (haltTimerId !== null) clearInterval(haltTimerId);
@@ -1579,7 +1690,36 @@ function showOpeningStory(): void {
   });
 }
 
+// ── Home navigation + browser history ───────────────────────────────────
+// Homepage = base history entry; boarding pushes a train entry, so
+// browser Back (and the 🏠 Home button) return to the route board
+// instead of exiting the site. Progress is saved before leaving and
+// restored on re-board. Back from homepage stays normal.
+let currentView: SveView = 'home';
+function goHome(): void {
+  if (started && state) saveState(state);
+  showDeparture();
+}
+let homeNavPending = false;
+function onHomeButton(): void {
+  if (currentView !== 'train' || homeNavPending) return;
+  if (homeButtonAction(history.state) === 'history-back') {
+    homeNavPending = true; // one Back only — never double-pop out of the site
+    history.back();
+  } else goHome();
+}
+window.addEventListener('popstate', (ev) => {
+  const action = popAction(currentView, ev.state);
+  if (action === 'go-home') goHome();
+  else if (action === 'reboard' && isSveHistoryState(ev.state)) {
+    // Browser Forward into the train entry: re-board, progress intact.
+    boardRoute(ev.state.routeId ?? route.id, state?.nativeTongue ?? loadState()?.nativeTongue ?? 'en-IN');
+  }
+});
+
 function showDeparture(): void {
+  currentView = 'home';
+  homeNavPending = false;
   started = false;
   dialogueOpen = false;
   skillsOpen = false;
@@ -1587,7 +1727,14 @@ function showDeparture(): void {
   if (cutsceneCleanup) { cutsceneCleanup(); cutsceneCleanup = null; }
   destroyGame();
 
-  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;"><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
+  app.innerHTML = `<div id="departure"></div><div style="position:fixed;top:10px;right:14px;z-index:80;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:min(96vw,860px);"><button type="button" id="dep-master-mute" title="Master mute — silence everything" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🔊 Sound</button><button type="button" id="dep-voicemail-btn" title="Nani's voicemail — the 90-second Adhuri Baat intro. Optional, skippable anytime (Skip / Esc); the route board stays right here." style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#c93e16;color:#fff;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎙️ Nani's voicemail · 90s</button><button type="button" id="dep-relay-btn" title="Adhuri Baat — carry a sentence for someone" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">💌 Adhuri Baat</button><button type="button" id="dep-diary-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">📔 Diary</button><button type="button" id="dep-story-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#fcf5e3;color:#142038;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.32);">🎬 Story</button><button type="button" id="dep-key-btn" style="appearance:none;white-space:nowrap;flex-shrink:0;padding:6px 13px;border-radius:999px;border:1.5px solid #f2b84b;background:#142038;color:#fce19a;font-weight:800;font-size:0.76rem;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,0.4);">🔑 API Key</button></div>`;
+  const depMute = document.getElementById('dep-master-mute')!;
+  const syncDepMute = () => { depMute.textContent = bgmGate.isMasterMuted ? '🔇 Muted' : '🔊 Sound'; };
+  syncDepMute();
+  depMute.onclick = () => { bgmGate.toggleMasterMuted(); syncDepMute(); };
+  document.getElementById('dep-voicemail-btn')!.onclick = () => showColdOpenOverlay();
+  document.getElementById('dep-relay-btn')!.onclick = () => showRelay(0);
+  document.getElementById('dep-diary-btn')!.onclick = () => openDiaryOverlay('Swarna Vana Express · first journey');
   document.getElementById('dep-story-btn')!.onclick = () => showOpeningStory();
   document.getElementById('dep-key-btn')!.onclick = () => {
     openByokGate(requireKeyMode && !serverKeyAvailable && !getStoredApiKey());
@@ -1596,17 +1743,6 @@ function showDeparture(): void {
     document.getElementById('departure')!,
     ROUTES,
     (routeId, nativeTongue) => {
-      if (requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
-        openByokGate(true, 'Import your Sarvam API key first to board the live express!', () => {
-          route = routeById(routeId) ?? ROUTES[0];
-          const saved = loadState();
-          state = saved && saved.routeId === routeId ? saved : createState(routeId, nativeTongue);
-          state.nativeTongue = nativeTongue;
-          initApnaStateForRoute(route.id);
-          startGame();
-        });
-        return;
-      }
       route = routeById(routeId) ?? ROUTES[0];
       const saved = loadState();
       state =
@@ -1641,14 +1777,18 @@ function showDeparture(): void {
       },
     },
   );
-  if (requireKeyMode && !serverKeyAvailable && !getStoredApiKey()) {
-    openByokGate(true);
-  }
 }
 
 function startGame(): void {
   destroyGame();
   started = true;
+  currentView = 'train';
+  // Push a train history entry (unless Forward already landed us on one)
+  // so browser Back returns to the homepage instead of exiting the site.
+  const hs = history.state;
+  if (!(isSveHistoryState(hs) && hs.sveView === 'train' && hs.routeId === route.id)) {
+    try { history.pushState({ sveView: 'train', routeId: route.id }, ''); } catch { /* sandboxed */ }
+  }
   haltDone = false;
   dialogueOpen = false;
   skillsOpen = false;
@@ -1664,7 +1804,7 @@ function startGame(): void {
   app.innerHTML = `
     <header id="toprail">
       <div class="sve-brand-group">
-        <span class="sve-brand">12904 · SWARNA VANA</span>
+        <span class="sve-brand">${route.trainNo} · ${route.trainName.toUpperCase()}</span>
         <span id="coach-pill" class="sve-coach-pill">S2 · Sleeper</span>
       </div>
 
@@ -1684,15 +1824,20 @@ function startGame(): void {
       </nav>
 
       <div class="sve-topbtns">
+        <button type="button" id="btn-home" class="sve-rail-btn sve-rail-btn--home" title="Home — back to the route board (progress saved)" aria-label="Home — back to the main page">🏠 Home</button>
+        <button type="button" id="btn-wordpowers" class="sve-rail-btn" title="Word Powers — gates, Vanu, Conductor [V]">🚪 Word Powers</button>
+        <button type="button" id="btn-adhuri" class="sve-rail-btn" title="Adhuri Baat — carry a sentence for someone">💌 Adhuri Baat</button>
+        <button type="button" id="btn-diary" class="sve-rail-btn" title="Nana's diary — sentences carried, stamps, unfinished baatein">📔 Diary</button>
         <button type="button" id="btn-quests" class="sve-rail-btn sve-rail-btn--quests" title="Main Quests, Achievements & Live Mini-Map [M]">📓 Quests (0/6)</button>
         <button type="button" id="btn-khidki" class="sve-rail-btn sve-rail-btn--khidki" title="Khidki Mode — Musical Train Window">🪟 Khidki</button>
-        <button type="button" id="btn-akshara" class="sve-rail-btn sve-rail-btn--akshara" title="Sarvi Akshara-Mitra (क→A) [K]">✨ Sarvi</button>
+        <button type="button" id="btn-akshara" class="sve-rail-btn sve-rail-btn--akshara" title="Vanu Akshara-Mitra (क→A) [K]">✨ Vanu</button>
         <button type="button" id="btn-adda" class="sve-rail-btn sve-rail-btn--adda" title="Antakshari, Meme Dub, Sanskari & Music">🎪 Adda</button>
         <button type="button" id="btn-radio" class="sve-rail-btn sve-rail-btn--radio is-on" title="In-Train 6-Language FM Radio">📻 HI</button>
         <div class="sve-more-wrap">
           <button type="button" id="btn-more" class="sve-rail-btn" aria-haspopup="true" aria-expanded="false" title="More tools & settings">☰ Tools</button>
           <div id="more-tools-pop" class="sve-more-pop" role="menu">
             <span id="mode-pill" class="sve-mode-pill">Mock Rehearsal (₹0)</span>
+            <button type="button" id="btn-wordpowers-tools" class="sve-rail-btn">🚪 Word Powers</button>
             <button type="button" id="btn-logbook" class="sve-rail-btn sve-rail-btn--logbook">📓 Phrase Logbook</button>
             <button type="button" id="btn-rhyme" class="sve-rail-btn sve-rail-btn--rhyme">⚡ Rhyme Clash</button>
             <button type="button" id="btn-skills" class="sve-rail-btn sve-rail-btn--accent">Skills (0/8)</button>
@@ -1710,6 +1855,7 @@ function startGame(): void {
             <button type="button" id="btn-postcard" class="sve-rail-btn" title="Download souvenir PNG Journey Postcard">🖼️ Postcard</button>
             <button type="button" id="btn-debug" class="sve-rail-btn" title="Toggle hitboxes" aria-label="Toggle hitboxes">Box (Debug)</button>
             <button type="button" id="btn-key" class="sve-rail-btn" title="Bring Your Own Sarvam API Key">🔑 Sarvam API Key</button>
+            <button type="button" id="btn-home-tools" class="sve-rail-btn" title="Home — back to the route board (progress saved)">🏠 Home</button>
             <button type="button" id="btn-switch" class="sve-rail-btn" title="Switch Express" aria-label="Switch Express">⇄ Switch Express</button>
           </div>
         </div>
@@ -1747,6 +1893,11 @@ function startGame(): void {
   updateModePill();
   updateSkillsBtn();
   updateVoiceBtn();
+  // Glyph mirrors the persisted soundscape mute, not a fresh false:
+  // Soundscape's constructor restores sve_soundscape_muted_v1.
+  if (!sound) sound = new Soundscape();
+  soundOn = !sound.muted;
+  updateSoundBtn();
 
   // Direct spatial proximity voices + zero-shanti multilingual bogie chatter bed + 6-station FM Radio
   const syncRadioBtn = () => {
@@ -1818,8 +1969,10 @@ function startGame(): void {
   });
   void trainRadio.start();
   syncRadioBtn();
+  registerPanel('train-fm', () => { if (radioPanelOpen) { radioPanelOpen = false; renderRadioPanel(); } });
   document.getElementById('btn-radio')!.onclick = () => {
     radioPanelOpen = !radioPanelOpen;
+    if (radioPanelOpen) openPanelExclusive('train-fm'); // closes Tools etc.
     renderRadioPanel();
   };
 
@@ -1863,6 +2016,8 @@ function startGame(): void {
     saveState(state);
     showDeparture();
   };
+  document.getElementById('btn-home')!.onclick = onHomeButton;
+  document.getElementById('btn-home-tools')!.onclick = onHomeButton;
 
   document.getElementById('btn-zoom')!.onclick = (e) => {
     zoomMode = zoomMode === 'close' ? 'fit' : 'close';
@@ -1876,22 +2031,20 @@ function startGame(): void {
     (e.currentTarget as HTMLButtonElement).classList.toggle('is-on', debugOn);
   };
 
-  document.getElementById('btn-sound')!.onclick = (e) => {
+  document.getElementById('btn-sound')!.onclick = () => {
     if (!sound) sound = new Soundscape();
-    soundOn = !soundOn;
-    const btn = e.currentTarget as HTMLButtonElement;
+    // Persisted-on but not yet running (fresh load): first click starts
+    // the bed the glyph already promises, instead of toggling it off.
+    if (!(soundOn && !sound.isRunning)) soundOn = !soundOn;
     if (soundOn) {
       sound.setMuted(false);
       sound.start();
       sound.setCoach(state.coach);
-      btn.textContent = '🔊 Sound';
-      btn.classList.add('is-on');
     } else {
       sound.setMuted(true);
       sound.stop();
-      btn.textContent = '🔇 Sound';
-      btn.classList.remove('is-on');
     }
+    updateSoundBtn();
   };
 
   document.getElementById('btn-voice')!.onclick = () => {
@@ -1907,16 +2060,23 @@ function startGame(): void {
     } else {
       proximityVoices?.setEnabled(false);
       chatterBed?.setEnabled(false);
+      try { window.speechSynthesis?.cancel(); } catch { /* no synth */ }
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
     }
   };
 
   document.getElementById('btn-quests')!.onclick = () => openQuestNotebook('quests');
   const moreBtn = document.getElementById('btn-more')!;
   const morePop = document.getElementById('more-tools-pop')!;
+  registerPanel('tools', () => {
+    morePop.classList.remove('is-open');
+    moreBtn.setAttribute('aria-expanded', 'false');
+  });
   moreBtn.onclick = (ev) => {
     ev.stopPropagation();
     const open = morePop.classList.toggle('is-open');
     moreBtn.setAttribute('aria-expanded', String(open));
+    if (open) openPanelExclusive('tools'); // closes Train FM etc.
   };
   morePop.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', () => {
@@ -1943,7 +2103,13 @@ function startGame(): void {
   document.getElementById('btn-skills')!.onclick = () => openSkillsDrawer();
   document.getElementById('btn-journey')!.onclick = () => openJourneyHub();
   document.getElementById('btn-xray')!.onclick = () => toggleXRayMode();
-  document.getElementById('btn-flight')!.onclick = () => flightRecorder?.toggle();
+  document.getElementById('btn-flight')!.onclick = () => {
+    if (!flightRecorder) {
+      const sw = document.getElementById('stage-wrap');
+      if (sw) flightRecorder = mountFlightRecorder(sw);
+    }
+    flightRecorder?.toggle(true);
+  };
   document.getElementById('btn-drama')!.onclick = () => toggleCoachDrama();
   document.getElementById('btn-voicelab')!.onclick = () => openVoiceLab(activeNpc?.name ?? nearestNpcInfo?.name);
   document.getElementById('btn-chaiquiz')!.onclick = () => openChaiQuiz();
@@ -1958,7 +2124,7 @@ function startGame(): void {
     syncPauseState();
     const opener = route.phrases[0];
     renderTwinModal(document.getElementById('modal')!, {
-      liveMode,
+      liveMode: liveMode && !liveCapped,
       lang: route.lang,
       routeId: route.id,
       sampleText: opener?.native ?? route.hawkerCry.native,
@@ -2018,6 +2184,7 @@ function startGame(): void {
         }
         void warmAmbientVoices(norm, route.halt);
         updateCoachUi(zone);
+        bolCoachEnteredLazy(zone);
       } else if (zoneChanged) {
         sound?.vestibuleClank();
         updateCoachUi(zone);
@@ -2045,11 +2212,10 @@ function startGame(): void {
       sound?.vestibuleClank();
     },
     onNpcClick: (npc) => {
+      if (dialogueOpen || skillsOpen || modalOpen) return;
       handleNpcInteract(npc);
     },
-    onSarviClick: () => {
-      openAksharaLab();
-    },
+    onSarviClick: () => { void openWordPowers(); },
   });
   game.setRouteBiome(biomeKind, route.trainName, route.halt);
   game.setRouteLanguage(route.id);
@@ -2057,16 +2223,45 @@ function startGame(): void {
   game.setZoom(zoomMode);
   game.start();
 
-  const stageWrap = document.getElementById('stage-wrap');
-  if (stageWrap) {
-    flightRecorder = mountFlightRecorder(stageWrap);
-  }
+  // Flight recorder lazy-mounts behind Tools → Flight Log (no first-screen overload).
   // Suppress unused import guard if SRS helper isn't called directly in main.ts
   void addWordToSrs;
 
   updateCoachUi(activeCoachZone);
   updateLens(null);
   updateObjectiveUi();
+  window.setTimeout(() => toast('💌 Someone on this train is carrying an unsaid sentence. Tap Adhuri Baat to carry it.'), 1200);
+  const adhuriBtn = document.getElementById('btn-adhuri');
+  if (adhuriBtn) adhuriBtn.onclick = () => showRelay(0);
+  const diaryBtn = document.getElementById('btn-diary');
+  if (diaryBtn) diaryBtn.onclick = () => openDiaryOverlay(`${route.trainName} · ${route.language}`);
+  for (const id of ['btn-wordpowers', 'btn-wordpowers-tools']) {
+    const b = document.getElementById(id);
+    if (b) b.onclick = () => void openWordPowers();
+  }
+  const bolGen = ++bolMountGen;
+  void loadBol().then(
+    (bol) => {
+      if (bolGen !== bolMountGen) return; // re-boarded while loading; latest mount wins
+      bol.mountBol(document.getElementById('stage-wrap') ?? document.body, {
+        speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
+        toast, openTwin: () => document.getElementById('btn-twin')?.click(), openAkshara: () => openAksharaLab(),
+        route: { id: route.id, lang: route.lang, language: route.language, nativeName: route.nativeName, trainName: route.trainName, accent: route.accent, coach: normalizeCoach(activeCoachZone) },
+        isLive: () => document.getElementById('mode-pill')?.textContent?.includes('Live') ?? false,
+      });
+      for (const zone of bolCoachQueue.splice(0)) bol.bolCoachEntered(zone);
+    },
+    () => toast('Vanu could not load — check your connection and re-board to retry.'),
+  );
+}
+
+async function openWordPowers(): Promise<void> {
+  const bol = await loadBol();
+  bol.openBolPanel({
+    speak: (text, lang) => { void auditionVoiceLine({ text, lang: (lang as typeof route.lang | undefined) ?? route.lang, npc: 'Vanu', coach: normalizeCoach(activeCoachZone) }); },
+    toast, openTwin: () => document.getElementById('btn-twin')?.click(), openAkshara: () => openAksharaLab(),
+    route: { id: route.id, lang: route.lang, language: route.language, nativeName: route.nativeName, trainName: route.trainName, accent: route.accent, coach: normalizeCoach(activeCoachZone) },
+  });
 }
 
 function updateLens(npc: NearestNpcInfo | null): void {
@@ -2159,7 +2354,7 @@ function openJourneyHub(): void {
     route,
     state,
     progress: getJourneyProgress(),
-    liveMode,
+    liveMode: liveMode && !liveCapped,
     onTriggerHalt: (station) => {
       modalOpen = false;
       syncPauseState();
@@ -2275,7 +2470,8 @@ async function runNpcTurn(
       throw new Error(`HTTP ${res.status}`);
     }
 
-    const j = (await res.json()) as TurnResponse;
+    const j = (await res.json()) as TurnResponse & { capped?: boolean };
+    if (j.capped) { liveCapped = true; updateModePill(); }
     if (j.apna) {
       mergeServerApna(apnaState, j.apna);
       saveApnaState(route.id, apnaState);
@@ -2313,7 +2509,7 @@ async function runNpcTurn(
       evaluation: j.evaluation,
       detectedMix: j.detectedMix,
       modelUsed: j.modelUsed,
-      source: j.source,
+      source: j.capped ? 'capped' : j.source,
       speakerUsed: jExtra.speakerUsed,
       reviewWords: jExtra.reviewWords,
     });
@@ -2484,7 +2680,8 @@ function renderActiveDialogue(thinking = false): void {
     choices: choicesForNpc(npc),
     history: hist(npc.name),
     thinking,
-    liveMode,
+    liveMode: liveMode && !liveCapped,
+    liveCapped,
     recording: isRecording,
     micMessage,
     micIsError,
@@ -2591,7 +2788,8 @@ function openChatForHawker(): void {
     phrase: cry,
     choices: orderPhrases.slice(0, 4),
     history: hist('Chai Wallah'),
-    liveMode,
+    liveMode: liveMode && !liveCapped,
+    liveCapped,
     recording: isRecording,
     micMessage,
     micIsError,
@@ -2861,6 +3059,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (k === 'v' && !dialogueOpen && !skillsOpen && !modalOpen) {
+    void openWordPowers();
+    return;
+  }
+
   if (k === 'k' && !dialogueOpen && !skillsOpen && !modalOpen) {
     openAksharaLab();
     return;
@@ -2916,5 +3119,167 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-// Boot with the cinematic 4-scene opening story cutscene!
+let relayCleanup: (() => void) | null = null;
+function showRelay(index: number): void {
+  if (!route.id.includes('kannada')) {
+    // Judge path: relays are authored Kannada-deep; take them there in one tap.
+    toast('Adhuri Baat lives on the Kannada Kaveri route — boarding you there.');
+    boardRoute('kannada', state?.nativeTongue ?? 'en-IN');
+    window.setTimeout(() => showRelay(index), 600);
+    return;
+  }
+  relayCleanup?.();
+  modalOpen = true; syncPauseState();
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;inset:0;z-index:120;overflow:auto;background:#f6ecd9';
+  host.innerHTML = PANEL_LOADING_HTML;
+  document.body.appendChild(host);
+  // Until the chunk lands, cleanup = cancel: a newer showRelay (or any
+  // relayCleanup call) removes the placeholder and the late render is dropped.
+  let relayCancelled = false;
+  relayCleanup = () => { relayCancelled = true; host.remove(); };
+  void Promise.all([
+    import('./ui/relayPlayer'),
+    import('./content/relays'),
+    import('./game/relayEngine'),
+  ]).then(
+    ([{ renderRelayPlayer }, { KANNADA_RELAYS }, { saveAdhuri }]) => {
+      if (relayCancelled) return;
+      host.innerHTML = '';
+      const innerCleanup = renderRelayPlayer(host, {
+        relay: KANNADA_RELAYS[index],
+        hasNextRelay: index < KANNADA_RELAYS.length - 1,
+        onLedger: (entry, detail) => {
+          try {
+            const led = JSON.parse(localStorage.getItem('adhuri-relay-ledger') ?? '[]')
+              .filter((e: { id?: string }) => e.id !== entry.relayId);
+            led.push({
+              id: entry.relayId, fromName: detail.fromName, toName: detail.toName,
+              fromLanguage: 'Kannada', fromLang: 'kn-IN', toLanguage: 'Kannada', toLang: 'kn-IN',
+              intent: detail.intent, amitSentence: detail.carryUtterance,
+              amitSentenceRoman: entry.sentencePhonetic, gist: entry.diaryLine,
+              station: detail.station, whenLabel: 'today', landedAs: detail.landedAs,
+              direction: 'carried',
+            });
+            localStorage.setItem('adhuri-relay-ledger', JSON.stringify(led));
+          } catch { /* private mode */ }
+        },
+        onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
+        onAdhuri: (record) => { saveAdhuri(localStorage, record); },
+        onDone: (result) => {
+          relayCleanup = null;
+          modalOpen = false; syncPauseState();
+          host.remove();
+          if (result.action === 'next-relay' && index < KANNADA_RELAYS.length - 1) showRelay(index + 1);
+        },
+      });
+      relayCleanup = () => { innerCleanup(); host.remove(); };
+    },
+    () => {
+      if (relayCancelled) return;
+      relayCleanup = null;
+      modalOpen = false; syncPauseState();
+      host.remove();
+      toast('Adhuri Baat could not load — check your connection and tap again.');
+    },
+  );
+}
+
+// ── Homepage onboarding (Adhuri Baat cold open) ─────────────────────────
+// Aditya's verdict (27 Dec): the original intro film + homepage/landing
+// (moving train, route/train selection) are the FIRST screen again. The
+// ~6-page onboarding (Nani's voicemail → Ajji carry) lives ON/through the
+// homepage as an overlay: launched from the homepage, always skippable
+// (Skip button + Esc), and the route board stays mounted underneath —
+// skipping returns straight to choosing a train, nothing is blocked.
+let coldOpenCleanup: (() => void) | null = null;
+function boardRoute(routeId: string, nativeTongue: string): void {
+  route = routeById(routeId) ?? ROUTES[0];
+  const saved = loadState();
+  state = saved && saved.routeId === routeId ? saved : createState(routeId, nativeTongue);
+  state.nativeTongue = nativeTongue;
+  initApnaStateForRoute(route.id);
+  startGame();
+}
+function openDiaryOverlay(label: string): void {
+  const host = document.createElement('div');
+  host.innerHTML = PANEL_LOADING_HTML;
+  document.body.appendChild(host);
+  void import('./ui/diary').then(
+    ({ renderDiary, emptyDiaryData }) => {
+      const data = emptyDiaryData(label);
+      try {
+        const raw = localStorage.getItem('adhuri-diary-first-proof');
+        if (raw) { const e = JSON.parse(raw); data.firstProof = { id: e.phraseId, sentence: e.native, roman: e.phonetic, gist: e.gloss, language: e.language, lang: 'mr-IN' as never, withWhom: 'the chai wallah', headline: e.stamp }; }
+        const led = localStorage.getItem('adhuri-relay-ledger');
+        if (led) data.ledger = JSON.parse(led);
+      } catch { /* private mode */ }
+      // Real can-dos from completed relays (honest: only what was carried).
+      data.canDos = (Array.isArray(data.ledger) ? data.ledger : []).map((e: any, i: number) => ({
+        id: `cando-${e.id ?? i}`, statement: `Carry a sentence for ${e.fromName ?? 'a passenger'} in ${e.fromLanguage ?? 'Kannada'}`,
+        language: e.fromLanguage ?? 'Kannada', lang: e.fromLang ?? 'kn-IN',
+        sceneId: e.id ?? `relay-${i}`, sceneLabel: e.station ?? 'on the train',
+        phraseUsed: e.amitSentence ?? '', whenLabel: e.whenLabel === 'today' ? 'this journey' : (e.whenLabel ?? 'this journey'),
+      }));
+      host.innerHTML = '';
+      renderDiary(host, data, {
+        onClose: () => host.remove(),
+        onSpeak: (text, lang) => { void speakForNpc(text, 'Ajji', lang as ScriptLangCode); },
+      });
+    },
+    () => {
+      host.remove();
+      toast('Your diary could not load — check your connection and tap again.');
+    },
+  );
+}
+function showColdOpenOverlay(): void {
+  coldOpenCleanup?.();
+  const host = document.createElement('div');
+  host.id = 'cold-open-overlay';
+  host.style.cssText = 'position:fixed;inset:0;z-index:110;overflow:auto';
+  document.body.appendChild(host);
+  const close = (): void => { coldOpenCleanup?.(); coldOpenCleanup = null; host.remove(); };
+  coldOpenCleanup = renderColdOpen(host, {
+    route: routeById('marathi-deccan-queen')!,
+    serverKeyAvailable: () => serverKeyAvailable,
+    // Skip / Esc → back to the homepage exactly as it was (route select live).
+    onSkip: () => {
+      close();
+      document.getElementById('dep-voicemail-btn')?.focus({ preventScroll: true });
+    },
+    onOpenDiary: (entry) => {
+      if (entry) {
+        try { localStorage.setItem('adhuri-diary-first-proof', JSON.stringify(entry)); } catch { /* private mode */ }
+      }
+      openDiaryOverlay('Swarna Vana Express · first journey');
+    },
+    onDone: (r) => {
+      close();
+      if (r.diaryEntry) {
+        try { localStorage.setItem('adhuri-diary-first-proof', JSON.stringify(r.diaryEntry)); } catch { /* private mode */ }
+      }
+      const tongue = loadState()?.nativeTongue ?? 'en-IN';
+      boardRoute(r.language ?? 'marathi-deccan-queen', tongue);
+    },
+  });
+}
+
+// Boot with Aditya's original first screen: the cinematic intro film,
+// then the homepage/landing (moving train + route/train selection).
+// Onboarding is one tap from the homepage and skippable — never a wall.
+// Static import so Vite bundles the preload module (the old ignored
+// variable dynamic import 404'd in production and preload never ran).
+try {
+  startPreload();
+  // Predictive: after homepage settles, idle-warm near tier (sprites,
+  // paintings, Vanu expressions) at concurrency 2 / low priority so
+  // boarding feels instant — never competes with first paint.
+  const warm = () => { const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection; if (c?.saveData || c?.effectiveType === '2g' || c?.effectiveType === 'slow-2g') return; void prefetchTier('near'); };
+  if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 6000 });
+  else setTimeout(warm, 4000);
+} catch { /* preload is an optimisation, never a gate */ }
+// Base history entry = homepage (intro overlays it; Skip lands here).
+// Boarding pushes a train entry on top, so Back returns home.
+try { if (!isSveHistoryState(history.state)) history.replaceState({ sveView: 'home' }, ''); } catch { /* sandboxed */ }
 showOpeningStory();

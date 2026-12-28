@@ -10,7 +10,7 @@
  *   4. renderChaiRushGame  — Chai Rush Order & Haggle Tray (Chai Wallah, Aisle)
  *
  * Every game mounts a consistent header tab bar:
- *   🎮 Play Game | 💬 Live Sarvam Chat | ✕ Close
+ *   🎮 Play Game | 💬 Chat | ✕ Close
  */
 
 import type { Phrase, RoutePack, SpeechAct } from '../../shared/contracts';
@@ -72,6 +72,8 @@ export interface CardDuelGameOpts extends MiniGameBaseOpts {
 }
 
 export interface TteCheckGameOpts extends MiniGameBaseOpts {
+  /** Coach the TTE checkpoint runs in (clipboard header). Default PC. */
+  coach?: string;
   onComplete: (result: TteCheckResult) => void;
 }
 
@@ -986,7 +988,7 @@ function mountShell(
   header.innerHTML = `
     <div class="svem-tabs" role="tablist">
       <button type="button" class="svem-tab svem-tab--active" role="tab" aria-selected="true">🎮 Play Game</button>
-      <button type="button" class="svem-tab" role="tab" aria-selected="false" data-action="chat">💬 Live Sarvam Chat</button>
+      <button type="button" class="svem-tab" role="tab" aria-selected="false" data-action="chat">💬 Chat</button>
     </div>
     <div class="svem-header-right">
       <span class="svem-route-tag">${esc(opts.route.language)} · ${esc(gameLabel)}</span>
@@ -1296,7 +1298,7 @@ export function renderTteCheckGame(container: HTMLElement, opts: TteCheckGameOpt
       <div class="svem-clipboard ${shakeBoard ? 'svem-clipboard--shake' : ''}">
         <div class="svem-clip-metal">INSPECTION CLIPBOARD</div>
         <div class="svem-clip-meta">
-          <span>COACH: S2 · TRAIN ${esc(data.trainNo)} · BERTH 15</span>
+          <span>COACH: ${esc(opts.coach ?? 'PC')} · TRAIN ${esc(data.trainNo)} · BERTH 15</span>
           <span>${esc(data.from)} → ${esc(data.to)}</span>
         </div>
 
@@ -1622,8 +1624,8 @@ export function renderTiffinGame(container: HTMLElement, opts: TiffinGameOpts): 
 // ---------------------------------------------------------------------------
 
 export function renderChaiRushGame(container: HTMLElement, opts: ChaiRushGameOpts): () => void {
-  const { body, cleanup } = mountShell(container, opts, 'Chai Rush Haggle');
   const data = buildChaiRush(opts.route);
+  const { body, cleanup } = mountShell(container, opts, data.title);
   const npcName = opts.npcName || data.npcName;
 
   let cups: 1 | 2 | 3 = 2;

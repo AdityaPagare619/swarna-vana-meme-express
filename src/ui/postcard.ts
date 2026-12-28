@@ -1,6 +1,10 @@
 // Swarna Vana Express — Downloadable Vintage Journey Postcard PNG Generator
 // Pure HTML Canvas: train stamps, up to 5 clipped Indic words, Sarvam 8-API seal.
 
+// Lane 4: Achievements + Mini-Map notebook styling (CSS-only over
+// questNotebook.ts markup). Imported here because postcard.ts is loaded
+// by main.ts after theme.css, so these rules win equal-specificity ties.
+import './styles/notebook-extras.css';
 import type { PlayerState, RoutePack } from '../../shared/contracts';
 import type { ApnaState } from '../state/apnaState';
 

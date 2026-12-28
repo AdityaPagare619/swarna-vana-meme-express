@@ -16,6 +16,9 @@
 //
 // `questStage` on PlayerState is a bitmask of completed sub-steps
 // (see QUEST_FLAGS); `stamps` is the human-facing [stamp1, stamp2, stamp3].
+// Stamps punch strictly in order, one honest step per action: an action may
+// earn only its own quest's stamp, and stamp N never lands before 1..N-1
+// (see awardStamps). Banked flags alone never punch a stamp.
 
 import type { CoachId, PlayerState, WordClip } from '../../shared/contracts';
 
@@ -188,14 +191,80 @@ export function currentQuest(state: PlayerState): Quest | null {
   return QUESTS.find((q) => !state.stamps[q.stamp]) ?? null;
 }
 
+/**
+ * Stamp titles in stamp order — the ONLY copy. Ticket, HUD pill, notebook
+ * and toasts must all render these (via currentObjective below), never a
+ * locally re-typed label, or the surfaces drift apart (playtest defect:
+ * HUD objective vs ticket stamp disagreed).
+ */
+export const STAMP_TITLES: readonly string[] = QUESTS.map((q) => q.title);
+
+export interface CurrentObjective {
+  complete: boolean;
+  /** Index into PlayerState.stamps, or null when complete. */
+  stampIndex: number | null;
+  stampTitle: string | null;
+  /** QUESTS step id ('order' | 'negotiate' | 'dilemma' | 'tte'), or null. */
+  stepId: string | null;
+  stepLabel: string;
+  coaches: CoachId[];
+  hint: string;
+  stampsDone: number;
+  stampsTotal: number;
+  /** Canonical one-line label every surface renders verbatim. */
+  label: string;
+}
+
+/**
+ * SINGLE SOURCE OF TRUTH for "what do I do next".
+ *
+ * Derived ONLY from state.stamps + state.questStage — the same state the
+ * ticket stamps render from — so HUD pill, ticket, Sarvi hint, notebook
+ * and questText can never disagree. Mini-game completion sets (e.g. a
+ * localStorage objective list) are NOT an input: a stamp earned by plain
+ * dialogue advances the objective exactly like one earned by mini-game.
+ */
+export function currentObjective(state: PlayerState): CurrentObjective {
+  const stampsDone = stampsEarned(state);
+  const base = { stampsDone, stampsTotal: STAMP_COUNT };
+  if (isJourneyComplete(state)) {
+    return {
+      ...base, complete: true, stampIndex: null, stampTitle: null,
+      stepId: null, stepLabel: 'Journey complete', coaches: [],
+      hint: 'Three stamps, one golden ticket. The train is yours now.',
+      label: `All ${STAMP_COUNT} stamps complete — keep riding ∞`,
+    };
+  }
+  const quest = currentQuest(state)!;
+  const f = state.questStage;
+  // First unfinished step of the first unearned stamp. Stamp 3 is anyStep:
+  // its first step stands for both paths until either lands the stamp.
+  const stepDone: Record<string, boolean> = {
+    order: Boolean(f & QUEST_FLAGS.ordered),
+    negotiate: Boolean(f & QUEST_FLAGS.negotiated),
+    dilemma: Boolean(f & QUEST_FLAGS.dilemma),
+    tte: Boolean(f & QUEST_FLAGS.tteOrHalt),
+    'halt-buy': Boolean(f & QUEST_FLAGS.tteOrHalt),
+  };
+  const step = quest.steps.find((s) => !stepDone[s.id]) ?? quest.steps[0];
+  const hint =
+    step.id === 'order'
+      ? 'Wander to S2 Sleeper or the Pantry Car and order something from a hawker.'
+      : step.id === 'negotiate'
+        ? 'Now bargain a little — a smile and a number go a long way in S2 or PC.'
+        : step.id === 'dilemma'
+          ? 'Settle into B2 and listen to the family coach; someone there needs your words.'
+          : 'Keep your ticket ready for the TTE — or save your dash for the platform halt specialty.';
+  return {
+    ...base, complete: false, stampIndex: quest.stamp, stampTitle: quest.title,
+    stepId: step.id, stepLabel: step.label, coaches: step.coaches, hint,
+    label: `Stamp ${quest.stamp + 1}/${STAMP_COUNT} · ${quest.title} — ${step.label}`,
+  };
+}
+
 /** One warm line pointing at the next thing to try. Never scolding. */
 export function nextHint(state: PlayerState): string {
-  const f = state.questStage;
-  if (isJourneyComplete(state)) return 'Three stamps, one golden ticket. The train is yours now.';
-  if (!(f & QUEST_FLAGS.ordered)) return 'Wander to S2 Sleeper or the Pantry Car and order something from a hawker.';
-  if (!(f & QUEST_FLAGS.negotiated)) return 'Now bargain a little — a smile and a number go a long way in S2 or PC.';
-  if (!(f & QUEST_FLAGS.dilemma)) return 'Settle into B2 and listen to the family coach; someone there needs your words.';
-  return 'Keep your ticket ready for the TTE — or save your dash for the platform halt specialty.';
+  return currentObjective(state).hint;
 }
 
 // ---------------------------------------------------------------------------
@@ -262,24 +331,53 @@ function tryMaster(state: PlayerState, word: string | WordClip, events: string[]
     return false;
   }
   entry.mastered = true;
-  events.push(`[mastered] ${key} (${entry.phonetic}) — ${entry.gloss}. Mastered: brass-gold forever.`);
+  events.push(`[mastered] ${key} (${entry.phonetic}) — ${entry.gloss}. Brass-gold: carried, not kept — bring it back on another day to keep it.`);
   return true;
 }
 
-/** Award any stamps whose steps are now complete. */
-function awardStamps(state: PlayerState, events: string[]): void {
+/** Which stamp (if any) an action type belongs to. Non-quest actions: none. */
+const ACTION_STAMP: Partial<Record<GameAction['type'], number>> = {
+  order: 0,
+  negotiate: 0,
+  dilemma: 1,
+  tte: 2,
+  'halt-buy': 2,
+};
+
+/**
+ * Award at most ONE stamp: the stamp of the quest this action belongs to,
+ * and only once every earlier stamp is already punched.
+ *
+ * Stamps advance one honest step at a time. questStage flags may be banked
+ * out of order (a dilemma resolved or a TTE passed before the chai haggle,
+ * or flags restored from a save without their stamps), but banked flags
+ * never cascade: completing the haggle punches Stamp 1 only, re-haggling
+ * after Stamp 1 punches nothing, and Stamp N waits until its own quest
+ * action is honestly replayed after stamps 1..N-1 are on the ticket.
+ * (Playtest defect: objective jumped 1/3 -> 3/3 after one chai haggle,
+ * skipping Stamp 2/3, because every completed flag was awarded at once.)
+ */
+function awardStamps(state: PlayerState, events: string[], actionType: GameAction['type']): void {
+  const i = ACTION_STAMP[actionType];
+  if (i === undefined || state.stamps[i]) return;
   const f = state.questStage;
-  const earned: boolean[] = [
+  const stepsDone: boolean[] = [
     Boolean(f & QUEST_FLAGS.ordered) && Boolean(f & QUEST_FLAGS.negotiated),
     Boolean(f & QUEST_FLAGS.dilemma),
     Boolean(f & QUEST_FLAGS.tteOrHalt),
   ];
-  earned.forEach((done, i) => {
-    if (done && !state.stamps[i]) {
-      state.stamps[i] = true;
-      events.push(`[stamp] THUD. Stamp ${i + 1} of ${STAMP_COUNT}: ${QUESTS[i].title} — pressed onto your ticket.`);
-    }
-  });
+  if (!stepsDone[i]) return;
+  const earlierMissing = state.stamps.slice(0, i).findIndex((s) => !s);
+  if (earlierMissing !== -1) {
+    events.push(
+      `[hint] ${QUESTS[i].title} is in the bag — Stamp ${i + 1} will be punched ` +
+        `once Stamp ${earlierMissing + 1} (${QUESTS[earlierMissing].title}) is on your ticket. ` +
+        `Come back and show them again then.`,
+    );
+    return;
+  }
+  state.stamps[i] = true;
+  events.push(`[stamp] THUD. Stamp ${i + 1} of ${STAMP_COUNT}: ${QUESTS[i].title} — pressed onto your ticket.`);
 }
 
 function coachOk(attempt: Attempt, state: PlayerState, allowed: CoachId[]): boolean {
@@ -480,7 +578,7 @@ export function applyAction(input: PlayerState, action: GameAction): ActionResul
     }
   }
 
-  awardStamps(state, events);
+  awardStamps(state, events, action.type);
   if (stampsBefore < STAMP_COUNT && stampsEarned(state) >= STAMP_COUNT) {
     events.push('[complete] All three stamps! Your ticket is brass-gold end to end. Swarna Vana Express, conquered kindly.');
   }

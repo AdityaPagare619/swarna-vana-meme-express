@@ -22,6 +22,8 @@
  * ("2AC", "3AC", "SLEEPER", "PANTRY", …). Unknown coaches fall back to B2.
  */
 
+import { bgmGate } from './bgmGate';
+
 // ---------------------------------------------------------------------------
 // Coach profiles: register/difficulty is audible. A1 is hushed and sealed,
 // Sleeper is all fan and rattle, Pantry adds steam, Platform is open air.
@@ -61,6 +63,8 @@ const COACH_ALIASES: Record<string, string> = {
   HALT: "PLATFORM",
   STATION: "PLATFORM",
 };
+
+const SOUNDSCAPE_MUTED_KEY = 'sve_soundscape_muted_v1';
 
 const clamp = (v: number, lo: number, hi: number): number =>
   Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
@@ -128,9 +132,36 @@ export class Soundscape {
   } | null = null;
 
   private paDuckTimer: ReturnType<typeof setTimeout> | null = null;
+  private paDucking = false;
 
   constructor() {
-    // Deliberately empty: no AudioContext until start() (user gesture).
+    // No AudioContext until start() (user gesture) — but restore the
+    // persisted mute now so start() can never blast a muted soundscape.
+    try {
+      this._muted = localStorage.getItem(SOUNDSCAPE_MUTED_KEY) === '1';
+    } catch { /* storage unavailable: default unmuted */ }
+    // ONE master gate: master mute silences this layer too, and a Khidki
+    // suspend hold stops the ambient bed (fan/chuk/wind/gossip) while the
+    // window is open; releasing restores the exact prior duck/mute state
+    // because those flags are never overwritten here.
+    bgmGate.subscribe(() => this.applyGains(0.12));
+  }
+
+  /** Effective gains from own mute + master mute + suspend + duck. */
+  private applyGains(tc = 0.03): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const gate = bgmGate.state;
+    if (this.master) {
+      const target = this._muted || gate.masterMuted ? 0 : 0.9;
+      this.master.gain.cancelScheduledValues(t);
+      this.master.gain.setTargetAtTime(target, t, tc);
+    }
+    if (this.ambientBus) {
+      const target = gate.suspended ? 0 : this.paDucking ? 0.18 : this.ducked ? 0.35 : 1;
+      this.ambientBus.gain.cancelScheduledValues(t);
+      this.ambientBus.gain.setTargetAtTime(target, t, tc);
+    }
   }
 
   // ------------------------------------------------------------- lifecycle
@@ -158,11 +189,11 @@ export class Soundscape {
       comp.connect(this.ctx.destination);
 
       this.master = this.ctx.createGain();
-      this.master.gain.value = this._muted ? 0 : 0.9;
+      this.master.gain.value = this._muted || bgmGate.isMasterMuted ? 0 : 0.9;
       this.master.connect(comp);
 
       this.ambientBus = this.ctx.createGain();
-      this.ambientBus.gain.value = this.ducked ? 0.35 : 1;
+      this.ambientBus.gain.value = bgmGate.state.suspended ? 0 : this.ducked ? 0.35 : 1;
       this.ambientBus.connect(this.master);
 
       this.sfxBus = this.ctx.createGain();
@@ -258,11 +289,10 @@ export class Soundscape {
 
   setMuted(m: boolean): void {
     this._muted = m;
-    if (this.ctx && this.master) {
-      const t = this.ctx.currentTime;
-      this.master.gain.cancelScheduledValues(t);
-      this.master.gain.setTargetAtTime(m ? 0 : 0.9, t, 0.03);
-    }
+    try {
+      localStorage.setItem(SOUNDSCAPE_MUTED_KEY, m ? '1' : '0');
+    } catch { /* persistence best-effort */ }
+    this.applyGains(0.03);
   }
 
   /** Flip mute; returns the new muted state. */
@@ -692,10 +722,12 @@ export class Soundscape {
 
     // Auto-duck, respecting a manual duck already in force.
     if (this.ambientBus) {
-      this.ambientBus.gain.setTargetAtTime(0.18, t, 0.1);
+      this.paDucking = true;
+      this.applyGains(0.1);
       if (this.paDuckTimer !== null) clearTimeout(this.paDuckTimer);
       this.paDuckTimer = setTimeout(() => {
         this.paDuckTimer = null;
+        this.paDucking = false;
         this.applyDuck(0.3);
       }, 2700);
     }
@@ -1353,12 +1385,7 @@ export class Soundscape {
   }
 
   private applyDuck(timeConstant: number): void {
-    if (!this.ctx || !this.ambientBus) return;
-    this.ambientBus.gain.setTargetAtTime(
-      this.ducked ? 0.35 : 1,
-      this.ctx.currentTime,
-      timeConstant,
-    );
+    this.applyGains(timeConstant);
   }
 
   private applyCoach(fadeSeconds: number): void {

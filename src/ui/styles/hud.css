@@ -1,0 +1,581 @@
+/* Swarna Vana Express — HUD + Tools (Lane 9).
+   Navy coach livery · brass plates/frames · cream ticket paper.
+   HUD markup lives in main.ts; this sheet only targets its existing
+   classes/ids. Imported by src/ui/sarvamHud.ts (after theme.css in the
+   bundle), and written at higher specificity than the runtime-injected
+   lens/panel sheets so the HUD frame wins without touching them. */
+
+:root {
+  --hud-navy: #12253c;
+  --hud-navy-2: #1d3a5c;
+  --hud-navy-3: #2c4d70;
+  --hud-brass: #c9973f;
+  --hud-brass-bright: #e9bd63;
+  --hud-brass-pale: #f7dc9a;
+  --hud-brass-deep: #7d5514;
+  --hud-cream: #f8eed6;
+  --hud-paper: #fdf8ec;
+  --hud-ink: #22303f;
+  --hud-vermilion: #c93e16;
+  --hud-leaf: #2e6b34;
+  --hud-amber: #b97a10;
+  --hud-frame: 0 0 0 1px rgb(18 37 60 / 0.55), inset 0 0 0 1px rgb(247 220 154 / 0.5);
+}
+
+/* ================= Top bar: navy band, brass double rule ================= */
+#toprail {
+  height: auto;
+  min-height: 54px;
+  flex-wrap: wrap;
+  row-gap: 5px;
+  padding: 6px 12px 7px;
+  background:
+    linear-gradient(180deg, rgb(247 220 154 / 0.14), transparent 42%),
+    linear-gradient(180deg, var(--hud-navy-2), var(--hud-navy) 78%);
+  border-bottom: 3px solid var(--hud-brass);
+  box-shadow:
+    inset 0 -1px 0 var(--hud-brass-pale),
+    inset 0 1px 0 rgb(247 220 154 / 0.35),
+    0 6px 18px -8px rgb(10 20 32 / 0.65);
+}
+#toprail .sve-brand-group { flex: 0 1 auto; min-width: 0; }
+#toprail .sve-brand {
+  color: var(--hud-brass-pale);
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.45);
+}
+#toprail .sve-coach-pill {
+  background: linear-gradient(180deg, #f2cf7c, var(--hud-brass));
+  border: 1px solid #6f4609;
+  color: var(--hud-navy);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: inset 0 1px 0 rgb(255 250 230 / 0.8), 0 1.5px 0 rgb(0 0 0 / 0.4);
+}
+
+/* ---- Coach tabs as riveted coach plates ---- */
+#toprail .sve-minimap {
+  background: rgb(8 17 29 / 0.55);
+  border: 1.5px solid var(--hud-brass);
+  border-radius: 9px;
+  padding: 3px 4px 4px;
+  box-shadow: var(--hud-frame);
+}
+#toprail .sve-minimap-btns { gap: 3px; }
+#toprail .sve-mini-btn {
+  position: relative;
+  min-width: 34px;
+  min-height: 26px;
+  padding: 3px 7px;
+  border: 1px solid rgb(201 151 63 / 0.65);
+  border-radius: 5px;
+  background:
+    radial-gradient(circle 1.6px at 4px 4px, rgb(247 220 154 / 0.85) 98%, transparent),
+    radial-gradient(circle 1.6px at calc(100% - 4px) 4px, rgb(247 220 154 / 0.85) 98%, transparent),
+    radial-gradient(circle 1.6px at 4px calc(100% - 4px), rgb(247 220 154 / 0.85) 98%, transparent),
+    radial-gradient(circle 1.6px at calc(100% - 4px) calc(100% - 4px), rgb(247 220 154 / 0.85) 98%, transparent),
+    linear-gradient(180deg, var(--hud-navy-3), var(--hud-navy));
+  color: #e8ddc2;
+  letter-spacing: 0.05em;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1.5px 0 rgb(0 0 0 / 0.45);
+}
+#toprail .sve-mini-btn:hover { color: #fff; border-color: var(--hud-brass-pale); }
+#toprail .sve-mini-btn.is-active {
+  background:
+    radial-gradient(circle 1.6px at 4px 4px, rgb(111 70 9 / 0.9) 98%, transparent),
+    radial-gradient(circle 1.6px at calc(100% - 4px) 4px, rgb(111 70 9 / 0.9) 98%, transparent),
+    radial-gradient(circle 1.6px at 4px calc(100% - 4px), rgb(111 70 9 / 0.9) 98%, transparent),
+    radial-gradient(circle 1.6px at calc(100% - 4px) calc(100% - 4px), rgb(111 70 9 / 0.9) 98%, transparent),
+    linear-gradient(180deg, #f6d57a, #d9a441);
+  border-color: #6f4609;
+  color: var(--hud-navy);
+  box-shadow: inset 0 0 0 1px rgb(255 250 230 / 0.65), 0 1.5px 0 rgb(0 0 0 / 0.45);
+}
+#toprail .sve-minimap-track { background: rgb(247 220 154 / 0.22); }
+
+/* ---- Rail buttons: navy plates; Word Powers stays the loud one ---- */
+#toprail .sve-topbtns {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: none;
+  padding: 2px 1px;
+}
+#toprail .sve-topbtns::-webkit-scrollbar { display: none; }
+#toprail .sve-rail-btn {
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid rgb(201 151 63 / 0.6);
+  border-radius: 7px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03)), var(--hud-navy-2);
+  color: #f3e7cf;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 1.5px 0 rgb(0 0 0 / 0.4);
+}
+#toprail .sve-rail-btn:hover { border-color: var(--hud-brass-pale); color: #fff; }
+#toprail .sve-rail-btn:active { transform: translateY(1px); box-shadow: none; }
+#toprail #btn-wordpowers,
+#toprail .sve-more-pop #btn-wordpowers-tools {
+  background: linear-gradient(180deg, #e4572a, var(--hud-vermilion) 60%, #a52f0e);
+  border: 1.5px solid var(--hud-brass-pale);
+  color: #fff8eb;
+  font-size: 0.74rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  padding: 5px 13px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    0 0 0 1px rgb(111 70 9 / 0.8),
+    0 3px 0 #5b1806,
+    0 6px 16px -6px rgb(201 62 22 / 0.8);
+}
+#toprail #btn-wordpowers:hover { filter: brightness(1.08); }
+#toprail #btn-more { border-color: var(--hud-brass); font-weight: 900; }
+#toprail :focus-visible,
+#toast:focus-visible,
+.sve-more-pop :focus-visible { outline: 3px solid var(--hud-brass-bright); outline-offset: 2px; }
+
+/* ================= Tools menu: brass-framed cream panel, icon rows ================= */
+#toprail .sve-more-pop {
+  top: 60px;
+  right: 10px;
+  width: min(304px, calc(100vw - 16px));
+  max-height: calc(100dvh - 76px);
+  gap: 4px;
+  padding: 10px;
+  border: 2px solid var(--hud-brass);
+  border-radius: 13px;
+  background:
+    linear-gradient(180deg, var(--hud-navy) 0 30px, transparent 30px),
+    linear-gradient(180deg, var(--hud-paper), var(--hud-cream));
+  box-shadow:
+    inset 0 0 0 1px rgb(247 220 154 / 0.75),
+    inset 0 0 0 4px rgb(201 151 63 / 0.16),
+    0 22px 48px rgb(8 16 26 / 0.55);
+}
+#toprail .sve-more-pop::before {
+  content: "✦  TOOLS  ✦";
+  display: block;
+  margin: -4px -2px 5px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgb(201 151 63 / 0.7);
+  color: var(--hud-brass-pale);
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  text-align: center;
+}
+#toprail .sve-more-pop .sve-rail-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid #d8c49a;
+  border-left: 3px solid var(--hud-brass);
+  border-radius: 8px;
+  background: rgb(255 250 240 / 0.85);
+  color: var(--hud-ink);
+  font-size: 0.78rem;
+  box-shadow: none;
+}
+#toprail .sve-more-pop .sve-rail-btn:hover {
+  background: #fbf0cd;
+  border-color: var(--hud-brass);
+  border-left-color: var(--hud-vermilion);
+  transform: translateX(2px);
+}
+#toprail .sve-more-pop .sve-rail-btn.is-on {
+  background: var(--hud-navy);
+  border-color: var(--hud-navy);
+  border-left-color: var(--hud-brass-bright);
+  color: var(--hud-brass-pale);
+}
+/* Status inside Tools reads like a punched ticket stub. */
+#toprail .sve-more-pop .sve-mode-pill {
+  padding: 7px 10px;
+  border: 1.5px dashed var(--hud-brass-deep);
+  border-radius: 8px;
+  background: #f3e5c3;
+  color: #4d3609;
+  font-size: 0.72rem;
+  text-align: center;
+  white-space: normal;
+}
+#toprail .sve-more-pop .sve-mode-pill.is-live {
+  border-style: solid;
+  border-color: var(--hud-leaf);
+  background: #dff0dc;
+  color: #1b4332;
+}
+
+/* ================= Objective: cream ticket, never truncated ================= */
+#stage-wrap .sve-objective-pill {
+  top: 8px;
+  max-width: min(660px, calc(100vw - 20px));
+  min-height: 34px;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border: 2px solid var(--hud-brass);
+  border-radius: 10px;
+  background:
+    linear-gradient(90deg, transparent 0 30px, rgb(125 85 20 / 0.45) 30px 31px, transparent 31px),
+    linear-gradient(180deg, var(--hud-paper), var(--hud-cream));
+  color: var(--hud-ink);
+  font-size: 0.78rem;
+  white-space: normal;
+  box-shadow:
+    inset 0 0 0 1px rgb(247 220 154 / 0.8),
+    0 10px 24px -10px rgb(10 20 32 / 0.55);
+}
+#stage-wrap .sve-objective-pill::before,
+#stage-wrap .sve-objective-pill::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #1b2833; /* stage colour: reads as a punched notch */
+  border: 2px solid var(--hud-brass);
+  transform: translateY(-50%);
+}
+#stage-wrap .sve-objective-pill::before { left: -9px; }
+#stage-wrap .sve-objective-pill::after { right: -9px; }
+#stage-wrap .sve-objective-text {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+#stage-wrap .sve-objective-text strong { color: #a52f0e; }
+#stage-wrap .sve-objective-pip {
+  width: 8px; height: 8px;
+  background: #fffaf0;
+  border: 1.5px solid var(--hud-brass-deep);
+}
+#stage-wrap .sve-objective-pip.is-done { background: var(--hud-vermilion); border-color: #7c2408; }
+#stage-wrap .sve-objective-dot { background: var(--hud-vermilion); }
+#stage-wrap .sve-objective-go {
+  border: 1.5px solid #6f4609;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #f6d57a, #d9a441);
+  color: var(--hud-navy);
+  padding: 4px 11px;
+  box-shadow: 0 2px 0 #6f4609;
+}
+#stage-wrap .sve-objective-pill.is-complete {
+  background: linear-gradient(180deg, #eef6e4, #e2e8cf);
+  border-color: var(--hud-leaf);
+  color: #1b4332;
+}
+
+/* ================= Live status pill: state is unmistakable ================= */
+#sve-live-status {
+  position: fixed;
+  left: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(94vw, 540px);
+  padding: 6px 8px 6px 12px;
+  border: 1.5px solid var(--hud-brass);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--hud-navy-2), var(--hud-navy));
+  color: #fce8a8;
+  font: 700 0.72rem/1.25 system-ui, sans-serif;
+  box-shadow: var(--hud-frame), 0 8px 22px rgb(0 0 0 / 0.42);
+}
+/* In-game the lens owns the bottom strip: sit above it, never on it. */
+body:has(#toprail) #sve-live-status { bottom: calc(116px + env(safe-area-inset-bottom, 0px)); }
+#sve-live-status .sve-status-dot {
+  width: 9px; height: 9px; flex: 0 0 9px;
+  border-radius: 50%;
+  background: #c2b290;
+}
+#sve-live-status .sve-status-label { overflow-wrap: anywhere; }
+#sve-live-status[data-kind="live-host"] .sve-status-dot,
+#sve-live-status[data-kind="live-byok"] .sve-status-dot,
+#sve-live-status[data-kind="live"] .sve-status-dot {
+  background: #38e08a;
+  box-shadow: 0 0 0 3px rgb(56 224 138 / 0.28);
+}
+#sve-live-status[data-kind="live-host"],
+#sve-live-status[data-kind="live-byok"],
+#sve-live-status[data-kind="live"] { border-color: #38e08a; }
+#sve-live-status[data-kind="capped"],
+#sve-live-status[data-kind="live-error"],
+#sve-live-status[data-kind="key-mock"] { border-color: #f5a623; color: #ffe1a8; }
+#sve-live-status[data-kind="capped"] .sve-status-dot,
+#sve-live-status[data-kind="live-error"] .sve-status-dot,
+#sve-live-status[data-kind="key-mock"] .sve-status-dot { background: #f5a623; box-shadow: 0 0 0 3px rgb(245 166 35 / 0.25); }
+#sve-live-status[data-kind="scripted"],
+#sve-live-status[data-kind="checking"] { border-style: dashed; color: #e8ddc2; }
+#sve-live-status[data-kind="offline"] { border-color: #f87171; color: #fecaca; }
+#sve-live-status[data-kind="offline"] .sve-status-dot { background: #f87171; }
+#sve-live-status .sve-status-key {
+  appearance: none;
+  flex: 0 0 auto;
+  border: 1.5px solid var(--hud-brass-bright);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #e4572a, var(--hud-vermilion));
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.72rem;
+  padding: 4px 11px;
+  cursor: pointer;
+}
+#sve-live-status .sve-status-key--icon {
+  border-width: 1px;
+  background: transparent;
+  color: #fce8a8;
+  padding: 3px 8px;
+}
+
+/* ================= Bottom phrase lens: cream card, brass frame ================= */
+#bottom-strip { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+#lensbar .sve-lens.sve-lens--compact {
+  max-height: none;
+  min-height: 62px;
+  padding: 9px 14px;
+  border: 2px solid var(--hud-brass);
+  border-radius: 13px;
+  background:
+    linear-gradient(90deg, transparent 0 26px, rgb(125 85 20 / 0.35) 26px 27px, transparent 27px),
+    linear-gradient(160deg, var(--hud-paper), var(--hud-cream));
+  box-shadow:
+    inset 0 0 0 1px rgb(247 220 154 / 0.85),
+    inset 0 0 0 4px rgb(201 151 63 / 0.14),
+    0 12px 28px -10px rgb(15 28 42 / 0.45);
+}
+#lensbar .sve-lens-speaker { color: #a52f0e; }
+#lensbar .sve-lens-native { white-space: normal; overflow: visible; text-overflow: clip; }
+#lensbar .sve-lens-phonetic { white-space: normal; overflow: visible; text-overflow: clip; }
+#lensbar .sve-fog {
+  border: 1.5px dashed var(--hud-brass-deep);
+  border-radius: 9px;
+  background: linear-gradient(120deg, #f3e9d2, #fdf8ec 55%, #eee0c2);
+}
+#lensbar .sve-fog[data-wiped="true"] { border-style: solid; border-color: var(--hud-brass); background: #fffaf0; }
+#lensbar .sve-lens-actions { flex-wrap: wrap; justify-content: flex-end; }
+#lensbar .sve-lens-actions .sve-btn { border-radius: 8px; min-height: 34px; }
+#lensbar .sve-btn-talk-cta {
+  background: linear-gradient(180deg, var(--hud-navy-2), var(--hud-navy));
+  border: 1.5px solid var(--hud-brass);
+  color: var(--hud-brass-pale);
+  box-shadow: 0 2px 0 rgb(10 20 32 / 0.5);
+}
+#bottom-strip .sve-wasd-card {
+  border: 1.5px solid var(--hud-brass);
+  background: linear-gradient(180deg, var(--hud-navy-2), var(--hud-navy));
+  box-shadow: var(--hud-frame), 0 8px 20px rgb(0 0 0 / 0.3);
+}
+
+/* ================= Toasts + halt + flight + tour ================= */
+#toast {
+  top: 104px;
+  max-width: min(580px, calc(100vw - 24px));
+  padding: 9px 18px 9px 22px;
+  border: 2px solid var(--hud-brass);
+  border-radius: 10px;
+  background:
+    linear-gradient(90deg, transparent 0 12px, rgb(125 85 20 / 0.45) 12px 13px, transparent 13px),
+    linear-gradient(180deg, var(--hud-paper), var(--hud-cream));
+  color: var(--hud-ink);
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 0 0 1px rgb(247 220 154 / 0.85), 0 14px 30px -10px rgb(10 20 32 / 0.55);
+}
+/* Dialogue drawer open: its header (Voice/Chat tabs) sits at the top of
+   the bottom sheet, exactly where the toast (top:104px, z 99 > drawer 97)
+   used to land. Dock the toast just below the drawer header instead:
+   drawer top = 100dvh - 14px - min(80dvh, 100dvh - 76px); +86px clears
+   the ~78px header. A shorter drawer only moves its header down, so the
+   toast then floats over the stage — never over the tabs. */
+body:has(.sve-drawer) #toast {
+  top: calc(100dvh - 14px - min(80dvh, calc(100dvh - 76px)) + 86px);
+}
+#stage-wrap .sve-halt-pill {
+  border: 2px solid var(--hud-brass-bright);
+  border-radius: 9px;
+  box-shadow: 0 2px 0 #5b1806, 0 8px 18px rgb(0 0 0 / 0.32);
+}
+.sve-flight-pill {
+  border: 1.5px solid var(--hud-brass);
+  background: linear-gradient(180deg, var(--hud-navy-2), var(--hud-navy));
+  box-shadow: var(--hud-frame), 0 8px 20px rgb(0 0 0 / 0.4);
+}
+.sve-flight-panel {
+  border: 2px solid var(--hud-brass);
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1px rgb(247 220 154 / 0.5), 0 20px 44px rgb(0 0 0 / 0.55);
+}
+.sve-tour {
+  border: 2px solid var(--hud-brass);
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--hud-paper), var(--hud-cream));
+  flex-wrap: wrap;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px rgb(247 220 154 / 0.85), 0 10px 24px -8px rgb(10 20 32 / 0.45);
+}
+.sve-tour-hint { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* ================= Mobile: wrap / scroll, nothing overlaps ================= */
+@media (max-width: 900px) {
+  #toprail { padding: 6px 8px 7px; gap: 5px 8px; }
+  #toprail .sve-brand { font-size: 0.72rem; }
+  /* Coach plates scroll as one strip instead of crushing. */
+  #toprail .sve-minimap { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  #toprail .sve-minimap::-webkit-scrollbar { display: none; }
+  /* Buttons take their own full-width row and scroll sideways. */
+  #toprail .sve-topbtns {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+  }
+  #toprail .sve-rail-btn { min-height: 34px; padding: 5px 10px; }
+  #toprail #btn-wordpowers { min-height: 36px; }
+  #toprail .sve-more-pop {
+    top: calc(112px + env(safe-area-inset-top, 0px));
+    right: 8px;
+    max-height: calc(100dvh - 128px);
+  }
+  #stage-wrap .sve-objective-pill { font-size: 0.74rem; padding-left: 12px; }
+  #stage-wrap .sve-objective-pips { display: inline-flex; } /* keep stamp pips */
+  #toast { top: 138px; }
+  body:has(#toprail) #sve-live-status {
+    bottom: calc(158px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 24px);
+  }
+  #lensbar .sve-lens.sve-lens--compact { padding: 8px 11px; }
+  .sve-flight { bottom: 196px; right: 10px; }
+  .sve-tour { top: 8px; max-width: calc(100vw - 16px); }
+}
+@media (max-width: 480px) {
+  #toprail .sve-coach-pill { display: none; } /* plate strip already says it */
+  #toprail .sve-mini-btn { min-width: 32px; min-height: 30px; }
+  #lensbar .sve-lens-actions { justify-content: flex-start; }
+  #sve-live-status { font-size: 0.68rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #toprail .sve-rail-btn, #toprail .sve-more-pop .sve-rail-btn { transition: none; }
+  #toprail .sve-more-pop .sve-rail-btn:hover { transform: none; }
+}
+
+/* ================= Aditya's sliced UI assets (public/images/ui/) =================
+   Painted plates/seals over the CSS fallbacks above: every rule keeps a
+   background-color/gradient under the image, so a missing slice degrades
+   to the brass CSS plate instead of a hole. CSS backgrounds fetch lazily,
+   only when the surface renders. */
+#toprail .sve-mini-btn {
+  background-color: var(--hud-navy);
+  background-image: url("/images/ui/btn-navy.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+}
+#toprail .sve-mini-btn.is-active {
+  background-color: #d9a441;
+  background-image: url("/images/ui/btn-gold.webp");
+}
+#toprail .sve-rail-btn {
+  background-color: var(--hud-navy-2);
+  background-image: url("/images/ui/btn-navy.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+}
+#toprail .sve-rail-btn:hover { filter: brightness(1.18); }
+#toprail .sve-rail-btn.is-on {
+  background-color: #d9a441;
+  background-image: url("/images/ui/btn-gold.webp");
+  color: var(--hud-navy);
+}
+/* Word Powers: red chip plate — still the loudest button on the rail. */
+#toprail #btn-wordpowers {
+  background-color: var(--hud-vermilion);
+  background-image: url("/images/ui/chip-red.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+  padding: 6px 16px;
+}
+#toprail .sve-coach-pill {
+  background-color: #d9a441;
+  background-image: url("/images/ui/btn-gold.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+  padding: 3px 10px;
+}
+/* Tools rows stay cream for legibility; frame gets filigree corners + lotus. */
+#toprail .sve-more-pop {
+  background-image:
+    url("/images/ui/corner-filigree-left.webp"),
+    url("/images/ui/corner-filigree-right.webp"),
+    linear-gradient(180deg, var(--hud-navy) 0 52px, transparent 52px),
+    linear-gradient(180deg, var(--hud-paper), var(--hud-cream));
+  background-repeat: no-repeat;
+  /* Filigree sits below the TOOLS header band, small, in the padding
+     gutter — it must never cross the header text or the first rows. */
+  background-position: left 58px, right 58px, 0 0, 0 0;
+  background-size: 32px auto, 32px auto, auto, auto;
+}
+#toprail .sve-more-pop::before {
+  /* Lotus divider gets its own reserved strip BELOW the TOOLS text:
+     110px wide art is ~22px tall, padding-bottom:26px keeps it clear. */
+  background: url("/images/ui/divider-lotus.webp") center bottom / 110px auto no-repeat;
+  line-height: 1.2;
+  padding-bottom: 26px;
+  margin-bottom: 8px;
+  border-bottom: 0;
+}
+#toprail .sve-more-pop .sve-rail-btn { background-image: none; }
+#toprail .sve-more-pop #btn-wordpowers-tools {
+  background-color: var(--hud-vermilion);
+  background-image: url("/images/ui/chip-red.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+  color: #fff8eb;
+  justify-content: center;
+  font-weight: 900;
+}
+/* Objective Go + done pips wear the gold plate/tile. */
+#stage-wrap .sve-objective-go {
+  background-color: #d9a441;
+  background-image: url("/images/ui/btn-gold.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+  padding: 5px 13px;
+}
+#stage-wrap .sve-objective-pip.is-done {
+  background-color: #d9a441;
+  background-image: url("/images/ui/tile-gold-glow.webp");
+  background-size: cover;
+}
+/* Lens: window-music seal by the speaker line, plates on its actions. */
+#lensbar .sve-lens-speaker {
+  padding-left: 24px;
+  background: url("/images/ui/seal-window-music.webp") left center / 19px 19px no-repeat;
+}
+#lensbar .sve-btn-talk-cta {
+  background-color: var(--hud-navy);
+  background-image: url("/images/ui/btn-navy.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+}
+#lensbar .sve-lens-actions .sve-btn-primary {
+  background-color: var(--hud-vermilion);
+  background-image: url("/images/ui/chip-red.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+}
+#lensbar .sve-btn-clipped {
+  background-color: #d9a441;
+  background-image: url("/images/ui/btn-gold.webp");
+  background-size: 100% 100%;
+  border-color: transparent;
+  color: #3d2c07;
+}

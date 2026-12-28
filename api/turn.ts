@@ -19,8 +19,11 @@
 //   { kind:'ivc_speak', voiceHandle, text, lang, pace?, pitch?, sessionId? }
 //   { kind:'ivc_delete', voiceHandle, sessionId? }
 // Node-style handler: runs unchanged as a Vercel serverless function and
-// under the Vite dev middleware in vite.config.ts. The Sarvam key stays in
-// server env; nothing secret (keys or svc- IDs) is ever echoed in a response.
+// under the Vite dev middleware in vite.config.ts. Keys: server env
+// (SARVAM_API_KEY) or the player's BYOK `X-Sarvam-Api-Key` header (wins,
+// request-scoped, never stored/logged/echoed; svc- IDs never echoed either).
+// A BYOK header also opts this instance into live mode when no server key
+// exists — see enableLiveForByok.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CoachId, LangCode, RhymeClashRequest, RhymeClashSlipPair, TurnRequest } from '../shared/contracts.js';
@@ -31,7 +34,8 @@ import {
   type AmbientRequest, type TranscribeRequest,
 } from '../server/orchestrator.js';
 import { cloneVoice, deleteVoice, IVC_MAX_SPEAK_CHARS, speakAsTwin } from '../server/sarvam/ivc.js';
-import { getActiveApiKey, redact, runWithApiKey, sarvamFetch, sarvamMode, SarvamValidationError } from '../server/sarvam/guard.js';
+import { forceMockForRequest, getActiveApiKey, hasServerApiKey, keyPayer, redact, runWithApiKey, sarvamFetch, sarvamMode, SarvamValidationError } from '../server/sarvam/guard.js';
+import { capConfig, CAPPED_MESSAGE, chargeHostCall, decodeSession } from '../server/caps.js';
 import { assignAbVariant, logPlaytestEvent, summarizePlaytestLogs } from '../server/playtestLog.js';
 
 type Req = IncomingMessage & { body?: unknown };
@@ -47,8 +51,18 @@ function safeMsg(err: unknown): string {
   return redact(raw).replace(/\bsvc-[A-Za-z0-9_-]+\b/g, '[redacted-voice]');
 }
 
+// Hybrid caps: set per-request (on res, concurrency-safe) before dispatch;
+// send() merges it into JSON payloads so the client badge can say "Capped".
+type CapRes = Res & {
+  capNotice?: { capped: true; capReason: string; message: string };
+  capCookie?: string;
+};
 function send(res: Res, status: number, payload: unknown): void {
-  const body = JSON.stringify(payload);
+  const r = res as CapRes;
+  if (r.capCookie) res.setHeader('Set-Cookie', r.capCookie);
+  const merged = r.capNotice && payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...(payload as Record<string, unknown>), ...r.capNotice } : payload;
+  const body = JSON.stringify(merged);
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -121,15 +135,40 @@ function parseTurn(body: Record<string, unknown>): TurnRequest | string {
   };
 }
 
+/**
+ * BYOK live opt-in (27 Dec 2026, test-deploy root cause): the guard and
+ * orchestrator only go live when SARVAM_MODE=live AND a key is present.
+ * The test deploy shipped with neither SARVAM_MODE nor a server key, so a
+ * player could paste+validate their own key and every NPC call still ran
+ * mock/seed — validate_key bypasses mode, so entry looked successful while
+ * voice/chat stayed scripted. A BYOK header is the player's explicit
+ * opt-in to spend their OWN credits, so when (and only when) there is no
+ * server key to protect, its presence flips this instance to live. Keyless
+ * requests still resolve mock (no key → sarvamMode()='mock'), and a
+ * deployment WITH a server key keeps the operator's SARVAM_MODE exactly as
+ * configured — BYOK can never unlock spend on the host's key. Operators
+ * should still set SARVAM_MODE=live (+ SARVAM_REQUIRE_KEY=true on public
+ * deploys, see .env.example); this makes BYOK work even when they forgot.
+ */
+export function enableLiveForByok(candidate: string | undefined): boolean {
+  if (!candidate || candidate.length < 12) return false;
+  if (hasServerApiKey()) return false;
+  if (process.env.SARVAM_MODE?.toLowerCase() !== 'live') {
+    process.env.SARVAM_MODE = 'live';
+  }
+  return true;
+}
+
 export default async function handler(req: Req, res: Res): Promise<void> {
   const headerKey =
     typeof req.headers?.['x-sarvam-api-key'] === 'string'
       ? req.headers['x-sarvam-api-key'].replace(/^["']|["']$/g, '').trim().slice(0, 200)
       : undefined;
-  return runWithApiKey(headerKey || undefined, () => handleRequest(req, res));
+  enableLiveForByok(headerKey || undefined);
+  return runWithApiKey(headerKey || undefined, () => handleRequest(req, res, headerKey || undefined));
 }
 
-async function handleRequest(req: Req, res: Res): Promise<void> {
+async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<void> {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-SVE-AB, X-Sarvam-Api-Key');
   const t0 = Date.now();
@@ -144,7 +183,22 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         send(res, 200, summarizePlaytestLogs());
         return;
       }
-      send(res, 200, await getHealth());
+      const health = await getHealth();
+      // Honest status for the HUD: `live` already reflects BYOK header +
+      // mode; say whose key would pay so the UI never guesses.
+      const cfg = capConfig();
+      const sess = decodeSession(
+        typeof req.headers?.cookie === 'string' ? req.headers.cookie : undefined, Date.now());
+      const capped = !headerKey && health.live && sess.used >= cfg.sessionTurns;
+      send(res, 200, {
+        ...health,
+        byokKeyPresent: !!headerKey,
+        liveVia: health.live ? (headerKey ? 'byok' : 'host') : null,
+        payer: keyPayer(),
+        capped,
+        ...(capped ? { message: CAPPED_MESSAGE } : {}),
+        cap: { sessionUsed: sess.used, sessionLimit: cfg.sessionTurns, ipPerMin: cfg.ipPerMin, dailyLimit: cfg.dailyTurns },
+      });
       return;
     }
     if (req.method !== 'POST') { send(res, 405, { error: 'method not allowed — use GET (health) or POST (turn)' }); return; }
@@ -176,7 +230,12 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         }
         const json = (await r.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] };
         const count = Array.isArray(json?.data) ? json.data.length : Array.isArray(json?.models) ? json.models.length : 0;
-        send(res, 200, { ok: true, modelCount: count });
+        // A verified BYOK key is a live opt-in (see enableLiveForByok).
+        // Report `live` truthfully: if a server key exists but the operator
+        // left SARVAM_MODE=mock, live stays false and the client must say so
+        // instead of claiming "live unlocked".
+        enableLiveForByok(candidate);
+        send(res, 200, { ok: true, modelCount: count, live: sarvamMode() === 'live' || (!hasServerApiKey() && candidate.length >= 12) });
       } catch {
         send(res, 502, { ok: false, error: 'Could not reach Sarvam API to verify the key.' });
       }
@@ -191,6 +250,27 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         message: 'Import your own Sarvam API key to board and run live AI agents, voices, and evaluations.',
       });
       return;
+    }
+
+    // HYBRID CAPS: BYOK bypasses entirely. Host-paid live calls charge
+    // per-IP/min + per-session + global daily; exceeded → this request
+    // degrades to honest scripted fallback (forceMock), never a wall.
+    if (keyPayer() === 'host' && sarvamMode() === 'live') {
+      const ip = (typeof req.headers?.['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim() : '')
+        || req.socket?.remoteAddress || 'unknown';
+      const decision = chargeHostCall({
+        kind: typeof body.kind === 'string' ? body.kind : undefined,
+        ip,
+        cookieHeader: typeof req.headers?.cookie === 'string' ? req.headers.cookie : undefined,
+      });
+      (res as CapRes).capCookie = decision.setCookie;
+      if (!decision.allowed) {
+        forceMockForRequest();
+        (res as CapRes).capNotice = {
+          capped: true, capReason: decision.reason ?? 'session', message: CAPPED_MESSAGE,
+        };
+      }
     }
 
     logSession = sessionIdOf(body.sessionId) ?? 'local-player';
@@ -466,6 +546,15 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
       return;
     }
 
+    const ivcError = (meta: { error?: { status: number; code?: string; failureReasons?: string[]; failedChecks?: string[]; message: string } }, what: string) => {
+      const e = meta.error;
+      const reasons = [...(e?.failureReasons ?? []), ...(e?.failedChecks ?? []).map((c) => `failed check: ${c}`)];
+      return {
+        error: `${what} failed on Sarvam${e ? ` (HTTP ${e.status}${e.code ? ` ${e.code}` : ''})` : ''}: ${reasons.length ? reasons.join('; ') : (e?.message ?? 'live call did not complete')}. Nothing was saved.`,
+        sarvamStatus: e?.status, sarvamCode: e?.code,
+        failureReasons: e?.failureReasons, failedChecks: e?.failedChecks,
+      };
+    };
     if (body.kind === 'ivc_clone') {
       const lang = body.lang as LangCode | 'as-IN';
       const audioBase64 = str(body.audioBase64);
@@ -476,12 +565,20 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
       if (audioBase64.length > MAX_IVC_AUDIO_B64) {
         send(res, 413, { error: 'ivc_clone audio exceeds size limit' }); return;
       }
+      const cloneMime = (str(body.mimeType) ?? 'audio/wav').split(';')[0].trim().toLowerCase();
+      if (!['audio/wav','audio/x-wav','audio/mpeg','audio/flac','audio/opus','audio/aac','audio/x-mulaw','audio/basic','audio/l16'].includes(cloneMime)) {
+        send(res, 422, { error: `Unsupported sample format "${cloneMime}" — Sarvam accepts WAV/MP3/FLAC/OPUS/AAC, not webm. The app converts to WAV; please re-record/re-upload.` }); return;
+      }
+      const dur = typeof body.durationSec === 'number' ? body.durationSec : undefined;
+      if (dur !== undefined && (dur < 4.9 || dur > 15.1)) {
+        send(res, 422, { error: `Sample is ${dur.toFixed(1)}s — Sarvam needs 5–15s of voice (10–15s works best).` }); return;
+      }
       if (!consent || consent.explicit !== true || typeof consent.consentedAt !== 'string' || !Number.isFinite(Date.parse(consent.consentedAt))) {
         send(res, 400, { error: 'ivc_clone requires explicit consent with valid ISO consentedAt timestamp' }); return;
       }
       const cloned = await cloneVoice({
         audioBase64,
-        mimeType: str(body.mimeType) ?? 'audio/webm',
+        mimeType: str(body.mimeType) ?? 'audio/wav',
         lang,
         name: str(body.name)?.slice(0, 48),
         consent: {
@@ -491,6 +588,9 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
         },
         sessionId: sessionIdOf(body.sessionId),
       });
+      if (sarvamMode() === 'live' && cloned.meta.source === 'seed-fallback') {
+        send(res, cloned.meta.error?.status === 422 ? 422 : 502, ivcError(cloned.meta, 'Voice cloning')); return;
+      }
       send(res, 200, cloned);
       return;
     }
@@ -499,20 +599,34 @@ async function handleRequest(req: Req, res: Res): Promise<void> {
       const voiceHandle = str(body.voiceHandle);
       const text = str(body.text);
       const lang = body.lang as LangCode | 'as-IN';
-      if (!voiceHandle || !text || (lang !== 'as-IN' && !LANGS.includes(lang))) {
+      if ((!voiceHandle && !str(body.refAudioBase64)) || !text || (lang !== 'as-IN' && !LANGS.includes(lang))) {
         send(res, 400, { error: 'ivc_speak requires voiceHandle, text, and valid lang' }); return;
       }
       if (text.length > IVC_MAX_SPEAK_CHARS) {
         send(res, 400, { error: `ivc_speak text exceeds ${IVC_MAX_SPEAK_CHARS} chars` }); return;
       }
+      if (str(body.refAudioBase64) && (str(body.refAudioBase64) as string).length > MAX_IVC_AUDIO_B64) {
+        send(res, 413, { error: 'ivc_speak ref audio exceeds size limit' }); return;
+      }
+      if (str(body.refAudioBase64)) {
+        const c = isRecord(body.consent) ? body.consent : null;
+        if (!c || c.explicit !== true || typeof c.consentedAt !== 'string' || !Number.isFinite(Date.parse(c.consentedAt))) {
+          send(res, 400, { error: 'ivc_speak with ref audio requires explicit consent with valid ISO consentedAt timestamp' }); return;
+        }
+      }
       const spoken = await speakAsTwin({
-        voiceHandle,
+        voiceHandle: voiceHandle ?? '',
+        refAudioBase64: str(body.refAudioBase64) && (str(body.refAudioBase64) as string).length <= MAX_IVC_AUDIO_B64 ? str(body.refAudioBase64) : undefined,
         text,
         lang,
+        refMimeType: str(body.refMimeType) ?? 'audio/wav',
         pace: typeof body.pace === 'number' && Number.isFinite(body.pace) ? Math.min(2, Math.max(0.5, body.pace)) : undefined,
         pitch: typeof body.pitch === 'number' && Number.isFinite(body.pitch) ? Math.min(0.5, Math.max(-0.5, body.pitch)) : undefined,
         sessionId: sessionIdOf(body.sessionId),
       });
+      if (sarvamMode() === 'live' && spoken.meta.source === 'seed-fallback') {
+        send(res, spoken.meta.error?.status === 422 ? 422 : 502, ivcError(spoken.meta, 'Twin speech')); return;
+      }
       send(res, 200, spoken);
       return;
     }

@@ -127,6 +127,12 @@ export interface RhymeClashOptions {
   initialAttempt?: number;
   /** Play NPC couplet or reply via Bulbul / TTS fallback. */
   onSpeak?: (text: string, npcName?: string) => void | Promise<void>;
+  /**
+   * Live voices-mute check (main.ts voicesOn). Reply/chorus audio URLs
+   * play through a local <audio> here, bypassing main's playAudio gate —
+   * when this returns false, nothing sounds (fix round 2).
+   */
+  voicesEnabled?: () => boolean;
   /** Submit player line to backend `rhyme_clash` (scored by sarvam-prism). */
   onSubmit: (
     text: string,
@@ -513,6 +519,9 @@ export function renderRhymeClash(container: HTMLElement, opts: RhymeClashOptions
 
   const playUrlOrSpeak = (url: string | undefined, fallbackText: string | undefined) => {
     stopAudio();
+    // Voices-off silences Play Reply + chorus too — the direct <audio>
+    // below must not bypass the mute that speakForNpc/playAudio obey.
+    if (opts.voicesEnabled && !opts.voicesEnabled()) return;
     if (url) {
       try {
         const audio = new Audio(url);
@@ -743,7 +752,7 @@ export function renderRhymeClash(container: HTMLElement, opts: RhymeClashOptions
 
         <div class="sve-rc-result-foot">
           <span style="font-size:.7rem;font-weight:800;color:#6A533E;text-transform:uppercase;letter-spacing:.05em">
-            ${esc(v.modelUsed || 'sarvam-prism')} · ${esc(v.source || 'live')}${kinshipLabel ? ` · ${esc(kinshipLabel)}` : ''}
+            ${esc(v.modelUsed || 'sarvam-prism')} · ${esc(v.source || 'scripted')}${kinshipLabel ? ` · ${esc(kinshipLabel)}` : ''}
           </span>
           <button type="button" class="sve-rc-retry-btn" data-rc-retry>
             ↻ ${attempt === 1 ? 'Attempt 2 (Un-Hinted!)' : 'Recite Again'}

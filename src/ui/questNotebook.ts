@@ -11,6 +11,7 @@ import type { PlayerState, RoutePack } from '../../shared/contracts';
 import type { ApnaState } from '../state/apnaState';
 import type { CoachZoneId } from '../game/topdownLayout';
 import { computeKhidkiTier, getSongProgress, KHIDKI_ORDER, KHIDKI_SONGS, loadKhidkiProgress } from '../content/khidkiSongs';
+import './styles/notebook-quests.css';
 
 export type NotebookTab = 'quests' | 'achievements' | 'map';
 
@@ -112,13 +113,13 @@ export function computeMainQuests(state: PlayerState, apnaState: ApnaState): Que
     },
     {
       id: 'quest-sarvi',
-      title: 'Decode Scripts with Sarvi (क → A)',
+      title: 'Decode Scripts with Vanu (क → A)',
       goal: 'Clip 3 words from the coach OR crack them syllable-by-syllable in Akshara-Shala.',
-      hint: 'Open ✨ Sarvi anytime to see how real Indian letters combine.',
+      hint: 'Open ✨ Vanu anytime to see how real Indian letters combine.',
       coach: 'S2',
       done: clippedCount >= 3 || masteredCount >= 1,
       progressLabel: `${Math.min(3, clippedCount)} / 3 words`,
-      actionLabel: 'Open Sarvi →',
+      actionLabel: 'Open Vanu →',
       action: 'sarvi',
     },
   ];
@@ -142,6 +143,16 @@ function esc(s: string): string {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** Wax-seal glyph + Go-button livery per quest (reference: gold/navy/teal). */
+const QUEST_SEAL: Record<string, string> = {
+  'stamp-hawker': '☕', 'stamp-diplomacy': '🏺', 'stamp-halt': '🎫',
+  'quest-khidki': '📻', 'quest-meme': '💬', 'quest-sarvi': '🪷',
+};
+const QUEST_GO: Record<string, 'gold' | 'navy' | 'teal'> = {
+  'stamp-hawker': 'gold', 'stamp-diplomacy': 'navy', 'stamp-halt': 'gold',
+  'quest-khidki': 'teal', 'quest-meme': 'navy', 'quest-sarvi': 'gold',
+};
+
 export function renderQuestNotebook(
   host: HTMLElement,
   opts: QuestNotebookOptions,
@@ -160,37 +171,44 @@ export function renderQuestNotebook(
     let bodyHtml = '';
     if (tab === 'quests') {
       bodyHtml = `
-        <div class="sve-nb-progress">
-          <div>
+        <div class="sve-nb-progress sve-nbq-progress">
+          <div class="sve-nbq-progress-copy">
             <strong>${doneCount} / ${quests.length} Main Quests Cleared</strong>
             <small>${nextQuest ? `Next up: ${esc(nextQuest.title)}` : 'All main quests cleared! Keep mastering all 12 Meme Legends & 6 songs.'}</small>
           </div>
-          <span class="sve-nb-xp">★ ${xp} XP · ₹${opts.state.wallet}</span>
+          <ol class="sve-nbq-track" role="progressbar" aria-label="Main quest progress" aria-valuemin="0" aria-valuemax="${quests.length}" aria-valuenow="${doneCount}">
+            ${quests.map((q, i) => `<li class="sve-nbq-node${q.done ? ' is-done' : ''}${nextQuest?.id === q.id ? ' is-next' : ''}" title="${esc(q.title)}">${q.done ? '✓' : i + 1}</li>`).join('')}
+          </ol>
+          <span class="sve-nb-xp sve-nbq-xp">★ ${xp} XP · ₹${opts.state.wallet}</span>
         </div>
-        <div class="sve-nb-bar"><i style="width:${Math.round((doneCount / quests.length) * 100)}%;"></i></div>
-        <div class="sve-nb-list">
+        <div class="sve-nb-list sve-nbq-list">
           ${quests.map((q) => `
-            <article class="sve-nb-quest${q.done ? ' is-done' : ''}${nextQuest?.id === q.id ? ' is-next' : ''}">
-              <div class="sve-nb-q-mark">${q.done ? '✓' : (nextQuest?.id === q.id ? '★' : '○')}</div>
-              <div class="sve-nb-q-copy">
+            <article class="sve-nb-quest sve-nbq-ticket${q.done ? ' is-done' : ''}${nextQuest?.id === q.id ? ' is-next' : ''}" data-quest-id="${q.id}">
+              <div class="sve-nbq-stub" aria-hidden="true">
+                <div class="sve-nb-q-mark sve-nbq-seal">${q.done ? '✓' : (QUEST_SEAL[q.id] ?? '★')}</div>
+                <img class="sve-nbq-vanu" src="/images/vanu/vanu-idle-teal.png" alt="" loading="lazy" />
+              </div>
+              <div class="sve-nb-q-copy sve-nbq-copy">
                 <div class="sve-nb-q-head">
                   <strong>${esc(q.title)}</strong>
-                  <span>${esc(q.progressLabel)}</span>
+                  <span class="sve-nbq-progress-label">${esc(q.progressLabel)}</span>
                 </div>
                 <p>${esc(q.goal)}</p>
-                <small>💡 ${esc(q.hint)}</small>
+                <small class="sve-nbq-hint">💡 ${esc(q.hint)}</small>
               </div>
-              <button type="button" class="sve-btn sve-btn--sm${q.done ? '' : ' sve-btn--vermilion'}" data-nb-act="${q.action}" data-nb-coach="${q.coach}">
-                ${esc(q.actionLabel)}
-              </button>
-              ${opts.onAuditionNpc ? `<button type="button" class="sve-btn sve-btn--sm" data-nb-sample="${esc(q.coach)}" title="Hear a real Bulbul v4 Flash voice sample">🔊</button>` : ''}
+              <div class="sve-nbq-action">
+                <button type="button" class="sve-btn sve-btn--sm sve-nbq-go sve-nbq-go--${QUEST_GO[q.id] ?? 'gold'}${q.done ? '' : ' sve-btn--vermilion'}" data-nb-act="${q.action}" data-nb-coach="${q.coach}">
+                  ${esc(q.actionLabel)}
+                </button>
+                ${opts.onAuditionNpc ? `<button type="button" class="sve-btn sve-btn--sm sve-nbq-audition" data-nb-sample="${esc(q.coach)}" title="Hear a real Bulbul v4 Flash voice sample">🔊</button>` : ''}
+              </div>
             </article>
           `).join('')}
         </div>
       `;
     } else if (tab === 'achievements') {
       const badges = opts.apnaState.badges;
-      bodyHtml = `
+      bodyHtml = `<div class="sve-nb-achievements">
         ${opts.onOpenPostcard ? `
           <div class="sve-nb-progress">
             <div>
@@ -238,9 +256,9 @@ export function renderQuestNotebook(
               `).join('')}
             </div>`
           : `<p class="sve-nb-empty">No badges yet — beat a Meme Legend in Coach D1 or make a hilarious slip in conversation!</p>`}
-      `;
+      </div>`;
     } else {
-      bodyHtml = `
+      bodyHtml = `<div class="sve-nb-minimap">
         <p class="sve-nb-empty" style="margin-top:0;">Click any coach below to hop there instantly. The glowing <strong>★</strong> pin marks your next Main Quest!</p>
         <div class="sve-nb-map-track">
           ${MAP_ZONES.map((z) => {
@@ -266,16 +284,19 @@ export function renderQuestNotebook(
           <span><strong>[Space]</strong> Hold to Speak</span>
           <span><strong>[M]</strong> This Notebook</span>
         </div>
-      `;
+      </div>`;
     }
 
     host.innerHTML = `
       <div class="sve-nb-backdrop" id="nb-backdrop">
-        <section class="sve-nb-shell" role="dialog" aria-modal="true" aria-label="Conductor's Quest Notebook and Mini-Map">
-          <header class="sve-nb-top">
-            <div>
-              <span class="sve-nb-eyebrow">12904 · CONDUCTOR’S NOTEBOOK</span>
-              <h2>Your Journey · ${esc(opts.route.trainName)}</h2>
+        <section class="sve-nb-shell" data-nb-active-tab="${tab}" role="dialog" aria-modal="true" aria-label="Conductor's Quest Notebook and Mini-Map">
+          <header class="sve-nb-top sve-nbq-top">
+            <div class="sve-nbq-brand">
+              <span class="sve-nbq-loco" aria-hidden="true">🚂</span>
+              <div>
+                <span class="sve-nb-eyebrow">12904 · CONDUCTOR’S NOTEBOOK</span>
+                <h2>Your Journey · ${esc(opts.route.trainName)}</h2>
+              </div>
             </div>
             <button type="button" class="sve-nb-close" id="nb-close" aria-label="Close notebook">✕</button>
           </header>

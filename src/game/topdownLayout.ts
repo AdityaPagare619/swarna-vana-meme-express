@@ -53,6 +53,62 @@ export const WORLD: WorldMetrics = {
   platformX1: 5620,
 };
 
+export interface CoachCameraFrame {
+  zoom: number;
+  centerY: number;
+  /** Screen-space exterior strip heights actually framed (px). */
+  northBandPx: number;
+  southBandPx: number;
+}
+
+/**
+ * HUD-safe framing: BOTH exterior strips always on screen — north sky/track
+ * between objective pill (~44px) and coach roofline, south grass/track
+ * between coach bottom and dock/phrase overlays (~56px). Zoom is capped so
+ * coach + both bands fit the stage height in BOTH fit and close modes
+ * (close still zooms in on tall screens); centerY follows the player only
+ * within the range that keeps both bands framed. Halt frames north band +
+ * platform instead of the south grass band.
+ */
+export function frameCoachCamera(
+  vpH: number,
+  mode: 'fit' | 'close',
+  haltActive: boolean,
+  playerY?: number,
+): CoachCameraFrame {
+  const hudTop = 44;
+  const dockBottom = 56;
+  const band = Math.min(68, Math.max(42, vpH * 0.09));
+  const coachH = WORLD.southWallBottom - WORLD.northWallTop; // 462
+  const span = haltActive ? 780 : 680;
+  const fitZoom = Math.max(0.72, Math.min(1.36, vpH / span));
+  const maxZoom = haltActive
+    ? (vpH - hudTop - band - 40) / (WORLD.platformBottom - WORLD.northWallTop)
+    : (vpH - hudTop - dockBottom - band * 2) / coachH;
+  const wanted = mode === 'close' ? fitZoom * 1.28 : fitZoom;
+  const zoom = Math.max(0.34, Math.min(wanted, maxZoom));
+  // Camera Y range keeping north band >= band and south/platform clear.
+  const southEdge = haltActive ? WORLD.platformBottom : WORLD.southWallBottom;
+  const southReserve = haltActive ? 40 : dockBottom + band;
+  const minCamY = southEdge + (southReserve - vpH / 2) / zoom; // south edge high enough
+  const maxCamY = WORLD.northWallTop + (vpH / 2 - hudTop - band) / zoom; // north low enough
+  const ideal = haltActive ? 418 : (WORLD.northWallTop + WORLD.southWallBottom) / 2;
+  const follow = mode === 'close' && playerY !== undefined
+    ? Math.max(ideal - 64, Math.min(ideal + 64, playerY))
+    : ideal;
+  const centerY = minCamY <= maxCamY
+    ? Math.max(minCamY, Math.min(maxCamY, follow))
+    : (minCamY + maxCamY) / 2;
+  const coachTop = vpH / 2 + (WORLD.northWallTop - centerY) * zoom;
+  const coachBottom = vpH / 2 + (WORLD.southWallBottom - centerY) * zoom;
+  return {
+    zoom,
+    centerY,
+    northBandPx: coachTop - hudTop,
+    southBandPx: vpH - dockBottom - coachBottom,
+  };
+}
+
 export type FloorStyle = 'ac2' | 'ac3' | 'sleeper' | 'meme' | 'pantry';
 
 export interface CoachDef {
@@ -446,6 +502,7 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     'balloon-kid-mom': makeAmbient('ಅಮ್ಮಾ, ಕೆಂಪು ಬಲೂನ್ ಕೊಡಿಸು!', 'Mom, please get me the red balloon!'),
     'station-coolie': makeAmbient('ಲಗೇಜ್ ತಗೊಳ್ಳಿ, ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ರೆಡಿ!', 'Bags coming through, platform ready!'),
     'book-vendor': makeAmbient('ಕಥೆ ಪುಸ್ತಕ, ಕಾಮಿಕ್ಸ್, ಪತ್ರಿಕೆ!', 'Storybooks, comics, morning papers!'),
+    'meme-peakblr': makeAmbient('ಮಗಾ, ಫಿಲ್ಟರ್ ಕಾಫಿ ಕುಡಿಯೋಣ, ಪಿಚ್ ರೆಡಿ!', 'Bro, let us drink filter coffee, pitch deck ready!'),
   },
   tamil: {
     'bengali-didi': makeAmbient('ஒரு கப் டீ குடிக்கலாமா?', 'Shall we have a cup of tea?'),
@@ -460,6 +517,7 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     tte: makeAmbient('வணக்கம், உங்க டிக்கெட் காட்டுங்க.', 'Hello, please show your ticket.'),
     'head-cook': makeAmbient('சூடான சமோசா ரெடியா இருக்கு!', 'Piping hot samosas are ready!'),
     hawker: makeAmbient('சூடான பில்டர் காபி! காபி!', 'Hot filter coffee! Coffee!'),
+    'meme-nesamani': makeAmbient('ஆணி புடுங்க வேண்டாம், தம்பி!', 'No need to pull out the nail, brother!'),
   },
   marathi: {
     'bengali-didi': makeAmbient('एक कप चहा घेऊया का?', 'Shall we have a cup of tea?'),
@@ -488,6 +546,7 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     tte: makeAmbient('নমস্কার, আপনার টিকিট দেখান।', 'Hello, please show your ticket.'),
     'head-cook': makeAmbient('গরম গরম সিঙাড়া তৈরি!', 'Piping hot singaras are ready!'),
     hawker: makeAmbient('ঝালমুড়ি! গরম ভাঁড়ের চা!', 'Jhalmuri! Hot clay-cup tea!'),
+    'meme-addadada': makeAmbient('ওরে দাদা, ভাঁড়ের চা আর জমজমাট আড্ডা!', 'Hey brother, clay-cup tea and lively adda!'),
   },
   malayalam: {
     'bengali-didi': makeAmbient('ഒരു കപ്പ് ചായ കുടിച്ചാലോ?', 'Shall we have a cup of tea?'),
@@ -502,6 +561,7 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     tte: makeAmbient('നമസ്കാരം, നിങ്ങളുടെ ടിക്കറ്റ് കാണിക്കൂ.', 'Hello, please show your ticket.'),
     'head-cook': makeAmbient('ചൂട് പഴം പൊരി റെഡി!', 'Piping hot pazham pori ready!'),
     hawker: makeAmbient('പഴം പൊരി! ചൂട് സുലൈമാനി ചായ!', 'Banana fritters! Hot sulaimani tea!'),
+    'meme-munduhero': makeAmbient('സവാരി ഗിരിഗിരി! പൊളിച്ചു മോനേ!', 'Savaari girigiri! Awesome job, kid!'),
   },
   telugu: {
     'bengali-didi': makeAmbient('ఒక కప్పు చాయ్ తాగుదామా?', 'Shall we have a cup of tea?'),
@@ -516,6 +576,7 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     tte: makeAmbient('నమస్కారం, మీ టికెట్ చూపించండి.', 'Hello, please show your ticket.'),
     'head-cook': makeAmbient('వేడి వేడి పునుగులు రెడీ!', 'Piping hot punugulu are ready!'),
     hawker: makeAmbient('పునుగులు! వేడి వేడి కాఫీ!', 'Punugulu! Hot, hot coffee!'),
+    'meme-brahmi': makeAmbient('ఏంట్రా ఇది, నాకే అర్థం కావట్లేదు!', 'What is this, even I cannot figure it out!'),
   },
   gujarati: {
     'bengali-didi': makeAmbient('એક કપ ચા પીશું?', 'Shall we have a cup of tea?'),
@@ -530,6 +591,7 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     tte: makeAmbient('નમસ્તે, તમારી ટિકિટ બતાવો.', 'Hello, please show your ticket.'),
     'head-cook': makeAmbient('ગરમાગરમ ખમણ તૈયાર છે!', 'Piping hot khaman is ready!'),
     hawker: makeAmbient('ગરમ ખમણ! કટિંગ ચા!', 'Hot khaman! Cutting chai!'),
+    'meme-jalebifafda': makeAmbient('એ હાલો, ગરમાગરમ જલેબી-ફાફડા!', 'Come on, piping hot jalebi and fafda!'),
   },
   punjabi: {
     'bengali-didi': makeAmbient('ਇੱਕ ਕੱਪ ਚਾਹ ਪੀਈਏ ਜੀ?', 'Shall we have a cup of tea?'),
@@ -572,6 +634,11 @@ const AMBIENT_BY_ROUTE: Record<CanonicalRouteKey, Record<string, AmbientLineEntr
     tte: makeAmbient('नमस्ते, कृपया अपना टिकट दिखाइए।', 'Hello, please show your ticket.'),
     'head-cook': makeAmbient('गरमा-गरम समोसा तैयार है!', 'Piping hot samosas are ready!'),
     hawker: makeAmbient('गरम कुल्हड़ चाय! चाय!', 'Hot kulhad chai! Chai!'),
+    'meme-babubhaiya': makeAmbient('ये बाबूराव का स्टाइल है!', 'This is Baburao’s signature style!'),
+    'meme-binod': makeAmbient('देख रहा है बिनोद?', 'Are you seeing this, Binod?'),
+    'meme-landkarade': makeAmbient('भाई लैंड करा दे, बहुत ऊँचा है!', 'Bro please land me, it is way too high!'),
+    'meme-chicha': makeAmbient('अरे चचा, लाइट लेलो, ईरानी चाय पियो!', 'Take it easy, uncle — drink some Irani chai!'),
+    'meme-systumm': makeAmbient('अरे भाई, पूरा सिस्टम सेट है!', 'Hey brother, the whole system is set!'),
   },
 };
 
@@ -589,12 +656,31 @@ export function ambientLineForRoute(
   const resolvedId =
     npcId === 'chai-wallah' || npcId.includes('hawker') ? 'hawker' : npcId;
   const table = AMBIENT_BY_ROUTE[key];
-  const hit = table[resolvedId] ?? AMBIENT_BY_ROUTE.kannada[resolvedId];
+  const hit = table[resolvedId];
   if (hit) return hit;
-  if (typeof npc === 'string') {
-    return table['ajji'];
-  }
-  return makeAmbient(npc.line, npc.gloss);
+  // Route purity (bug 4): NEVER fall back to another route's table or to a
+  // placement's hard-coded home-language line — that is how a Tamil bubble
+  // (Nesamani) and Kannada crowd lines leaked onto other routes. NPCs with
+  // no authored line in this route's language deterministically borrow one
+  // of this route's own ambient lines (line+gloss+voice stay a matched set).
+  const pool = Object.values(table);
+  let hash = 0;
+  for (const ch of resolvedId) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+  return pool[hash % pool.length];
+}
+
+/**
+ * Coach gate for proximity speech bubbles / nearest-NPC lens (bug 4):
+ * a bubble belongs to the coach the player is standing in. Crossing a
+ * vestibule (gangway) clears it — NPCs in the previous coach, however
+ * near through the doorway, no longer speak. Platform NPCs only speak
+ * on the platform.
+ */
+export function bubbleCoachMatches(
+  playerCoachId: string,
+  npcCoachId: string,
+): boolean {
+  return playerCoachId === npcCoachId;
 }
 
 /** Static multicultural NPC cast (11 core + 16 crowd + 12 Pan-India Meme Legends + patrolling Chai Wallah = 40 travelers!). */
@@ -604,7 +690,7 @@ export function buildNpcs(routeId: string = 'kannada'): NpcPlacement[] {
   const pcOffset = 4766 - 2438; // +2328 relative to 3-coach demo (shifted past D1!)
   const amb = (id: string) => ambientLineForRoute(id, routeId);
 
-  return [
+  const placements: NpcPlacement[] = [
     // ---------------- A1 · 2AC (Royal calm, polite register) ----------------
     {
       id: 'bengali-didi',
@@ -1503,6 +1589,15 @@ export function buildNpcs(routeId: string = 'kannada'): NpcPlacement[] {
       chatter: true,
     },
   ];
+  return placements.map((npc) => {
+    // Meme Legends are placed with hard-coded home-language catchphrases;
+    // the proximity bubble + TTS must speak the ACTIVE route's language.
+    // ambientLineForRoute returns the catchphrase on its home route and a
+    // route-pure ambient line everywhere else.
+    if (!npc.id.startsWith('meme-')) return npc;
+    const amb = ambientLineForRoute(npc.id, routeId);
+    return { ...npc, line: amb.line, gloss: amb.gloss, ambientVoiceText: amb.voiceText };
+  });
 }
 
 export function buildWorldGeometry(npcs: NpcPlacement[] = buildNpcs()): WorldGeometry {

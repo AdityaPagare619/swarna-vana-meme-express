@@ -25,22 +25,34 @@ export interface JourneyObjective {
   npcMatch: string[];
   npcName: string;
   gameKind: MiniGameKind;
+  /** Stamp this objective earns (index into PlayerState.stamps); null = bonus, earns no stamp. */
+  stampIndex: 0 | 1 | 2 | null;
   shortTitle: string;
   actionLabel: string;
   rewardSummary: string;
 }
 
+/**
+ * Mini-game journey in STAMP order (chai=Stamp 1, tiffin=Stamp 2,
+ * tte=Stamp 3, card-duel=bonus). This list is a signpost only: the
+ * authoritative "next objective" is currentObjective(state) in
+ * src/game/quests.ts, derived from stamps — a stamp earned by dialogue
+ * (no mini-game) must still advance every HUD surface.
+ */
 export const JOURNEY_OBJECTIVES: readonly JourneyObjective[] = [
   {
-    id: 'step-1-card-duel',
+    id: 'step-1-chai-rush',
     stepNo: 1,
-    coach: 'S2',
-    npcMatch: ['card-squad', 'college-card-squad', 'card squad', 'squad'],
-    npcName: 'College Card Squad',
-    gameKind: 'card-duel',
-    shortTitle: 'Beat Card Squad (S2)',
-    actionLabel: 'Play Word-Patta Duel',
-    rewardSummary: 'Deck Charge + ₹20 + Squad Respect',
+    coach: 'AISLE',
+    npcMatch: ['chai-wallah', 'chai wallah', 'kaapi annan', 'chai', 'hawker'],
+    npcName: 'Chai Wallah',
+    gameKind: 'chai-rush',
+    stampIndex: 0,
+    // Drink-neutral: coffee/kaapi routes pour filter coffee, not chai —
+    // buildChaiRush titles the game after the route's actual drink.
+    shortTitle: 'Stamp 1 · Hawker Fluency — Hawker Haggle (S2/PC)',
+    actionLabel: 'Order & Haggle',
+    rewardSummary: 'Stamp 1: Hawker Fluency + ₹10 discount',
   },
   {
     id: 'step-2-tiffin',
@@ -49,31 +61,34 @@ export const JOURNEY_OBJECTIVES: readonly JourneyObjective[] = [
     npcMatch: ['ajji', 'paatti', 'tiffin-sharing aunty', 'snack-aunty'],
     npcName: 'Ajji',
     gameKind: 'tiffin',
-    shortTitle: "Ajji's Tiffin Feast (B2)",
+    stampIndex: 1,
+    shortTitle: "Stamp 2 · Coach Diplomacy — Ajji's Tiffin (B2)",
     actionLabel: 'Play Tiffin Feast',
-    rewardSummary: 'Warmth Heart + Brass Pickle Clue',
+    rewardSummary: 'Stamp 2: Coach Diplomacy + Warmth Heart + Brass Pickle Clue',
   },
   {
-    id: 'step-3-chai-rush',
+    id: 'step-3-tte-check',
     stepNo: 3,
-    coach: 'AISLE',
-    npcMatch: ['chai-wallah', 'chai wallah', 'kaapi annan', 'chai', 'hawker'],
-    npcName: 'Chai Wallah',
-    gameKind: 'chai-rush',
-    shortTitle: 'Chai Rush Haggle (Aisle)',
-    actionLabel: 'Order & Haggle',
-    rewardSummary: 'Stamp 1: Hawker Fluency + ₹10 discount',
-  },
-  {
-    id: 'step-4-tte-check',
-    stepNo: 4,
     coach: 'PC',
     npcMatch: ['tte', 'ticket examiner', 'ticket'],
     npcName: 'TTE',
     gameKind: 'tte-check',
-    shortTitle: 'TTE Ticket Stamp (PC)',
+    stampIndex: 2,
+    shortTitle: 'Stamp 3 · TTE Check / Platform Specialty (PC)',
     actionLabel: 'Pass 3-Gate Check',
     rewardSummary: 'Stamp 3: Verified Traveler!',
+  },
+  {
+    id: 'step-4-card-duel',
+    stepNo: 4,
+    coach: 'S2',
+    npcMatch: ['card-squad', 'college-card-squad', 'card squad', 'squad'],
+    npcName: 'College Card Squad',
+    gameKind: 'card-duel',
+    stampIndex: null,
+    shortTitle: 'Bonus · Beat Card Squad (S2) — no stamp',
+    actionLabel: 'Play Word-Patta Duel',
+    rewardSummary: 'Deck Charge + ₹20 + Squad Respect',
   },
 ] as const;
 
@@ -682,12 +697,31 @@ export function buildCardDuel(route: RoutePack): CardDuelData {
   ];
 
   const rounds: CardDuelRound[] = specs.map((spec) => {
-    const targetPhrase =
+    // Winnability guarantee: the target phrase is always a real route
+    // phrase whose act IS the announced targetAct, and it is always dealt
+    // into the hand below. If a pack has no phrase for the spec act, the
+    // trick retargets to an act the pack does have (label/prompt follow)
+    // rather than announcing e.g. NUMBER with no number card in hand.
+    let targetAct: SpeechAct = spec.act;
+    let targetPhrase =
       firstPhraseForAct(route, spec.act, { role: 'card-squad' }) ??
-      firstPhraseForAct(route, spec.act) ??
-      phraseForRole(route, 'card-squad');
+      firstPhraseForAct(route, spec.act);
+    if (!targetPhrase) {
+      for (const act of [...ROLE_ACTS['card-squad'], 'thank', 'polite', 'order', 'ask-where', 'time'] as SpeechAct[]) {
+        targetPhrase =
+          firstPhraseForAct(route, act, { role: 'card-squad' }) ??
+          firstPhraseForAct(route, act);
+        if (targetPhrase) {
+          targetAct = act;
+          break;
+        }
+      }
+    }
+    targetPhrase ??= phraseForRole(route, 'card-squad');
+    targetAct = targetPhrase.act;
+    const retargeted = targetAct !== spec.act;
 
-    const usedActs = new Set<SpeechAct>([spec.act]);
+    const usedActs = new Set<SpeechAct>([targetAct]);
     const usedIds = new Set<string>([targetPhrase.id]);
     const distractors: Phrase[] = [];
 
@@ -716,8 +750,11 @@ export function buildCardDuel(route: RoutePack): CardDuelData {
     }
 
     // Fallback fill if a small template pack had fewer distinct acts.
+    // Never a second target-act card: exactly one card wins the trick,
+    // and ids stay unique so a tap resolves to exactly one card.
     for (const p of route.phrases) {
       if (distractors.length >= 3) break;
+      if (p.act === targetAct) continue;
       if (!usedIds.has(p.id)) {
         distractors.push(p);
         usedIds.add(p.id);
@@ -728,13 +765,15 @@ export function buildCardDuel(route: RoutePack): CardDuelData {
 
     return {
       roundNo: spec.roundNo,
-      promptEn: spec.promptEn,
-      targetAct: spec.act,
-      targetActLabel: ACT_LABELS[spec.act],
+      promptEn: retargeted
+        ? `Match the Squad’s ${ACT_LABELS[targetAct].toLowerCase()} line onto the felt.`
+        : spec.promptEn,
+      targetAct,
+      targetActLabel: ACT_LABELS[targetAct],
       cuePhrase: targetPhrase,
       targetPhrase,
       hand,
-      clueEn: spec.clueEn,
+      clueEn: retargeted ? `Listen for the ${ACT_LABELS[targetAct].toLowerCase()} line.` : spec.clueEn,
       hintHidden: true,
     };
   });
@@ -1033,10 +1072,27 @@ export interface ChaiRushData {
   replies: ChaiRushReply[];
 }
 
+const CHAI_RE = /\b(chai|cha|tea)\b/i;
+const COFFEE_RE = /coffee|kaapi/i;
+const OTHER_DRINK_RE = /lassi|coconut water|juice|milk|soda|sharbat|buttermilk/i;
+
 export function buildChaiRush(route: RoutePack): ChaiRushData {
+  // Sell what the route actually pours, and name the game after it:
+  // prefer a real chai/tea, then the route's coffee/kaapi, then any other
+  // drink (lassi, coconut water) — never a solid snack under a chai title.
+  // (Playtest defect: "2× Filter Coffee" haggled inside "Chai Rush".)
   const drink =
-    route.foods.find((f) => /coffee|kaapi|chai|tea/i.test(f.name)) ??
+    route.foods.find((f) => CHAI_RE.test(f.name)) ??
+    route.foods.find((f) => COFFEE_RE.test(f.name)) ??
+    route.foods.find((f) => OTHER_DRINK_RE.test(f.name)) ??
     route.foods[0] ?? { name: 'Filter Chai', native: 'Chai', price: 20 };
+  const isChai = CHAI_RE.test(drink.name);
+  const title = isChai ? 'Chai Rush Haggle' : `${drink.name} Rush Haggle`;
+  const npcName = isChai
+    ? 'Chai Wallah'
+    : COFFEE_RE.test(drink.name)
+      ? 'Coffee Wallah'
+      : 'Hawker';
 
   const basePricePerCup = Math.max(15, drink.price);
   const discountAmount = 10;
@@ -1095,8 +1151,8 @@ export function buildChaiRush(route: RoutePack): ChaiRushData {
   ];
 
   return {
-    title: 'Chai Rush Haggle',
-    npcName: 'Chai Wallah',
+    title,
+    npcName,
     itemName: drink.name,
     itemNative: drink.native,
     cupOptions: [1, 2, 3] as const,

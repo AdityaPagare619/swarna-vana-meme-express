@@ -3,6 +3,7 @@
 //   renderDepartureBoard(el, routes, onBoard)
 //   renderTicket(el, state, route)
 import { type CoachId, type LangCode, type PlayerState, type RoutePack } from '../../shared/contracts';
+import { createState, currentObjective, STAMP_TITLES } from '../game/quests';
 
 const TONGUES: { code: LangCode; label: string }[] = [
   { code: 'en-IN', label: 'English' }, { code: 'hi-IN', label: 'Hindi · हिन्दी' },
@@ -12,7 +13,9 @@ const TONGUES: { code: LangCode; label: string }[] = [
   { code: 'gu-IN', label: 'Gujarati · ગુજરાતી' }, { code: 'pa-IN', label: 'Punjabi · ਪੰਜਾਬੀ' },
   { code: 'od-IN', label: 'Odia · ଓଡ଼ିଆ' },
 ];
-const STAMP_LABELS = ['Hawker Fluency', 'Coach Diplomacy', 'TTE / Platform Halt'] as const;
+// Stamp names come from quests.ts (single source of truth) — never re-type
+// them here; a local copy is exactly how ticket vs HUD labels drifted.
+const STAMP_LABELS = STAMP_TITLES;
 
 const ROUTE_THUMB: Record<string, string> = {
   marathi: '/khidki/mr.jpg',
@@ -365,7 +368,7 @@ export function renderDepartureBoard(
   // Top marquee strip — Swarna Vana × Sarvam × Saaras crossover!
   const strip = h('div', 'sve-jx-strip');
   const brandPill = h('span', 'sve-jx-collab-pill');
-  brandPill.append(h('span', 'sve-jx-pulse-dot'), h('span', undefined, 'SWARNA VANA × SARVAM × SAARAS · TRACK 04'));
+  brandPill.append(h('span', 'sve-jx-pulse-dot'), h('span', undefined, 'SWARNA × SARVAM × SAARAS · TRACK 04'));
   strip.append(
     brandPill,
     h('span', 'sve-jx-strip-mid', '12904 · प्रस्थान · Live AI Indian Express'),
@@ -374,8 +377,8 @@ export function renderDepartureBoard(
 
   // Split-flap hero title + live animated Sarvam Model Fleet Express!
   const head = h('header', 'sve-jx-head');
-  const title = h('h1', 'sve-p-title sve-jx-title', undefined, { id: 'sve-p-board-title', 'aria-label': 'Swarna Vana Express' });
-  title.append(splitFlap('SWARNA VANA'), splitFlap('EXPRESS'));
+  const title = h('h1', 'sve-p-title sve-jx-title', undefined, { id: 'sve-p-board-title', 'aria-label': 'Swarna Express' });
+  title.append(splitFlap('SWARNA'), splitFlap('EXPRESS'));
 
   const trainCanvas = h('canvas', 'sve-jx-train-canvas', undefined, { 'aria-hidden': 'true' });
 
@@ -529,7 +532,8 @@ export function renderDepartureBoard(
       h('strong', undefined, `${selected.language} (${selected.nativeName})`),
     );
     tRow.append(tInfo);
-    ticket.append(tHead, tRow, stampSlots([false, false, false], false));
+    ticket.append(tHead, tRow, stampSlots([false, false, false], false),
+      h('p', 'sve-p-objective', `Next: ${currentObjective(createState(selected.id, tongue)).label}`));
     preview.append(ticket);
 
     boardBtn.replaceChildren(
@@ -573,7 +577,10 @@ export function renderTicket(el: HTMLElement, state: PlayerState, route: RoutePa
     h('strong', undefined, `${route.trainNo} · ${route.trainName}`),
     h('span', undefined, ` ${route.from} → ${route.to} · coach ${state.coach} · glosses in ${tongueLabel}`),
   );
-  ticket.append(head, routeLine, stampSlots(state.stamps, true));
+  const objective = currentObjective(state);
+  ticket.append(head, routeLine, stampSlots(state.stamps, true),
+    h('p', 'sve-p-objective', `Next: ${objective.label}`,
+      { 'data-objective': objective.stepId ?? 'complete' }));
 
   const wordsWrap = h('section', 'sve-p-words', undefined, { 'aria-label': 'Clipped words' });
   wordsWrap.append(h('h3', 'sve-p-eyebrow', `Clipped words · ${words.length}${mastered ? ` · ${mastered} mastered` : ''}`));
@@ -633,15 +640,18 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-jx-bg{position:fixed;inset:0;z-index:0;background:url("/images/departure_junction.jpg") center 62%/cover no-repeat;animation:sve-jx-breathe 26s ease-in-out infinite alternate;pointer-events:none}
 @keyframes sve-jx-breathe{from{transform:scale(1.0)}to{transform:scale(1.045)}}
 .sve-jx-scrim{position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(10,16,38,0.72) 0%,rgba(12,18,40,0.58) 44%,rgba(10,15,34,0.86) 100%)}
-.sve-jx-content{position:relative;z-index:2;max-width:1360px;margin:0 auto;padding:0 clamp(14px,2.4vw,28px)}
+/* padding-top reserves room for the fixed top-right button bar (Sound/Nani/…
+   in main.ts, top:10px, wraps to 2-3 rows when narrow) so the strip below
+   can never slide under it at any width. */
+.sve-jx-content{position:relative;z-index:2;max-width:1360px;margin:0 auto;padding:56px clamp(14px,2.4vw,28px) 0}
 
 /* Top Sarvam x Saaras bar */
-.sve-jx-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(242,184,75,0.28);margin-right:195px;font-size:.63rem;font-weight:800;letter-spacing:.1em}
+.sve-jx-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid rgba(242,184,75,0.28);font-size:.63rem;font-weight:800;letter-spacing:.1em}
 .sve-jx-collab-pill{display:inline-flex;align-items:center;gap:7px;padding:3px 11px;border-radius:999px;background:rgba(255,120,71,0.16);border:1px solid rgba(255,140,86,0.55);color:#ffd59e;white-space:nowrap}
 .sve-jx-pulse-dot{width:7px;height:7px;min-width:7px;min-height:7px;flex:0 0 7px;border-radius:50%;background:#ff7847;box-shadow:0 0 10px #ff7847;animation:sve-jx-dot 1.6s ease-in-out infinite}
 @keyframes sve-jx-dot{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.4);opacity:.65}}
 .sve-jx-strip-mid{color:rgba(250,243,224,0.78)}
-.sve-jx-strip-right{color:#f2b84b}
+.sve-jx-strip-right{color:#f2b84b;white-space:normal;text-align:right}
 
 /* Hero split-flap title & live model train */
 .sve-jx-head{text-align:center;padding:8px 0 2px}
@@ -726,9 +736,10 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-p-stamp{border:2px dashed var(--sve-p-line);border-radius:9px;padding:7px 5px 5px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--sve-p-muted);background:#ffffff66}
 .sve-p-stamp-mark{font-family:var(--sve-p-display);font-weight:900;font-size:1.1rem;line-height:1}
 .sve-p-stamp-label{font-size:.58rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.2}
-.sve-p-stamp--punched{border:2px solid var(--sve-p-vermilion);color:var(--sve-p-vermilion);background:#c8431f14;transform:rotate(-2deg)}
+.sve-p-stamp--punched{border:2px solid var(--sve-p-vermilion);color:var(--sve-p-vermilion);background:linear-gradient(rgba(253,248,236,.8),rgba(253,248,236,.8)),url("/images/ui/seal-ticket-bell.webp") center/46px auto no-repeat,#c8431f14;transform:rotate(-2deg)}
 .sve-p-stamp--spring{animation:sve-p-stamp-spring .55s cubic-bezier(.2,1.6,.35,1) both;animation-delay:calc(var(--sve-p-i,0)*.14s)}
 @keyframes sve-p-stamp-spring{0%{transform:scale(2.1) rotate(6deg);opacity:0}55%{transform:scale(.92) rotate(-3deg);opacity:1}78%{transform:scale(1.05) rotate(-1.4deg)}100%{transform:scale(1) rotate(-2deg)}}
+.sve-p-objective{margin:8px 0 0;font-size:.74rem;font-weight:700;line-height:1.35;color:var(--sve-p-slate);background:#d9a4411f;border:1px solid var(--sve-p-brass-bright);border-radius:8px;padding:5px 9px}
 .sve-p-words,.sve-p-inventory{margin-top:12px}
 .sve-p-words .sve-p-eyebrow,.sve-p-inventory .sve-p-eyebrow{color:var(--sve-p-brass)}
 .sve-p-word-list,.sve-p-inv-list{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px}
@@ -743,16 +754,22 @@ font-family:var(--sve-p-body);box-sizing:border-box}
 .sve-p-ticket--compact{width:min(338px,calc(100vw - 24px));padding:10px 13px 11px;border-radius:11px;max-height:min(228px,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .sve-p-ticket--compact::before,.sve-p-ticket--compact::after{width:15px;height:15px;background:#122334}
 .sve-p-ticket--compact::before{left:-8px}.sve-p-ticket--compact::after{right:-8px}
-.sve-p-ticket--compact .sve-p-ticket-route{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sve-p-ticket--compact{border:2px solid #c9973f;box-shadow:0 14px 32px rgba(0,0,0,.42),inset 0 0 0 1px rgba(247,220,154,.85),inset 0 0 0 4px rgba(201,151,63,.14)}
+.sve-p-ticket--compact .sve-p-ticket-route{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.sve-p-objective{overflow-wrap:anywhere}
 
 @media(max-width:1120px){
   .sve-jx-routes{grid-template-columns:repeat(3,minmax(0,1fr))}
   .sve-jx-brief{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:780px){
-  .sve-jx-strip{margin-right:0}
+  .sve-jx-content{padding-top:96px} /* fixed button bar wraps to 2 rows */
+  .sve-jx-strip-right{display:none} /* shed the stats line before it can crowd the pill */
   .sve-jx-routes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sve-jx-brief,.sve-jx-bottom{grid-template-columns:1fr}
+}
+@media(max-width:430px){
+  .sve-jx-content{padding-top:134px} /* fixed button bar wraps to 3 rows */
 }
 @media(prefers-reduced-motion:reduce){
   .sve-jx-bg,.sve-jx-pulse-dot,.sve-p-flap--rolling .sve-p-flap-char,.sve-p-stamp--spring{animation:none}

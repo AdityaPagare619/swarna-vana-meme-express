@@ -14,6 +14,7 @@
  * every "Hear" button routes through cached live Sarvam Bulbul TTS (`onSpeak`)!
  */
 
+import './styles/akshara.css';
 import type { RoutePack } from '../../shared/contracts';
 import {
   buildAksharaQuiz,
@@ -132,7 +133,7 @@ export function renderAksharaCompanion(
   function speak(text: string, lang: ScriptLangCode = pack.lang): void {
     const clean = text.trim();
     if (!clean) return;
-    void opts.onSpeak?.(clean, 'Sarvi', lang);
+    void opts.onSpeak?.(clean, 'Vanu', lang);
   }
 
   function switchScript(nextKey: string, nextWord?: string): void {
@@ -281,8 +282,8 @@ export function renderAksharaCompanion(
         <label class="sve-ak-label" for="ak-input">Type or paste ANY ${esc(pack.scriptName)} word/sentence to explode letter-by-letter:</label>
         <div class="sve-ak-input-row">
           <input id="ak-input" class="sve-ak-input sve-indic" type="text" value="${esc(customText)}" placeholder="Type or pick below…" />
-          <button type="button" class="sve-btn sve-btn--sm" id="ak-decode-go">Split</button>
-          <button type="button" class="sve-btn sve-btn--brass sve-btn--sm" data-ak-speak="${esc(customText)}" data-ak-lang="${esc(pack.lang)}">🔊 Hear All</button>
+          <button type="button" class="sve-ak-bevel sve-ak-bevel--gold" id="ak-decode-go">Split</button>
+          <button type="button" class="sve-ak-bevel sve-ak-bevel--teal" data-ak-speak="${esc(customText)}" data-ak-lang="${esc(pack.lang)}">🔊 Hear All</button>
         </div>
         <div class="sve-ak-quick">
           ${pack.starterWords
@@ -309,16 +310,16 @@ export function renderAksharaCompanion(
                     <div class="sve-ak-word-head">
                       <span class="sve-indic sve-ak-word-native">${esc(w)}</span>
                       <span class="sve-ak-word-rom">→ ${esc(joinedRoman)}</span>
-                      <button type="button" class="sve-ak-mini-hear" data-ak-speak="${esc(w)}" data-ak-lang="${esc(pack.lang)}" title="Hear word">🔊</button>
+                      <button type="button" class="sve-ak-medallion" data-ak-speak="${esc(w)}" data-ak-lang="${esc(pack.lang)}" title="Hear word" aria-label="Hear ${esc(w)}">🔊</button>
                     </div>
                     <div class="sve-ak-tile-row">
                       ${tiles
                         .map(
                           (t) => `
-                          <button type="button" class="sve-ak-atom${t.matra ? ' has-matra' : ''}" data-ak-speak="${esc(t.cluster)}" data-ak-lang="${esc(pack.lang)}" title="${esc(t.tip)}">
+                          <button type="button" class="sve-ak-atom${t.matra || t.conjunctNote ? ' is-gold' : ''}${t.conjunctNote ? ' is-conjunct' : ''}" data-ak-speak="${esc(t.cluster)}" data-ak-lang="${esc(pack.lang)}" title="${esc(t.tip)}">
                             <span class="sve-indic sve-ak-atom-char">${esc(t.cluster)}</span>
                             <span class="sve-ak-atom-rom">${esc(t.roman)}</span>
-                            ${t.matra ? `<small>${esc(t.base)} + ${esc(t.matra)}</small>` : `<small>${esc(t.conjunctNote ? 'blend' : 'base')}</small>`}
+                            ${t.matra ? `<small>${esc(t.base)} + ${esc(t.matra)}</small>` : `<small>${esc(t.conjunctNote ?? 'base')}</small>`}
                           </button>`,
                         )
                         .join('')}
@@ -443,7 +444,7 @@ export function renderAksharaCompanion(
         ${forgeStatus === 'won' ? `
           <div class="sve-forge-feedback is-win">
             <div>
-              <strong>✨ Sarvi Cheers! <span class="sve-indic">${esc(formulaJoined)} → ${esc(puzzle.targetNative)}</span></strong>
+              <strong>✨ Vanu Cheers! <span class="sve-indic">${esc(formulaJoined)} → ${esc(puzzle.targetNative)}</span></strong>
               <p>${esc(puzzle.targetPhonetic)} · “${esc(puzzle.meaningEn)}” — ${esc(puzzle.hint)}</p>
             </div>
             <div class="sve-forge-feedback-btns">
@@ -539,7 +540,7 @@ export function renderAksharaCompanion(
     if (qDone) {
       return `
         <div class="sve-ak-quiz-done">
-          <div class="sve-ak-quiz-badge">✨ Sarvi Cheers!</div>
+          <div class="sve-ak-quiz-badge">✨ Vanu Cheers!</div>
           <h3>${qScore}/${quiz.length} Aksharas Decoded!</h3>
           <p>You can now spot ${esc(pack.scriptName)} sounds on train signboards, tea stalls, and NPC speech bubbles.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
@@ -604,13 +605,13 @@ export function renderAksharaCompanion(
               : renderDecoderTab();
 
     container.innerHTML = `
-      <div class="sve-modal-backdrop" role="dialog" aria-modal="true" aria-label="Sarvi Akshara-Mitra Script Guide">
+      <div class="sve-modal-backdrop" role="dialog" aria-modal="true" aria-label="Vanu Akshara-Mitra Script Guide">
         <div class="sve-modal sve-ak-modal">
           <header class="sve-ak-header">
             <div class="sve-ak-brand">
-              <span class="sve-ak-mascot" aria-hidden="true">🪔</span>
+              <span class="sve-ak-mascot" aria-hidden="true"><img src="/images/vanu/vanu-idle-teal.png" alt="" width="56" height="56" /></span>
               <div>
-                <h2 class="sve-ak-title">Sarvi · Akshara-Mitra</h2>
+                <h2 class="sve-ak-title">Vanu · Akshara-Mitra</h2>
                 <p class="sve-ak-sub">Amit’s pocket script spirit · ${esc(pack.displayLabel)}</p>
               </div>
             </div>
@@ -621,16 +622,16 @@ export function renderAksharaCompanion(
                   (s) => `<option value="${esc(s.packKey)}"${s.packKey === pack.id ? ' selected' : ''}>${esc(s.dropdownLabel)}</option>`,
                 ).join('')}
               </select>
-              <button type="button" class="sve-btn sve-btn--sm" id="ak-close" aria-label="Close">✕</button>
+              <button type="button" class="sve-ak-close" id="ak-close" aria-label="Close Akshara-Mitra">✕</button>
             </div>
           </header>
 
           <nav class="sve-ak-tabs" role="tablist">
-            <button type="button" class="sve-ak-tab${activeTab === 'decoder' ? ' is-active' : ''}" data-ak-tab="decoder">🔍 Word-to-Word</button>
-            <button type="button" class="sve-ak-tab${activeTab === 'chart' ? ' is-active' : ''}" data-ak-tab="chart">क→A Chart</button>
-            <button type="button" class="sve-ak-tab${activeTab === 'forge' ? ' is-active' : ''}" data-ak-tab="forge">🧩 Shabd Forge</button>
-            <button type="button" class="sve-ak-tab${activeTab === 'bridge' ? ' is-active' : ''}" data-ak-tab="bridge">🌏 11-Lang Bridge</button>
-            <button type="button" class="sve-ak-tab${activeTab === 'quiz' ? ' is-active' : ''}" data-ak-tab="quiz">⚡ Decode Quiz</button>
+            <button type="button" class="sve-ak-tab${activeTab === 'decoder' ? ' is-active' : ''}" role="tab" aria-selected="${activeTab === 'decoder'}" data-ak-tab="decoder">🔍 Word-to-Word</button>
+            <button type="button" class="sve-ak-tab${activeTab === 'chart' ? ' is-active' : ''}" role="tab" aria-selected="${activeTab === 'chart'}" data-ak-tab="chart">क→A Chart</button>
+            <button type="button" class="sve-ak-tab${activeTab === 'forge' ? ' is-active' : ''}" role="tab" aria-selected="${activeTab === 'forge'}" data-ak-tab="forge">⚒ Shabd Forge</button>
+            <button type="button" class="sve-ak-tab${activeTab === 'bridge' ? ' is-active' : ''}" role="tab" aria-selected="${activeTab === 'bridge'}" data-ak-tab="bridge">🌐 11-Lang Bridge</button>
+            <button type="button" class="sve-ak-tab${activeTab === 'quiz' ? ' is-active' : ''}" role="tab" aria-selected="${activeTab === 'quiz'}" data-ak-tab="quiz">⚡ Decode Quiz</button>
           </nav>
 
           <div class="sve-ak-body">${bodyHtml}</div>

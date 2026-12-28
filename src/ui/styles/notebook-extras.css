@@ -1,0 +1,297 @@
+/* ============================================================================
+   Lane 4 — Achievements + Live Mini-Map (notebook-extras)
+   CSS-ONLY layer over Lane 3's questNotebook.ts markup (not edited here).
+   Imported from src/ui/postcard.ts, which main.ts loads after theme.css,
+   so equal-specificity rules below win over the base notebook styles.
+   Art: asset-lane WebPs in /images/ui/ layered OVER inline-SVG fallbacks
+   (background layers: missing/404 asset = SVG shows). Backgrounds load
+   lazily — only when the notebook tab actually renders the element.
+   Coach assets (green-screen sheet, all <=30KB): coach-maroon (A1),
+   coach-teal (B2), coach-red (S2), coach-orange (D1),
+   coach-blue-pantry (PC), platform-shelter (HALT). Also wired:
+   seal-chai / seal-lotus / seal-ticket-bell / postcard-train-stamp.
+   Reference: perforated stamp cards, vinyl sleeve rows, colourful coach
+   cards on a rail with YOU / QUEST badges and a Vanu pin.
+   ============================================================================ */
+
+/* ---- shared perforated-stamp edge (punched semicircles on all 4 sides) -- */
+.sve-nb-progress:has(> button[data-nb-postcard]),
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)) {
+  --sve-perf:
+    radial-gradient(circle 6.5px at 50% 0, transparent 6px, #000 6.6px),
+    radial-gradient(circle 6.5px at 50% 100%, transparent 6px, #000 6.6px),
+    radial-gradient(circle 6.5px at 0 50%, transparent 6px, #000 6.6px),
+    radial-gradient(circle 6.5px at 100% 50%, transparent 6px, #000 6.6px);
+  -webkit-mask-image: var(--sve-perf);
+  mask-image: var(--sve-perf);
+  -webkit-mask-size: 17px 100%, 17px 100%, 100% 17px, 100% 17px;
+  mask-size: 17px 100%, 17px 100%, 100% 17px, 100% 17px;
+  -webkit-mask-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  mask-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+/* ---- section subheads: serif + dashed brass rule ------------------------ */
+.sve-nb-subhead {
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--sve-font-display); font-size: 1rem; letter-spacing: 0;
+  margin: 10px 0 2px;
+}
+.sve-nb-subhead::after {
+  content: ""; flex: 1; border-top: 1.5px dashed rgba(168, 127, 74, 0.55);
+}
+
+/* ---- souvenir postcard banner = big perforated stamp strip ------------- */
+.sve-nb-progress:has(> button[data-nb-postcard]) {
+  padding: 14px 18px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(242, 184, 75, 0.22), transparent 55%),
+    linear-gradient(180deg, #fffaf0, #f7ead0);
+  box-shadow: inset 0 0 0 1.5px rgba(168, 127, 74, 0.6);
+}
+.sve-nb-progress:has(> button[data-nb-postcard])::before {
+  content: ""; flex: 0 0 auto; width: 76px; height: 52px;
+  background: url("/images/ui/postcard-train-stamp.webp") center / contain no-repeat,
+    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2096%2064%22%3E%0A%3Crect%20x=%223%22%20y=%223%22%20width=%2290%22%20height=%2258%22%20rx=%224%22%20fill=%22%23fdf5e1%22%20stroke=%22%23c89128%22%20stroke-width=%222%22/%3E%0A%3Cpath%20d=%22M3%2040%20L30%2018%20L48%2034%20L66%2020%20L93%2040%20L93%2061%20L3%2061z%22%20fill=%22%239db98a%22/%3E%0A%3Ccircle%20cx=%2278%22%20cy=%2215%22%20r=%226%22%20fill=%22%23f2b84b%22/%3E%0A%3Crect%20x=%2214%22%20y=%2238%22%20width=%2246%22%20height=%2213%22%20rx=%223%22%20fill=%22%232e4a63%22/%3E%3Crect%20x=%2214%22%20y=%2246%22%20width=%2246%22%20height=%223%22%20fill=%22%23f2d492%22/%3E%0A%3Cg%20fill=%22%23ffe9b8%22%3E%3Crect%20x=%2219%22%20y=%2241%22%20width=%227%22%20height=%226%22/%3E%3Crect%20x=%2230%22%20y=%2241%22%20width=%227%22%20height=%226%22/%3E%3Crect%20x=%2241%22%20y=%2241%22%20width=%227%22%20height=%226%22/%3E%3C/g%3E%0A%3Ccircle%20cx=%2224%22%20cy=%2254%22%20r=%223.4%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2250%22%20cy=%2254%22%20r=%223.4%22%20fill=%22%23241911%22/%3E%0A%3Ccircle%20cx=%2280%22%20cy=%2244%22%20r=%229%22%20fill=%22none%22%20stroke=%22%23b83b14%22%20stroke-width=%221.8%22%20opacity=%22.75%22/%3E%0A%3Cpath%20d=%22M66%2040%20q6-3%2012%200%20M66%2046%20q6-3%2012%200%22%20fill=%22none%22%20stroke=%22%23b83b14%22%20stroke-width=%221.6%22%20opacity=%22.75%22/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: rotate(-2deg);
+}
+.sve-nb-progress:has(> button[data-nb-postcard]) strong {
+  font-family: var(--sve-font-display); font-size: 1.08rem;
+}
+
+/* ---- Journey Stamps: perforated cards, postmark art, ink when earned ---- */
+/* stamp cards are the badge-cards with no <small> and no .is-vinyl class   */
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)) {
+  position: relative; overflow: hidden;
+  padding: 16px 12px 14px 34%;
+  min-height: 86px; justify-content: center; text-align: center;
+  border: none; border-radius: 2px;
+  background:
+    radial-gradient(90% 130% at 100% 0%, rgba(242, 184, 75, 0.18), transparent 55%),
+    linear-gradient(180deg, #fffaf0, #f6e8cb);
+  box-shadow: inset 0 0 0 1.5px rgba(168, 127, 74, 0.65);
+  color: #8a6a44;
+}
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small))::before {
+  /* postmark ring + icon, left third */
+  content: ""; position: absolute; left: 7%; top: 50%;
+  width: 60px; height: 60px; transform: translateY(-50%) rotate(-8deg);
+  border: 2px solid rgba(168, 127, 74, 0.55); border-radius: 50%;
+  box-shadow: inset 0 0 0 3px rgba(255, 250, 240, 0.9),
+              inset 0 0 0 4.5px rgba(168, 127, 74, 0.4);
+  background-position: center; background-size: 34px; background-repeat: no-repeat;
+  opacity: 0.85;
+}
+.sve-nb-chip-grid > .sve-nb-badge-card:nth-child(1):not(.is-vinyl):not(:has(> small))::before { background-image: url("/images/ui/seal-chai.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2048%2048%22%20fill=%22none%22%20stroke=%22%23a87f4a%22%20stroke-width=%222.2%22%20stroke-linecap=%22round%22%3E%3Cpath%20d=%22M10%2020%20h24%20v8%20a10%2010%200%200%201-10%2010%20h-4%20a10%2010%200%200%201-10-10z%22/%3E%3Cpath%20d=%22M34%2022%20h3%20a5%205%200%200%201%200%2010%20h-4%22/%3E%3Cpath%20d=%22M17%2014%20q2-3%200-6%20M25%2014%20q2-3%200-6%22/%3E%3Cpath%20d=%22M8%2042%20h28%22/%3E%3C/svg%3E"); background-size: contain, 34px; border-color: transparent; box-shadow: none; }
+.sve-nb-chip-grid > .sve-nb-badge-card:nth-child(2):not(.is-vinyl):not(:has(> small))::before { background-image: url("/images/ui/seal-lotus.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2048%2048%22%20fill=%22none%22%20stroke=%22%23a87f4a%22%20stroke-width=%222.2%22%20stroke-linecap=%22round%22%3E%3Cpath%20d=%22M24%2010%20q5%208%200%2016%20q-5-8%200-16z%22/%3E%3Cpath%20d=%22M10%2018%20q9%201%2013%209%20q-9%201-13-9z%22/%3E%3Cpath%20d=%22M38%2018%20q-9%201-13%209%20q9%201%2013-9z%22/%3E%3Cpath%20d=%22M8%2032%20q16%209%2032%200%20q-3%208-16%208%20q-13%200-16-8z%22/%3E%3C/svg%3E"); background-size: contain, 34px; border-color: transparent; box-shadow: none; }
+.sve-nb-chip-grid > .sve-nb-badge-card:nth-child(3):not(.is-vinyl):not(:has(> small))::before { background-image: url("/images/ui/seal-ticket-bell.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2048%2048%22%20fill=%22none%22%20stroke=%22%23a87f4a%22%20stroke-width=%222.2%22%20stroke-linecap=%22round%22%3E%3Cpath%20d=%22M8%2016%20h32%20v6%20a5%205%200%200%200%200%2010%20v6%20H8%20v-6%20a5%205%200%200%200%200-10z%22/%3E%3Cpath%20d=%22M30%2016%20v22%22%20stroke-dasharray=%223%204%22/%3E%3Ccircle%20cx=%2219%22%20cy=%2227%22%20r=%224%22/%3E%3C/svg%3E"); background-size: contain, 34px; border-color: transparent; box-shadow: none; }
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small))::after {
+  /* wavy cancellation lines trailing the postmark */
+  content: ""; position: absolute; left: calc(7% + 46px); top: 50%;
+  width: 34px; height: 26px; transform: translateY(-50%);
+  background: repeating-radial-gradient(circle at 0 50%, transparent 0 5px, rgba(168, 127, 74, 0.5) 5px 6.5px, transparent 6.5px 11px);
+  -webkit-mask-image: linear-gradient(90deg, #000, transparent);
+  mask-image: linear-gradient(90deg, #000, transparent);
+}
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)) b {
+  font-family: var(--sve-font-display); font-size: 1.7rem; line-height: 1;
+  color: #4a3320;
+}
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)) span { font-size: 0.8rem; }
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)).is-earned {
+  background:
+    radial-gradient(90% 130% at 100% 0%, rgba(201, 62, 22, 0.14), transparent 55%),
+    linear-gradient(180deg, #fff6e2, #f3dfba);
+  box-shadow: inset 0 0 0 2px rgba(184, 59, 20, 0.75);
+  transform: rotate(-0.6deg);
+}
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)).is-earned b { color: #b83b14; }
+.sve-nb-badge-card:not(.is-vinyl):not(:has(> small)).is-earned::before {
+  border-color: rgba(184, 59, 20, 0.8); opacity: 1;
+}
+
+/* ---- Regional Song Vinyls: sleeve + disc rows --------------------------- */
+.sve-nb-badge-card.is-vinyl {
+  position: relative; overflow: hidden;
+  display: grid; grid-template-columns: 66px minmax(0, 1fr);
+  grid-template-rows: auto auto; column-gap: 10px; align-content: center;
+  padding: 10px 12px; min-height: 78px; text-align: left;
+  border: 1.5px solid rgba(168, 127, 74, 0.7); border-radius: 12px;
+  background: linear-gradient(180deg, #fffaf0, #f8eed6);
+  box-shadow: 0 3px 8px rgba(74, 51, 32, 0.1);
+}
+.sve-nb-badge-card.is-vinyl::before {
+  /* record sleeve behind the disc (asset lane vinyl-record.webp on top) */
+  content: ""; position: absolute; left: 10px; top: 50%;
+  width: 42px; height: 42px; transform: translateY(-50%) rotate(-3deg);
+  border-radius: 5px; border: 1.5px solid rgba(74, 51, 32, 0.35);
+  background: linear-gradient(150deg, #efe0bd, #dcc491);
+  box-shadow: 2px 3px 6px rgba(74, 51, 32, 0.18);
+}
+.sve-nb-chip-grid > .sve-nb-badge-card.is-vinyl:nth-child(1)::before { background: linear-gradient(150deg, #b7d3c0, #7fae8d); }
+.sve-nb-chip-grid > .sve-nb-badge-card.is-vinyl:nth-child(2)::before { background: linear-gradient(150deg, #f4cf9a, #e09a2e); }
+.sve-nb-chip-grid > .sve-nb-badge-card.is-vinyl:nth-child(3)::before { background: linear-gradient(150deg, #bcd3e4, #7fa3c4); }
+.sve-nb-chip-grid > .sve-nb-badge-card.is-vinyl:nth-child(4)::before { background: linear-gradient(150deg, #e8c4c4, #c48a8a); }
+.sve-nb-chip-grid > .sve-nb-badge-card.is-vinyl:nth-child(5)::before { background: linear-gradient(150deg, #d5c8e8, #a58fc9); }
+.sve-nb-chip-grid > .sve-nb-badge-card.is-vinyl:nth-child(6)::before { background: linear-gradient(150deg, #f2d492, #d9a83d); }
+.sve-nb-badge-card.is-vinyl b {
+  /* the disc itself; tier glyph rides as the centre label */
+  grid-row: 1 / 3; align-self: center; justify-self: end; position: relative; z-index: 1;
+  width: 50px; height: 50px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 0.95rem; color: #f6d57a;
+  background:
+    radial-gradient(circle, #c89128 0 8px, #8a6a44 8px 9.5px, transparent 10px),
+    conic-gradient(from 210deg, transparent 0 40deg, rgba(255, 255, 255, 0.28) 55deg, transparent 75deg,
+                   transparent 200deg, rgba(255, 255, 255, 0.18) 220deg, transparent 240deg),
+    repeating-radial-gradient(circle, #1d2733 0 2px, #2c3a4a 2px 4px);
+  box-shadow: 0 3px 7px rgba(20, 16, 12, 0.35);
+  transition: transform 600ms ease;
+}
+.sve-nb-badge-card.is-vinyl:hover b { transform: rotate(160deg); }
+.sve-nb-badge-card.is-vinyl span {
+  align-self: end; font-size: 0.8rem; line-height: 1.25;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.sve-nb-badge-card.is-vinyl small {
+  align-self: start; font-family: var(--sve-font-mono);
+  font-size: 0.62rem; letter-spacing: 0.06em; color: #8a6a44;
+}
+.sve-nb-badge-card.is-vinyl.tier-fogged { opacity: 0.82; }
+.sve-nb-badge-card.is-vinyl.tier-fogged b { filter: saturate(0.35) brightness(1.25); }
+.sve-nb-badge-card.is-vinyl.tier-mist {
+  border-color: #c89a3d;
+  background: linear-gradient(180deg, #fff8e2, #f7e7bd);
+}
+.sve-nb-badge-card.is-vinyl.tier-crystal {
+  border: 2px solid #c89128;
+  background: linear-gradient(180deg, #fffbe9, #f3dfae);
+  box-shadow: 0 0 0 2px rgba(242, 184, 75, 0.45), 0 5px 12px rgba(168, 127, 74, 0.25);
+}
+.sve-nb-badge-card.is-vinyl.tier-crystal b { color: #fff3cc; }
+
+/* ---- Gossip & Meme Badges: rosette cards + empty state ------------------ */
+.sve-nb-badge-card.is-earned:has(> small) {
+  align-items: center; padding: 12px 10px;
+  border: 1.5px solid rgba(200, 145, 40, 0.8); border-radius: 12px;
+  background: radial-gradient(90% 120% at 50% 0%, rgba(242, 184, 75, 0.25), transparent 60%),
+              linear-gradient(180deg, #fffaf0, #f8eed6);
+}
+.sve-nb-badge-card.is-earned:has(> small) b {
+  width: 44px; height: 44px; display: grid; place-items: center;
+  font-size: 1.3rem; border-radius: 50%;
+  background: radial-gradient(circle, #fff3cc 0 55%, #f2d492 56% 100%);
+  border: 2px dashed #c89128;
+  box-shadow: 0 0 0 3px rgba(242, 184, 75, 0.35);
+}
+.sve-nb-empty {
+  padding: 12px 16px; border: 1.5px dashed rgba(168, 127, 74, 0.65);
+  border-radius: 12px; background: rgba(255, 250, 240, 0.55);
+}
+.sve-nb-map-track + .sve-nb-legend, .sve-nb-body > .sve-nb-empty:first-child {
+  border: none; background: none; padding: 0;
+}
+
+/* ---- Live Mini-Map: colourful coach cards on a rail --------------------- */
+.sve-nb-map-track { position: relative; gap: 6px; padding-top: 26px; }
+.sve-nb-map-track::before {
+  /* continuous rail threading every coach (single-row layout only) */
+  content: ""; position: absolute; left: -4px; right: -4px; top: 122px;
+  height: 9px; pointer-events: none;
+  background:
+    linear-gradient(180deg, transparent 3px, #6b4a2f 3px 5.5px, transparent 5.5px),
+    repeating-linear-gradient(90deg, rgba(138, 106, 68, 0.75) 0 6px, transparent 6px 17px);
+}
+.sve-nb-coach {
+  padding: 10px 6px 12px; border: 1.5px solid rgba(168, 127, 74, 0.75);
+  border-top: 1.5px solid rgba(168, 127, 74, 0.75); border-radius: 14px;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(242, 184, 75, 0.16), transparent 60%),
+    linear-gradient(180deg, #fffaf0, #f7ead0);
+  box-shadow: 0 3px 9px rgba(74, 51, 32, 0.12);
+  gap: 3px; overflow: visible;
+}
+/* route colours from the reference (inline --zc in markup is overridden) */
+.sve-nb-coach[data-nb-jump="A1"] { --zc: #8a3049 !important; }
+.sve-nb-coach[data-nb-jump="B2"] { --zc: #2f7d8c !important; }
+.sve-nb-coach[data-nb-jump="S2"] { --zc: #b8452c !important; }
+.sve-nb-coach[data-nb-jump="D1"] { --zc: #e09a2e !important; }
+.sve-nb-coach[data-nb-jump="PC"] { --zc: #4a6b8a !important; }
+.sve-nb-coach[data-nb-jump="PLATFORM"] { --zc: #b83b14 !important; }
+.sve-nb-coach::before {
+  /* the coach illustration (SVG data-URI per zone, below) */
+  content: ""; order: 1; width: 100%; height: 62px; margin-top: 2px;
+  background-position: center bottom; background-size: contain; background-repeat: no-repeat;
+  transition: transform 160ms ease;
+}
+.sve-nb-coach[data-nb-jump="A1"]::before { background-image: url("/images/ui/coach-maroon.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20120%2068%22%3E%0A%3Crect%20x=%222%22%20y=%2261%22%20width=%22116%22%20height=%222.6%22%20fill=%22%236b4a2f%22/%3E%0A%3Cg%20fill=%22%238a6a44%22%3E%3Crect%20x=%226%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2219%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2232%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2245%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2258%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2271%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2284%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2297%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%22110%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3C/g%3E%0A%3Crect%20x=%2214%22%20y=%227%22%20width=%2292%22%20height=%228%22%20rx=%224%22%20fill=%22%236e2439%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22%238a3049%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22none%22%20stroke=%22%235c1f31%22%20stroke-width=%222%22/%3E%0A%3Crect%20x=%227%22%20y=%2243%22%20width=%22106%22%20height=%224%22%20fill=%22%23f2d492%22/%3E%0A%3Crect%20x=%2217%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2224.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M19%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Crect%20x=%2240%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2247.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M42%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Crect%20x=%2263%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2270.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M65%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Crect%20x=%2286%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2293.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M88%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%235c1f31%22%20opacity=%22.45%22/%3E%0A%3Crect%20x=%22104%22%20y=%2222%22%20width=%226%22%20height=%2224%22%20rx=%222%22%20fill=%22%235c1f31%22%20opacity=%22.55%22/%3E%0A%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Crect%20x=%220%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%3Crect%20x=%22113%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%0A%3C/svg%3E"); }
+.sve-nb-coach[data-nb-jump="B2"]::before { background-image: url("/images/ui/coach-teal.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20120%2068%22%3E%0A%3Crect%20x=%222%22%20y=%2261%22%20width=%22116%22%20height=%222.6%22%20fill=%22%236b4a2f%22/%3E%0A%3Cg%20fill=%22%238a6a44%22%3E%3Crect%20x=%226%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2219%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2232%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2245%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2258%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2271%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2284%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2297%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%22110%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3C/g%3E%0A%3Crect%20x=%2214%22%20y=%227%22%20width=%2292%22%20height=%228%22%20rx=%224%22%20fill=%22%23256672%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22%232f7d8c%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22none%22%20stroke=%22%231d5460%22%20stroke-width=%222%22/%3E%0A%3Crect%20x=%227%22%20y=%2243%22%20width=%22106%22%20height=%224%22%20fill=%22%23f2d492%22/%3E%0A%3Crect%20x=%2217%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2224.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M19%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Crect%20x=%2240%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2247.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M42%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Crect%20x=%2263%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2270.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M65%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Crect%20x=%2286%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2293.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M88%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%231d5460%22%20opacity=%22.45%22/%3E%0A%3Crect%20x=%22104%22%20y=%2222%22%20width=%226%22%20height=%2224%22%20rx=%222%22%20fill=%22%231d5460%22%20opacity=%22.55%22/%3E%0A%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Crect%20x=%220%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%3Crect%20x=%22113%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%0A%3C/svg%3E"); }
+.sve-nb-coach[data-nb-jump="S2"]::before { background-image: url("/images/ui/coach-red.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20120%2068%22%3E%0A%3Crect%20x=%222%22%20y=%2261%22%20width=%22116%22%20height=%222.6%22%20fill=%22%236b4a2f%22/%3E%0A%3Cg%20fill=%22%238a6a44%22%3E%3Crect%20x=%226%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2219%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2232%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2245%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2258%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2271%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2284%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2297%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%22110%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3C/g%3E%0A%3Crect%20x=%2214%22%20y=%227%22%20width=%2292%22%20height=%228%22%20rx=%224%22%20fill=%22%23e8dcc0%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22%23b8452c%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22none%22%20stroke=%22%237a2a16%22%20stroke-width=%222%22/%3E%0A%3Crect%20x=%227%22%20y=%2243%22%20width=%22106%22%20height=%224%22%20fill=%22%23f2d492%22/%3E%0A%3Crect%20x=%2217%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2224.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M19%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Crect%20x=%2240%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2247.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M42%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Crect%20x=%2263%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2270.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M65%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Crect%20x=%2286%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2293.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M88%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%237a2a16%22%20opacity=%22.45%22/%3E%0A%3Crect%20x=%22104%22%20y=%2222%22%20width=%226%22%20height=%2224%22%20rx=%222%22%20fill=%22%237a2a16%22%20opacity=%22.55%22/%3E%0A%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Crect%20x=%220%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%3Crect%20x=%22113%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%0A%3C/svg%3E"); }
+.sve-nb-coach[data-nb-jump="D1"]::before { background-image: url("/images/ui/coach-orange.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20120%2068%22%3E%0A%3Crect%20x=%222%22%20y=%2261%22%20width=%22116%22%20height=%222.6%22%20fill=%22%236b4a2f%22/%3E%0A%3Cg%20fill=%22%238a6a44%22%3E%3Crect%20x=%226%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2219%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2232%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2245%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2258%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2271%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2284%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2297%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%22110%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3C/g%3E%0A%3Crect%20x=%2214%22%20y=%227%22%20width=%2292%22%20height=%228%22%20rx=%224%22%20fill=%22%23c47f1d%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22%23e09a2e%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22none%22%20stroke=%22%239c6414%22%20stroke-width=%222%22/%3E%0A%3Crect%20x=%227%22%20y=%2243%22%20width=%22106%22%20height=%224%22%20fill=%22%23f2d492%22/%3E%0A%3Crect%20x=%2217%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2224.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M19%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Crect%20x=%2240%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2247.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M42%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Crect%20x=%2263%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2270.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M65%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Crect%20x=%2286%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2293.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M88%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%239c6414%22%20opacity=%22.45%22/%3E%0A%3Crect%20x=%22104%22%20y=%2222%22%20width=%226%22%20height=%2224%22%20rx=%222%22%20fill=%22%239c6414%22%20opacity=%22.55%22/%3E%0A%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Crect%20x=%220%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%3Crect%20x=%22113%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%0A%3Cpath%20d=%22M60%2017%20l2.2%204.4%204.8.7-3.5%203.4.8%204.8-4.3-2.3-4.3%202.3.8-4.8-3.5-3.4%204.8-.7z%22%20fill=%22%23fff3cc%22/%3E%3C/svg%3E"); }
+.sve-nb-coach[data-nb-jump="PC"]::before { background-image: url("/images/ui/coach-blue-pantry.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20120%2068%22%3E%0A%3Crect%20x=%222%22%20y=%2261%22%20width=%22116%22%20height=%222.6%22%20fill=%22%236b4a2f%22/%3E%0A%3Cg%20fill=%22%238a6a44%22%3E%3Crect%20x=%226%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2219%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2232%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2245%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2258%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2271%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2284%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2297%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%22110%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3C/g%3E%0A%3Crect%20x=%2214%22%20y=%227%22%20width=%2292%22%20height=%228%22%20rx=%224%22%20fill=%22%233a5875%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22%234a6b8a%22/%3E%0A%3Crect%20x=%227%22%20y=%2214%22%20width=%22106%22%20height=%2235%22%20rx=%227%22%20fill=%22none%22%20stroke=%22%232e4763%22%20stroke-width=%222%22/%3E%0A%3Crect%20x=%227%22%20y=%2243%22%20width=%22106%22%20height=%224%22%20fill=%22%23f2d492%22/%3E%0A%3Crect%20x=%2217%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2224.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M19%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Crect%20x=%2240%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2247.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M42%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Crect%20x=%2263%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2270.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M65%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Crect%20x=%2286%22%20y=%2225%22%20width=%2215%22%20height=%2214%22%20rx=%223%22%20fill=%22%23ffe9b8%22/%3E%3Ccircle%20cx=%2293.5%22%20cy=%2234%22%20r=%223.4%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%3Cpath%20d=%22M88%2039%20q5.5-4%2011%200%20v0%20h-11z%22%20fill=%22%232e4763%22%20opacity=%22.45%22/%3E%0A%3Crect%20x=%22104%22%20y=%2222%22%20width=%226%22%20height=%2224%22%20rx=%222%22%20fill=%22%232e4763%22%20opacity=%22.55%22/%3E%0A%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2230%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%226.5%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2290%22%20cy=%2254%22%20r=%222.4%22%20fill=%22%23cbb17d%22/%3E%0A%3Crect%20x=%220%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%3Crect%20x=%22113%22%20y=%2235%22%20width=%227%22%20height=%223%22%20rx=%221.5%22%20fill=%22%234a3320%22/%3E%0A%3Cg%3E%3Cpath%20d=%22M88%206%20h13%20l-2%207%20H90z%22%20fill=%22%23c89128%22/%3E%3Cpath%20d=%22M101%208%20q6-2%205%204%22%20fill=%22none%22%20stroke=%22%23c89128%22%20stroke-width=%222.4%22/%3E%3Cpath%20d=%22M94%202%20q2-2%200-4%22%20stroke=%22%23a87f4a%22%20fill=%22none%22%20stroke-width=%221.8%22/%3E%3C/g%3E%3C/svg%3E"); }
+.sve-nb-coach[data-nb-jump="PLATFORM"]::before { background-image: url("/images/ui/platform-shelter.webp"), url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20120%2068%22%3E%0A%3Crect%20x=%222%22%20y=%2261%22%20width=%22116%22%20height=%222.6%22%20fill=%22%236b4a2f%22/%3E%0A%3Cg%20fill=%22%238a6a44%22%3E%3Crect%20x=%226%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2219%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2232%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2245%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2258%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2271%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2284%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%2297%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3Crect%20x=%22110%22%20y=%2258%22%20width=%225%22%20height=%227%22%20rx=%221%22/%3E%3C/g%3E%0A%3Crect%20x=%2234%22%20y=%2252%22%20width=%2284%22%20height=%227%22%20fill=%22%23cbb17d%22/%3E%3Crect%20x=%2234%22%20y=%2252%22%20width=%2284%22%20height=%222%22%20fill=%22%238a6a44%22/%3E%0A%3Cpath%20d=%22M30%2022%20L60%208%20L118%208%20L118%2022%20q-7%206-14%200%20q-7%206-14%200%20q-7%206-14%200%20q-7%206-14%200%20q-7%206-14%200%20q-6%205-12%200z%22%20fill=%22%23b8452c%22%20stroke=%22%237a2a16%22%20stroke-width=%222%22/%3E%0A%3Crect%20x=%2244%22%20y=%2224%22%20width=%224%22%20height=%2228%22%20fill=%22%236b4a2f%22/%3E%3Crect%20x=%2272%22%20y=%2224%22%20width=%224%22%20height=%2228%22%20fill=%22%236b4a2f%22/%3E%3Crect%20x=%22104%22%20y=%2224%22%20width=%224%22%20height=%2228%22%20fill=%22%236b4a2f%22/%3E%0A%3Ccircle%20cx=%2258%22%20cy=%2232%22%20r=%223.4%22%20fill=%22%23f2b84b%22/%3E%3Ccircle%20cx=%2290%22%20cy=%2232%22%20r=%223.4%22%20fill=%22%23f2b84b%22/%3E%0A%3Crect%20x=%2214%22%20y=%2226%22%20width=%227%22%20height=%2218%22%20rx=%223%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2217.5%22%20cy=%2231%22%20r=%222.4%22%20fill=%22%23e0392b%22/%3E%3Ccircle%20cx=%2217.5%22%20cy=%2238%22%20r=%222.4%22%20fill=%22%233d9b4f%22/%3E%0A%3Crect%20x=%2216%22%20y=%2244%22%20width=%223%22%20height=%2215%22%20fill=%22%234a3320%22/%3E%3C/svg%3E"); }
+.sve-nb-coach:hover::before { transform: translateY(-2px); }
+.sve-nb-coach-badges { order: 0; flex-wrap: nowrap; min-height: 18px; }
+.sve-nb-coach strong {
+  order: 2; font-family: var(--sve-font-display); font-size: 0.92rem;
+  color: var(--zc, #16283c);
+}
+.sve-nb-coach small { order: 3; }
+.sve-nb-coach .sve-nb-win-chip {
+  order: 4; margin-top: 5px; padding: 2px 9px;
+  font-family: var(--sve-font-mono); letter-spacing: 0.08em;
+  color: #6e5225; background: #fff6e2;
+  border: 1.5px dashed rgba(168, 127, 74, 0.8); border-radius: 4px;
+}
+.sve-nb-coach-badges em { background: #16283c; color: #fce79a; padding: 2px 8px; }
+.sve-nb-coach-badges mark {
+  background: #c93e16; color: #fff8eb; padding: 2px 8px;
+  box-shadow: 0 0 0 2px rgba(201, 62, 22, 0.3), 0 0 12px rgba(242, 184, 75, 0.8);
+}
+.sve-nb-coach.has-quest {
+  border-color: #c93e16;
+  box-shadow: 0 0 0 2px rgba(201, 62, 22, 0.35), 0 6px 16px rgba(201, 62, 22, 0.2);
+}
+.sve-nb-coach.is-here {
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(242, 184, 75, 0.5), transparent 65%),
+    linear-gradient(180deg, #fff6da, #f6dfae);
+  border-color: #c89128;
+  box-shadow: 0 0 0 2.5px rgba(242, 184, 75, 0.75), 0 8px 20px rgba(168, 127, 74, 0.35);
+}
+.sve-nb-coach.is-here .sve-nb-coach-badges::before {
+  /* Vanu pin perched on your coach */
+  content: ""; position: absolute; top: -34px; left: -18px;
+  width: 52px; height: 52px; z-index: 2; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2064%2064%22%3E%0A%3Ccircle%20cx=%2232%22%20cy=%2236%22%20r=%2221%22%20fill=%22%23fff6e3%22%20stroke=%22%238a6a44%22%20stroke-width=%222.5%22/%3E%0A%3Cpath%20d=%22M13%2030%20a21%2021%200%200%201%2038%200%20l-4%203%20a17%2015%200%200%200-30%200z%22%20fill=%22%231b7f7a%22/%3E%0A%3Cpath%20d=%22M32%208%20q7-6%2012-1%20q-6%201-8%206z%22%20fill=%22%23f2b84b%22/%3E%0A%3Ccircle%20cx=%2232%22%20cy=%2220%22%20r=%223.6%22%20fill=%22%23f2b84b%22%20stroke=%22%23b83b14%22%20stroke-width=%221.4%22/%3E%0A%3Ccircle%20cx=%2224%22%20cy=%2237%22%20r=%222.6%22%20fill=%22%23241911%22/%3E%3Ccircle%20cx=%2240%22%20cy=%2237%22%20r=%222.6%22%20fill=%22%23241911%22/%3E%0A%3Cpath%20d=%22M25%2044%20q7%206%2014%200%22%20fill=%22none%22%20stroke=%22%23241911%22%20stroke-width=%222.6%22%20stroke-linecap=%22round%22/%3E%0A%3Ccircle%20cx=%2218%22%20cy=%2243%22%20r=%223.4%22%20fill=%22%23f2a18a%22%20opacity=%22.8%22/%3E%3Ccircle%20cx=%2246%22%20cy=%2243%22%20r=%223.4%22%20fill=%22%23f2a18a%22%20opacity=%22.8%22/%3E%0A%3Crect%20x=%228%22%20y=%2234%22%20width=%226%22%20height=%2211%22%20rx=%223%22%20fill=%22%23c89128%22/%3E%3Crect%20x=%2250%22%20y=%2234%22%20width=%226%22%20height=%2211%22%20rx=%223%22%20fill=%22%23c89128%22/%3E%0A%3Cpath%20d=%22M27%2058%20l5%206%205-6z%22%20fill=%22%23b83b14%22/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 4px 5px rgba(74, 51, 32, 0.35));
+  animation: sve-nb-vanu-bob 2.2s ease-in-out infinite;
+}
+@keyframes sve-nb-vanu-bob {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-4px) rotate(2deg); }
+}
+.sve-nb-coach:focus-visible {
+  outline: 3px solid #1b7f7a; outline-offset: 2px;
+}
+.sve-nb-legend strong {
+  padding: 1px 7px; border: 1.5px solid rgba(168, 127, 74, 0.8);
+  border-bottom-width: 3px; border-radius: 6px; background: #fffaf0;
+  font-family: var(--sve-font-mono); font-size: 0.66rem;
+}
+
+@media (max-width: 820px) {
+  .sve-nb-map-track::before { display: none; } /* grid wraps: no single rail */
+  .sve-nb-badge-card:not(.is-vinyl):not(:has(> small)) { padding-left: 40%; }
+}
+@media (max-width: 560px) {
+  .sve-nb-chip-grid { grid-template-columns: 1fr; }
+  .sve-nb-map-track { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sve-nb-progress:has(> button[data-nb-postcard])::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sve-nb-coach.is-here .sve-nb-coach-badges::before { animation: none; }
+  .sve-nb-badge-card.is-vinyl b, .sve-nb-coach::before { transition: none; }
+  .sve-nb-badge-card.is-vinyl:hover b { transform: none; }
+}
