@@ -368,7 +368,7 @@ export function renderDepartureBoard(
   // Top marquee strip — Swarna Vana × Sarvam × Saaras crossover!
   const strip = h('div', 'sve-jx-strip');
   const brandPill = h('span', 'sve-jx-collab-pill');
-  brandPill.append(h('span', 'sve-jx-pulse-dot'), h('span', undefined, 'SWARNA VANA × SARVAM × SAARAS · TRACK 04'));
+  brandPill.append(h('span', 'sve-jx-pulse-dot'), h('span', undefined, 'SWARNA × SARVAM × SAARAS · TRACK 04'));
   strip.append(
     brandPill,
     h('span', 'sve-jx-strip-mid', '12904 · प्रस्थान · Live AI Indian Express'),
@@ -377,8 +377,8 @@ export function renderDepartureBoard(
 
   // Split-flap hero title + live animated Sarvam Model Fleet Express!
   const head = h('header', 'sve-jx-head');
-  const title = h('h1', 'sve-p-title sve-jx-title', undefined, { id: 'sve-p-board-title', 'aria-label': 'Swarna Vana Express' });
-  title.append(splitFlap('SWARNA VANA'), splitFlap('EXPRESS'));
+  const title = h('h1', 'sve-p-title sve-jx-title', undefined, { id: 'sve-p-board-title', 'aria-label': 'Swarna Express' });
+  title.append(splitFlap('SWARNA'), splitFlap('EXPRESS'));
 
   const trainCanvas = h('canvas', 'sve-jx-train-canvas', undefined, { 'aria-hidden': 'true' });
 

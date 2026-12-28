@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🚂 Swarna Vana Express — *Adhuri Baat*
+# 🚂 Swarna Express — *Adhuri Baat*
 ### *The Unfinished Conversation*
 
 **Amit boards the train carrying a voicemail from his Nani that he cannot understand; every passenger is carrying one unsaid thing to someone they won't say it to directly — and Amit, the only one who can move freely between coaches and languages, must carry those sentences across, in the right language and the right tone, before their owners alight. Carrying other people's sentences is how he learns to hear hers.**
@@ -10,7 +10,7 @@
 
 *Don't study a language. Travel in it.*
 
-<img src="docs/hero_demo.gif" alt="The Swarna Vana Express train world — coaches, passengers, musical window" width="720" />
+<img src="docs/hero_demo.gif" alt="The Swarna Express train world — coaches, passengers, musical window" width="720" />
 
 </div>
 
