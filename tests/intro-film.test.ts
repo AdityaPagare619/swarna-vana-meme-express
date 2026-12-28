@@ -2,7 +2,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  INTRO_CHAPTERS, INTRO_FILM, introChapterAt, introShouldIdleBuffer,
+  INTRO_CHAPTERS, INTRO_FILM, introChapterAt, introCoverSoundHint, introShouldIdleBuffer,
 } from '../src/ui/openingCutscene';
 
 const src = readFileSync(new URL('../src/ui/openingCutscene.ts', import.meta.url), 'utf8');
@@ -67,5 +67,34 @@ describe('intro film player UX', () => {
     expect(css).toContain('#16283c');
     expect(css).toMatch(/@media \(max-width: 640px\) \{[^}]*\.sve-introfilm/);
     expect(css).toContain('prefers-reduced-motion');
+  });
+});
+
+describe('intro film mute intent', () => {
+  it('cover hint reflects actual mute state', () => {
+    expect(introCoverSoundHint(false)).toContain('sound on');
+    expect(introCoverSoundHint(true)).toContain('currently muted — Play turns sound on');
+    expect(introCoverSoundHint(true)).not.toContain('· sound on ·');
+    expect(introCoverSoundHint(true, 'legacy')).toContain('currently muted');
+    expect(introCoverSoundHint(false, 'legacy')).toContain('sound + foley on');
+    expect(src).toContain('id="intro-sound-hint"');
+    expect(src).toContain('soundHint.textContent = introCoverSoundHint(muted');
+  });
+  it('Play explicitly unmutes film + master before play()', () => {
+    const start = src.slice(src.lastIndexOf('function startFilm()'));
+    const unmute = start.indexOf('bgmGate.setMasterMuted(false)');
+    expect(start).toContain('bgmGate.setMuted(false)');
+    expect(start).toContain('video.muted = false');
+    expect(unmute).toBeGreaterThan(-1);
+    expect(unmute).toBeLessThan(start.indexOf('video.play()'));
+    // legacy fallback same intent
+    expect(src).toContain('audio.muted = false');
+  });
+  it('mute button still works during film; resume does not force-unmute', () => {
+    expect(src).toContain("muteBtn.addEventListener('click'");
+    expect(src).toContain('else bgmGate.setMuted(true)');
+    expect(src).toContain('const unsubscribeBgm = bgmGate.subscribe(applyMute)');
+    const toggle = src.slice(src.lastIndexOf('function togglePlay()'), src.lastIndexOf('function seekTo'));
+    expect(toggle).not.toContain('setMasterMuted(false)');
   });
 });

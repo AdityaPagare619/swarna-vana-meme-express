@@ -359,6 +359,8 @@ function renderLegacyOpeningCutscene(
       btn.setAttribute('aria-pressed', String(bgmGate.isMasterMuted));
       btn.classList.toggle('is-active', !bgmGate.isMasterMuted);
     }
+    const hint = container.querySelector<HTMLElement>('#film-sound-hint');
+    if (hint) hint.textContent = introCoverSoundHint(silenced, 'legacy');
   };
   applySongMute(bgmGate.isMuted);
   const unsubscribeBgm = bgmGate.subscribe((st) => applySongMute(st.muted));
@@ -397,7 +399,7 @@ function renderLegacyOpeningCutscene(
           <span class="sve-film-play-icon">▶</span>
           <span>Play Opening Film</span>
         </button>
-        <small class="sve-film-sound-hint">♪ 0:53 remixed cut · sound + foley on</small>
+        <small class="sve-film-sound-hint" id="film-sound-hint">${introCoverSoundHint(bgmGate.isMuted || bgmGate.isMasterMuted, 'legacy')}</small>
       </div>
 
       <header class="sve-film-corner-bar">
@@ -802,6 +804,13 @@ function renderLegacyOpeningCutscene(
   }
 
   function startFilm(): void {
+    // Pressing Play is explicit intent to hear the film: clear persisted
+    // song + master mute (cover hint promised sound). Mute button during
+    // the film still silences via the gate subscription.
+    bgmGate.setMuted(false);
+    bgmGate.setMasterMuted(false);
+    audio.muted = false;
+    applySongMute(false);
     started = true;
     root.classList.add('is-started');
     cover.classList.add('is-gone');
@@ -1007,6 +1016,18 @@ export function introShouldIdleBuffer(env: {
   return true;
 }
 
+/** Cover hint must reflect actual mute state, never promise silent sound. */
+export function introCoverSoundHint(muted: boolean, variant: 'film' | 'legacy' = 'film', suffix = ''): string {
+  if (variant === 'legacy') {
+    return muted
+      ? '♪ 0:53 remixed cut · currently muted — Play turns sound on'
+      : '♪ 0:53 remixed cut · sound + foley on';
+  }
+  return muted
+    ? `1:15 · currently muted — Play turns sound on · skip anytime${suffix}`
+    : `1:15 · sound on · skip anytime${suffix}`;
+}
+
 export function renderOpeningCutscene(
   container: HTMLElement,
   opts: OpeningCutsceneOptions,
@@ -1062,7 +1083,7 @@ export function renderOpeningCutscene(
         <button type="button" class="sve-introfilm-play" id="intro-play">
           <span class="sve-introfilm-play-icon">▶</span><span>Play opening film</span>
         </button>
-        <small>1:15 · sound on · skip anytime${idleBufferOk ? '' : ' · data-saver: loads on play'}</small>
+        <small id="intro-sound-hint">${introCoverSoundHint(bgmGate.isMuted || bgmGate.isMasterMuted, 'film', idleBufferOk ? '' : ' · data-saver: loads on play')}</small>
         <div class="sve-introfilm-chapters" aria-hidden="true">
           ${INTRO_CHAPTERS.map((c) => `<span>${c.label}</span>`).join('<i>·</i>')}
         </div>
@@ -1105,12 +1126,15 @@ export function renderOpeningCutscene(
   const chapterLabel = container.querySelector<HTMLElement>('#intro-chapter-label')!;
   const buffering = container.querySelector<HTMLElement>('#intro-buffering')!;
   const veil = container.querySelector<HTMLElement>('#intro-veil')!;
+  const soundHint = container.querySelector<HTMLElement>('#intro-sound-hint')!;
 
   const applyMute = (): void => {
     const muted = bgmGate.isMuted || bgmGate.isMasterMuted;
     video.muted = muted;
     muteBtn.textContent = muted ? '🔇' : '🔊';
     muteBtn.setAttribute('aria-pressed', String(muted));
+    soundHint.textContent = introCoverSoundHint(muted, 'film',
+      idleBufferOk ? '' : ' · data-saver: loads on play');
   };
   applyMute();
   const unsubscribeBgm = bgmGate.subscribe(applyMute);
@@ -1179,6 +1203,15 @@ export function renderOpeningCutscene(
   }
 
   function startFilm(): void {
+    // Pressing Play is explicit intent to hear the film: clear persisted
+    // song + master mute before play() so it never starts silent while
+    // the cover says sound on. Only on initial start — pausing/resuming
+    // or replaying after muting mid-film respects that mute, and the
+    // mute button keeps working during the film via the gate.
+    bgmGate.setMuted(false);
+    bgmGate.setMasterMuted(false);
+    video.muted = false;
+    if (video.volume === 0) video.volume = 1;
     started = true;
     root.classList.add('is-started');
     cover.classList.add('is-gone');
