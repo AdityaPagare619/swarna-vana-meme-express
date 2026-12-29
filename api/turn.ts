@@ -588,7 +588,8 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
         },
         sessionId: sessionIdOf(body.sessionId),
       });
-      if (sarvamMode() === 'live' && cloned.meta.source === 'seed-fallback') {
+      // mock/seed-fallback is never live
+      if (sarvamMode() === 'live' && cloned.meta.source !== 'live') {
         send(res, cloned.meta.error?.status === 422 ? 422 : 502, ivcError(cloned.meta, 'Voice cloning')); return;
       }
       send(res, 200, cloned);
@@ -624,7 +625,8 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
         pitch: typeof body.pitch === 'number' && Number.isFinite(body.pitch) ? Math.min(0.5, Math.max(-0.5, body.pitch)) : undefined,
         sessionId: sessionIdOf(body.sessionId),
       });
-      if (sarvamMode() === 'live' && spoken.meta.source === 'seed-fallback') {
+      // mock silent WAV is never live
+      if (sarvamMode() === 'live' && spoken.meta.source !== 'live') {
         send(res, spoken.meta.error?.status === 422 ? 422 : 502, ivcError(spoken.meta, 'Twin speech')); return;
       }
       send(res, 200, spoken);
@@ -635,7 +637,7 @@ async function handleRequest(req: Req, res: Res, headerKey?: string): Promise<vo
       const voiceHandle = str(body.voiceHandle);
       if (!voiceHandle) { send(res, 400, { error: 'ivc_delete requires voiceHandle' }); return; }
       const deleted = await deleteVoice({ voiceHandle, sessionId: sessionIdOf(body.sessionId) });
-      if (!deleted.deleted && sarvamMode() === 'live' && deleted.meta.source === 'seed-fallback') {
+      if (!deleted.deleted && sarvamMode() === 'live' && deleted.meta.source !== 'live') {
         send(res, 502, { error: 'ivc_delete_failed', retryable: true }); return;
       }
       send(res, 200, deleted);
