@@ -5,7 +5,7 @@
 
 **Amit boards the train carrying a voicemail from his Nani that he cannot understand; every passenger is carrying one unsaid thing to someone they won't say it to directly — and Amit, the only one who can move freely between coaches and languages, must carry those sentences across, in the right language and the right tone, before their owners alight. Carrying other people's sentences is how he learns to hear hers.**
 
-[![Play](https://img.shields.io/badge/PLAY-swarna--meme--express.vercel.app-c0391f?style=for-the-badge)](https://swarna-meme-express.vercel.app)
+[![Play](https://img.shields.io/badge/PLAY-swarna--express.vercel.app-c0391f?style=for-the-badge)](https://swarna-express.vercel.app/)
 [![Sarvam Hackathon](https://img.shields.io/badge/SARVAM_HACKATHON-Track_04_·_Learn_a_New_Skill-16283c?style=for-the-badge)](https://www.sarvam.ai/year-end-hackathon)
 
 *Don't study a language. Travel in it.*
