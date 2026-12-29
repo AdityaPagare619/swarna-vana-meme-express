@@ -3,6 +3,14 @@
 Judges get live voices with zero friction; burn is bounded; power users
 bring their own key for unlimited.
 
+> **Current deploy state (29 Dec 2026):** the hosted key/env below are set
+> on the **test** Vercel project (https://swarna-adhuri-test.vercel.app)
+> only. The **main** project (https://swarna-meme-express.vercel.app) does
+> not have them yet and therefore plays scripted (mock); setting the three
+> env vars on main + redeploying is the pending manual step. Do not claim
+> hosted-live on main until that is done and verified. BYOK goes live on
+> either link.
+
 ## Payers
 - **Host** — `SARVAM_API_KEY` + `SARVAM_MODE=live` in Vercel env only.
   Pays for keyless visitors, subject to caps below.

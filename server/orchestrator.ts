@@ -20,7 +20,10 @@
 // NO FAKE: in live mode (SARVAM_MODE=live + key) a failed/blocked call throws
 // LiveCallFailedError (api/turn.ts → HTTP 502 {error:'live_call_failed',
 // retryable:true}) — seed dialogue is NEVER dressed as a live reply, and a
-// wrapper result whose meta.source is 'seed-fallback' counts as failure.
+// wrapper result whose meta.source is 'seed-fallback' OR 'mock' counts as
+// failure. A host-cap forceMock (guard.isForceMock) makes the effective
+// mode mock for THIS request, so capped replies/transcripts/voice are
+// labelled mock/scripted — never live (29 Dec audit, capped mislabelling).
 // Keyless mock mode answers from the seed engine, clearly source:'mock'.
 // No credit is spent without SARVAM_MODE=live + a key.
 
@@ -42,7 +45,7 @@ import {
   detectAcousticSlip, evaluateAndRecordTurn, getApnaSnapshot, gossipPromptSummary,
   recordRhymeClashOutcome, recordTelegram, resetGossipForTests,
 } from './gossipGraph.js';
-import { getActiveApiKey, hasServerApiKey, redact, sarvamPostJson, SarvamValidationError } from './sarvam/guard.js';
+import { getActiveApiKey, hasServerApiKey, isForceMock, redact, sarvamPostJson, SarvamValidationError } from './sarvam/guard.js';
 import { resolveBulbulTransportLang, VERIFIED_NPC_SPEAKER_IDS, voiceForNpc, type VoiceLangCode } from '../src/content/voices.js';
 
 export { getApnaSnapshot, gossipPromptSummary, resetGossipForTests };
@@ -89,8 +92,13 @@ function env(name: string): string | undefined {
   return v && v.trim() ? v.trim() : undefined;
 }
 
-/** Effective mode: live only when explicitly requested AND a key (BYOK header or server env) is present. */
+/** Effective mode: live only when explicitly requested AND a key (BYOK
+ *  header or server env) is present AND this request was not force-mocked
+ *  by the host cap (api/turn.ts forceMockForRequest). Capped = mock here
+ *  exactly as in guard.sarvamMode(), so nothing downstream can label
+ *  capped seed/mock output as live. */
 export function getSarvamMode(): SarvamMode {
+  if (isForceMock()) return 'mock'; // host cap reached → scripted, never fake live
   return env('SARVAM_MODE')?.toLowerCase() === 'live' && !!getActiveApiKey() ? 'live' : 'mock';
 }
 /** What the operator asked for, even if the key is missing (health honesty). */
@@ -346,14 +354,23 @@ function reportedCredits(v: unknown): number | undefined {
   return typeof meta === 'number' && Number.isFinite(meta) && meta >= 0 ? meta : undefined;
 }
 /** Wrapper-reported provenance (meta.source). 'seed-fallback' in live mode
- *  means the live call failed inside the guard — a failure, never a reply. */
+ *  means the live call failed inside the guard — a failure, never a reply.
+ *  'mock' in live mode is the same failure (e.g. a capped/force-mocked
+ *  wrapper answering under a live-labelled request): reject, never dress
+ *  invented transcripts / silent WAV / seed lines as live. */
 function metaSource(v: unknown): TurnSource | undefined {
   const s = asRecord(asRecord(v).meta).source ?? asRecord(v).source;
   return s === 'mock' || s === 'live' || s === 'seed-fallback' ? s : undefined;
 }
+/** True when the wrapper itself says this result is not live output. */
+function isNonLiveSource(v: unknown): boolean {
+  const s = metaSource(v);
+  return s === 'seed-fallback' || s === 'mock';
+}
 /** Charge the ledger only for genuine live calls; mock turns cost ₹0. */
 function chargeLive(product: SarvamProduct, raw: unknown, estimate: number): number {
-  return getSarvamMode() === 'live' ? charge(product, reportedCredits(raw) ?? estimate) : 0;
+  return getSarvamMode() === 'live' && !isNonLiveSource(raw)
+    ? charge(product, reportedCredits(raw) ?? estimate) : 0;
 }
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
@@ -892,7 +909,7 @@ export async function selectReviewWords(
         adapter.embedding({ texts: [context.contextText, ...words], model: 'embeddinggemma-2' }),
         TIMEOUTS.embedding, 'embedding');
       const vectors = (asRecord(raw).embeddings ?? asRecord(raw).vectors) as unknown;
-      if (getSarvamMode() === 'live' && metaSource(raw) === 'seed-fallback')
+      if (getSarvamMode() === 'live' && isNonLiveSource(raw))
         throw new Error('embedding: live call failed, using rotation');
       if (Array.isArray(vectors) && vectors.length === words.length + 1 &&
           vectors.every((v) => Array.isArray(v) && v.every((n) => typeof n === 'number'))) {
@@ -953,7 +970,7 @@ export async function getAmbientGossip(req: AmbientRequest): Promise<AmbientGoss
   const seedKey = req.seedLines?.length
     ? hashCode(req.seedLines.slice(0, 6).join('\n')).toString(36)
     : 'default';
-  const key = `${req.routeId}|${req.lang}|${req.coach}|${[...reviewWords].sort().join(',')}|${seedKey}`;
+  const key = `${getSarvamMode()}|${req.routeId}|${req.lang}|${req.coach}|${[...reviewWords].sort().join(',')}|${seedKey}`;
   const hit = ambientCache.get(key);
   // A cached mock line must never be served as live gossip (or vice versa), and respect TTL.
   if (hit && hit.expiresAt > Date.now() && (getSarvamMode() === 'live') === (hit.value.source === 'live')) {
@@ -993,7 +1010,7 @@ export async function getAmbientGossip(req: AmbientRequest): Promise<AmbientGoss
         } catch { lines = text.split('\n').map((l) => l.trim()).filter(Boolean); }
       }
       if (!lines.length) throw new Error('llm105b gossip: no lines');
-      if (getSarvamMode() === 'live' && metaSource(raw) === 'seed-fallback')
+      if (getSarvamMode() === 'live' && isNonLiveSource(raw))
         throw new Error('llm105b gossip: live call failed inside guard');
       const credits = chargeLive('llm105b', raw, estimateCredits.llm105b(prompt, lines.join(' ')));
       recordSuccess();
@@ -1048,8 +1065,9 @@ export interface TranscriptionResult {
 }
 
 /** Hawker/platform/pantry orders → Dictate (vocabulary-biased, ≤30s clips);
- *  seated bay / TTE conversation → Saaras codemix. Keyless: honest empty
- *  transcript (mic-free domino/type parity carries the game), never faked. */
+ *  seated bay / TTE conversation → Saaras codemix. Keyless or host-capped:
+ *  honest empty transcript (mic-free domino/type parity carries the game),
+ *  never an invented transcript dressed as heard speech. */
 export async function transcribe(req: TranscribeRequest): Promise<TranscriptionResult> {
   const hawkerish = req.coach === 'PLATFORM' || req.coach === 'PC' ||
     /hawker|chai|wallah|cook|stall/i.test(req.npc ?? '');
@@ -1062,7 +1080,9 @@ export async function transcribe(req: TranscribeRequest): Promise<TranscriptionR
       throw new LiveCallFailedError(`${product}: no usable live adapter (or breaker open)`);
     return {
       transcript: '', product, creditsSpent: 0, source: 'mock',
-      note: 'No live ASR available keyless — use domino/type input, or set SARVAM_MODE=live with a key.',
+      note: isForceMock()
+        ? 'Live limit reached — transcription is scripted/off for this request; use domino/type input or add your own Sarvam key.'
+        : 'No live ASR available keyless — use domino/type input, or set SARVAM_MODE=live with a key.',
     };
   }
   const safeDuration = typeof req.durationSec === 'number' && Number.isFinite(req.durationSec)
@@ -1081,9 +1101,19 @@ export async function transcribe(req: TranscribeRequest): Promise<TranscriptionR
         : { mode: 'codemix', keyterms: (req.vocabulary ?? []).slice(0, 100) }),
     }), TIMEOUTS[product], product);
     recordLatency(product, Date.now() - t0);
-    // A guard seed-fallback transcript is invented text — never return it live.
-    if (getSarvamMode() === 'live' && metaSource(raw) === 'seed-fallback')
-      throw new Error(`${product}: live call failed inside guard`);
+    // A mock/seed-fallback transcript is invented text — never return it,
+    // live (reject) or mock (empty + honest note; clients may not check
+    // the source label before treating a transcript as heard speech).
+    if (isNonLiveSource(raw)) {
+      if (getSarvamMode() === 'live')
+        throw new Error(`${product}: live call returned ${metaSource(raw)} inside guard`);
+      return {
+        transcript: '', product, source: 'mock', creditsSpent: 0,
+        note: isForceMock()
+          ? 'Live limit reached — transcription is scripted/off for this request; use domino/type input or add your own Sarvam key.'
+          : `${product} is mock/scripted — no live ASR heard this clip; use domino/type input.`,
+      };
+    }
     const transcript = pickString(raw, ['transcript', 'text', 'transcription']) ?? '';
     if (!transcript) throw new Error(`${product}: empty transcript`);
     const credits = chargeLive(product, raw,
@@ -1265,7 +1295,7 @@ async function adapterTurn(
           choices: ['greet', 'ask-where', 'numbers', 'order', 'polite', 'time', 'negotiate', 'thank', 'chat'],
         }), TIMEOUTS.prism, 'prism');
         recordLatency('prism', Date.now() - t0);
-        if (live && metaSource(raw) === 'seed-fallback') throw new Error('prism live call failed');
+        if (live && isNonLiveSource(raw)) throw new Error('prism live call failed');
         const r = asRecord(raw);
         const intent = pickString(raw, ['intent', 'choice', 'label']);
         const rawPoliteness = typeof r.politeness === 'number' ? r.politeness
@@ -1302,7 +1332,7 @@ async function adapterTurn(
           sourceLanguageCode: 'auto', targetLanguageCode: req.lang,
         }), 4_000, 'mayura-read');
         recordLatency('mayura', Date.now() - t0);
-        if (metaSource(raw) === 'seed-fallback') throw new Error('mayura live call failed');
+        if (isNonLiveSource(raw)) throw new Error('mayura live call failed');
         const read = pickString(raw, ['translatedText', 'translation', 'text']);
         if (read && read !== req.playerText.trim()) mayuraReading = read;
         spent += chargeLive('mayura', raw, estimateCredits.mayura(req.playerText));
@@ -1342,7 +1372,7 @@ async function adapterTurn(
   }), TIMEOUTS.llm105b, 'llm105b');
   recordLatency('llm105b', Date.now() - llmT0);
   // NO FAKE: a guard seed-fallback dressed in reply shape is a failed call.
-  if (live && metaSource(rawReply) === 'seed-fallback')
+  if (live && isNonLiveSource(rawReply))
     throw new LiveCallFailedError('llm105b live call failed inside guard');
   const replyRec = asRecord(rawReply);
   let native = pickString(rawReply, ['native', 'nativeScript', 'npcNative']);
@@ -1400,7 +1430,7 @@ async function adapterTurn(
           sourceLanguageCode: req.lang, targetLanguageCode: 'en-IN',
         }), TIMEOUTS.mayura, 'mayura');
         recordLatency('mayura', Date.now() - t0);
-        if (live && metaSource(raw) === 'seed-fallback') throw new Error('mayura gloss live call failed');
+        if (live && isNonLiveSource(raw)) throw new Error('mayura gloss live call failed');
         const translated = pickString(raw, ['translatedText', 'translation', 'gloss', 'text']);
         if (translated) gloss = translated;
         spent += chargeLive('mayura', raw, estimateCredits.mayura(native!));
@@ -1430,7 +1460,7 @@ async function adapterTurn(
           npcName: req.npc,
         }), TIMEOUTS.bulbul, 'bulbul');
         recordLatency('bulbul', Date.now() - t0);
-        if (live && metaSource(raw) === 'seed-fallback') throw new Error('bulbul live call failed');
+        if (live && isNonLiveSource(raw)) throw new Error('bulbul live call failed');
         const url = pickString(raw, ['audioUrl', 'url', 'dataUrl']);
         const b64 = pickString(raw, ['audioBase64', 'audio', 'base64']);
         audioUrl = url ?? (b64 ? `data:audio/wav;base64,${b64}` : undefined);
@@ -1588,6 +1618,8 @@ export interface SpeakResponse {
   source: TurnSource;
   cached: boolean;
   creditsSpent: number;
+  /** Honest no-voice explanation when source is mock (keyless / capped). */
+  note?: string;
 }
 const SPEAK_CACHE_MAX = 256;
 const SPEAK_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -1629,8 +1661,11 @@ export async function speakText(input: SpeakRequest): Promise<SpeakResponse> {
         source: 'mock',
         cached: false,
         creditsSpent: 0,
+        note: isForceMock()
+          ? 'Live limit reached — voice is scripted/off for this request; add your own Sarvam key for live Bulbul.'
+          : 'Mock/scripted — no live Bulbul voice without SARVAM_MODE=live and a key.',
       };
-      return out;
+      return out; // never cached: no silent WAV standing in for speech
     }
     const est = estimateCredits.bulbul(text);
     if (live && capExceeded(est)) {
@@ -1652,8 +1687,20 @@ export async function speakText(input: SpeakRequest): Promise<SpeakResponse> {
         npcName: input.npc,
       }), TIMEOUTS.bulbul, 'bulbul');
       recordLatency('bulbul', Date.now() - t0);
-      if (live && metaSource(raw) === 'seed-fallback') {
-        throw new Error('bulbul live call failed inside guard');
+      if (isNonLiveSource(raw)) {
+        // Mock/seed-fallback audio is a silent WAV placeholder. In live it
+        // is a failed call; in mock it is dropped entirely — never
+        // returned, never cached (as live or anything else).
+        if (live) throw new Error(`bulbul live call returned ${metaSource(raw)} inside guard`);
+        return {
+          speakerUsed: voice.speaker,
+          source: 'mock',
+          cached: false,
+          creditsSpent: 0,
+          note: isForceMock()
+            ? 'Live limit reached — voice is scripted/off for this request; add your own Sarvam key for live Bulbul.'
+            : 'Mock/scripted — no live Bulbul voice without SARVAM_MODE=live and a key.',
+        };
       }
       const url = pickString(raw, ['audioUrl', 'url', 'dataUrl']);
       const b64 = pickString(raw, ['audioBase64', 'audio', 'base64']);
@@ -1669,7 +1716,9 @@ export async function speakText(input: SpeakRequest): Promise<SpeakResponse> {
         cached: false,
         creditsSpent: round6(creditsSpent),
       };
-      speakCache.set(key, { value: out, expiresAt: Date.now() + SPEAK_CACHE_TTL_MS });
+      // Cache only real audio whose label matches this request's mode
+      // (key already embeds mode; the hit check re-verifies the label).
+      if (audioUrl) speakCache.set(key, { value: out, expiresAt: Date.now() + SPEAK_CACHE_TTL_MS });
       if (speakCache.size > SPEAK_CACHE_MAX) {
         const oldest = speakCache.keys().next().value;
         if (oldest) speakCache.delete(oldest);
@@ -1928,7 +1977,7 @@ export async function handleRhymeClash(input: RhymeClashRequest): Promise<RhymeC
         sessionId: req.sessionId,
       }), TIMEOUTS.prism, 'prism-clash');
       recordLatency('prism', Date.now() - t0);
-      if (live && metaSource(rawPrism) === 'seed-fallback') throw new Error('prism clash seed-fallback');
+      if (live && isNonLiveSource(rawPrism)) throw new Error('prism clash seed-fallback');
       const parsed = parsePrismClashAnswers(rawPrism);
       if (parsed.register) register = parsed.register;
       if (parsed.hookMatch !== undefined) hookMatch = parsed.hookMatch;
@@ -2025,7 +2074,7 @@ export async function handleRhymeClash(input: RhymeClashRequest): Promise<RhymeC
         messages: [{ role: 'system', content: clashSystem }, { role: 'user', content: clashUser }],
       }), TIMEOUTS.llm105b, 'llm105b-clash');
       recordLatency('llm105b', Date.now() - llmT0);
-      if (live && metaSource(rawReply) === 'seed-fallback') {
+      if (live && isNonLiveSource(rawReply)) {
         throw new LiveCallFailedError('rhyme_clash: llm105b seed-fallback');
       }
       const parsedObj = extractJsonObject(pickString(rawReply, ['text', 'content', 'reply']) ?? '');
@@ -2221,7 +2270,7 @@ export async function generateLiveEvent(input: GenerateEventRequest): Promise<Ge
             messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
           }, { timeoutMs: 20_000 }), 20_000, 'llm105b-event');
       recordLatency('llm105b', Date.now() - t0);
-      if (live && metaSource(raw) === 'seed-fallback') {
+      if (live && isNonLiveSource(raw)) {
         throw new LiveCallFailedError('generate_event: live call fell back');
       }
       const rawRec = asRecord(raw);
@@ -2485,7 +2534,7 @@ export async function getAmbientVoices(input: AmbientVoicesRequest): Promise<Amb
             messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
           }, { timeoutMs: TIMEOUTS.llm105b }), TIMEOUTS.llm105b, 'llm105b-ambient-voices');
       recordLatency('llm105b', Date.now() - t0);
-      if (live && metaSource(raw) === 'seed-fallback') {
+      if (live && isNonLiveSource(raw)) {
         throw new LiveCallFailedError('ambient_voices: live call fell back');
       }
       const rawRec = asRecord(raw);
