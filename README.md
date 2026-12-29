@@ -5,7 +5,7 @@
 
 **Amit boards the train carrying a voicemail from his Nani that he cannot understand; every passenger is carrying one unsaid thing to someone they won't say it to directly — and Amit, the only one who can move freely between coaches and languages, must carry those sentences across, in the right language and the right tone, before their owners alight. Carrying other people's sentences is how he learns to hear hers.**
 
-[![Play](https://img.shields.io/badge/PLAY-swarna--meme--express.vercel.app-c0391f?style=for-the-badge)](https://swarna-meme-express.vercel.app)
+[![Play](https://img.shields.io/badge/PLAY-swarna--express.vercel.app-c0391f?style=for-the-badge)](https://swarna-express.vercel.app)
 [![Sarvam Hackathon](https://img.shields.io/badge/SARVAM_HACKATHON-Track_04_·_Learn_a_New_Skill-16283c?style=for-the-badge)](https://www.sarvam.ai/year-end-hackathon)
 
 *Don't study a language. Travel in it.*
@@ -64,7 +64,7 @@ Around the relays sits the wider train — 10 regional routes, walkable coaches,
 ## ✨ On board
 
 - **Vanu** — your companion above Amit: tap her for **Word Powers**, where words unlock the train itself (*deepa* lights a dark coach, *kitaki tegi* opens the window, *eli* — say it respectfully — moves an elder, *hogu* shoos the goat).
-- **Living passengers** — free-text and voice conversation with any NPC, with memory; replies are generated live only when a live Sarvam key is in play (hosted on the test link, or your own key — see below), otherwise scripted and labelled as such. Phrase Dominoes when you need a hand.
+- **Living passengers** — free-text and voice conversation with any NPC, with memory; replies are generated live only when a live Sarvam key is in play (hosted on the live link, or your own key — see below), otherwise scripted and labelled as such. Phrase Dominoes when you need a hand.
 - **10 routes, walkable bogies** — A1, B2, S2, pantry, platform halt; crows outside, chai haggling, card duels, Khidki musical window, Adda arcade, radio.
 - **Diary & stamps** — proof of what you actually carried, never a streak.
 - **Voice Lab** — clone your voice (consent-gated) and hear Future Amit speak the language you're learning.
@@ -83,7 +83,7 @@ Dictate (speech cleanup with custom vocabulary), embeddings (NPCs recalling what
 
 ## 🔑 Live, with honest limits
 
-Honest deploy state (29 Dec 2026): the **test link** — [swarna-adhuri-test.vercel.app](https://swarna-adhuri-test.vercel.app) — runs **live on a hosted Sarvam key** with per-player caps. The **main link** ([swarna-meme-express.vercel.app](https://swarna-meme-express.vercel.app), the Play badge above) does **not** yet: its Vercel project still needs `SARVAM_API_KEY` + `SARVAM_MODE=live` + `SARVAM_REQUIRE_KEY=false` set in its env and a redeploy, and until then it plays **scripted (mock)** and says so — hosted-live is not claimed for main. On either link, when a cap is reached or no live key is in play, the game says so plainly and falls back to scripted replies (never faked as live). Add **your own key** (BYOK) for live on either link, unlimited by host caps: it lives only in your browser (`sessionStorage` by default, `localStorage` only if you tick "remember"), travels only in the request header, and is never stored or logged on the server. Get one at [indus.sarvam.ai/key-management](https://indus.sarvam.ai/key-management). Removing it never ejects you from the train.
+Honest deploy state (29 Dec 2026): the **live link** — [swarna-express.vercel.app](https://swarna-express.vercel.app) — runs **live on a hosted Sarvam key** with per-player caps (live-verified 29 Dec: mode=live, host key present, Conductor live). When a cap is reached, the game says so plainly and falls back to scripted replies (never faked as live). Add **your own key** (BYOK) for live play unlimited by host caps: it lives only in your browser (`sessionStorage` by default, `localStorage` only if you tick "remember"), travels only in the request header, and is never stored or logged on the server. Get one at [indus.sarvam.ai/key-management](https://indus.sarvam.ai/key-management). Removing it never ejects you from the train.
 
 ## ▶️ Run it
 
@@ -110,13 +110,13 @@ For live Sarvam locally, copy `.env.example` to `.env` and set `SARVAM_API_KEY` 
 
 ## 🏗️ Architecture
 
-TypeScript + Vite + PixiJS canvas train; deterministic game engine (rules decide, models perform); serverless `/api` proxy for Sarvam with hybrid hosted-key caps + BYOK; procedural WebAudio; lazy-loaded media (poster-first intro film, ~7 MB). 884 tests.
+TypeScript + Vite + PixiJS canvas train; deterministic game engine (rules decide, models perform); serverless `/api` proxy for Sarvam with hybrid hosted-key caps + BYOK; procedural WebAudio; lazy-loaded media (poster-first intro film, ~7 MB). 893 tests passed, 2 skipped.
 
 > **Dead-code note:** `server/streaming.ts` (a staged SSE streaming turn pipeline) is **not wired up** — nothing in `src/`, `api/`, or `tests/` imports it, and the `docs/STREAMING.md` it references doesn't exist. Live turns today are plain request/response through `/api/turn`; no streaming claim is made for the shipped game.
 
 ## Honest status
 
-Playable end-to-end. Hosted-live conversation is on the test link only today; the main link is scripted (mock) until its Vercel env vars are set and it is redeployed (BYOK goes live on either). Kannada relays are authored deepest; other routes are explorable, with live conversation where a live key is in play. Some lines await native-speaker polish; Day 2/7/Jan 25 are labelled previews, not fake retention.
+Playable end-to-end. Hosted-live conversation runs on the live link (swarna-express.vercel.app), live-verified 29 Dec; BYOK also goes live. Kannada relays are authored deepest; other routes are explorable, with live conversation where a live key is in play. Some lines await native-speaker polish; Day 2/7/Jan 25 are labelled previews, not fake retention.
 
 ---
 
